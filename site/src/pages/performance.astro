@@ -1,0 +1,1516 @@
+---
+// What pencere changes for a program on a server, measured against terminal text and pictures: one hue,
+// drawn in lines on a ruled sheet, waiting drawn dotted and work drawn solid. Every number is read from
+// measurements/README.md (src/lib/measured.js), and every length is one of them.
+import Base from "../layouts/Base.astro";
+import { capture, crossing, distance, internet, memory, setup } from "../lib/measured.js";
+
+// A key as the round trip grows, in vim and in textpen. The opening is its last row: vim waits a trip
+// to the server and one back, then the rest; textpen draws the key itself. Both bars are 0 to 400 ms.
+const { trips, text, view } = distance();
+const TRIP = trips.at(-1);
+const FAR_TEXT = text.at(-1);
+const FAR_VIEW = view.at(-1);
+const SCALE = 400;
+const at = (ms: number) => `${((ms / SCALE) * 100).toFixed(2)}%`;
+
+// The same, as the round trip grows.
+const W = 1000, H = 380, L = 56, R = 150, T = 20, B = 52;
+const x = (trip: number) => L + (trip / TRIP) * (W - L - R);
+const y = (ms: number) => T + (1 - ms / SCALE) * (H - T - B);
+const line = (values: number[]) => values.map((v, i) => `${i ? "L" : "M"}${x(trips[i]).toFixed(1)} ${y(v).toFixed(1)}`).join(" ");
+const wait = `${line(text)} ${[...view].reverse().map((v, i) => `L${x(trips[trips.length - 1 - i]).toFixed(1)} ${y(v).toFixed(1)}`).join(" ")} Z`;
+const sweepSays = `From a key to the screen as the round trip grows. vim: ${text.join(", ")} ms at ${trips.join(", ")} ms of round trip added. textpen: ${view.join(", ")} ms.`;
+
+// Over a real internet path, a round trip of about 110 ms: a row down the process list. Scale 0 to 200 ms.
+const ROUND = 110;
+const NEAR = 200;
+const near = (ms: number) => `${((ms / NEAR) * 100).toFixed(2)}%`;
+const far = internet();
+
+// What came from the server for one action, by the program of each way.
+const actions = crossing();
+const amount = (action: string, who: string) => {
+  const found = actions.find((entry) => entry.action === action)?.rows.find((row) => row.who === who);
+  if (!found) throw new Error(`measurements/README.md: no "${who}" under "${action}".`);
+  return found.words;
+};
+const PAGE_DOWN = "A page down in a 2,000-line file";
+const WEB = "A screen down in a web page";
+
+// What crossed the wire for one page down, as it was recorded. ESC is the escape character.
+const escape = (words: string) => words.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const stream = (file: string, most = 900) => {
+  let html = "";
+  let n = 0;
+  for (const ch of capture(file)) {
+    if (n++ > most) break;
+    if (ch === "\x1b") html += "<b>ESC</b>";
+    else if (ch === "\r" || ch === "\n") continue;
+    else html += escape(ch);
+  }
+  return html;
+};
+const SERVER = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5"/><path d="M7.5 7.25h2M7.5 16.75h2"/></svg>`;
+const TERMINAL = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7 10l3 2.5L7 15M12.5 15h4"/></svg>`;
+const WAYS = [
+  {
+    name: "Terminal text",
+    tools: "vim, btop",
+    draws: "server",
+    what: "characters",
+    bytes: stream("vim-pagedown.bin"),
+    amount: amount(PAGE_DOWN, "vim"),
+    action: "a page down in vim",
+    say: "The program draws with characters on the server. Each key goes there, and the changed characters come back.",
+  },
+  {
+    name: "Pictures",
+    tools: "terminal-browser",
+    draws: "server",
+    what: "pixels",
+    bytes: stream("terminal-browser-pagedown.bin"),
+    amount: amount(WEB, "terminal-browser on the server"),
+    action: "a screen down in a web page",
+    say: "The program draws pixels on the server and sends them as images, in base64, over the Kitty graphics protocol. Kitty and Ghostty show them.",
+  },
+  {
+    name: "pencere view",
+    tools: "textpen, toppen, browserpen",
+    draws: "you",
+    what: "messages",
+    bytes: stream("textpen-pagedown.frame"),
+    amount: amount(PAGE_DOWN, "textpen"),
+    action: "a page down in textpen",
+    say: "Your terminal draws the view and scrolls it itself. Now and then the view tells the program where you are, and the program answers in a few dozen bytes.",
+  },
+];
+
+// Bytes from the server for one action, a square to a kilobyte: the actions of the document but typing,
+// which "Where it does not win" says.
+const UNITS = actions
+  .filter((entry) => entry.action !== "A letter typed")
+  .map((entry) => {
+    const to = Math.round(entry.rows[0].kb / entry.rows[1].kb);
+    return {
+      action: entry.action,
+      page: entry.action === WEB ? "this site's page of elements" : undefined,
+      ratio: `${to}×`,
+      to,
+      than: entry.action === WEB ? "less from the server than a browser that draws there" : "less from the server than terminal text",
+      rows: entry.rows.map((row, i) => ({ ...row, ours: i > 0 })),
+    };
+  });
+
+// The server's memory with the web page open: a field of squares for terminal-browser, too many to draw
+// whole, and browserpen's few, a square to a mebibyte.
+const held = memory();
+const HELD_TEXT = held["terminal-browser on the server"];
+const HELD_VIEW = held["browserpen"];
+const viewMiB = Number(HELD_VIEW.replace(/[^\d.]/g, ""));
+---
+<Base title="Performance: pencere" description="What pencere changes for a program on a server, measured against terminal text and programs that send pictures: the time from a key to the screen, the bytes on the wire and the memory on the server." path="performance">
+  <div class="w2">
+    <article class="paper">
+      <header class="op">
+        <h1>The screen is drawn<br />where you are.</h1>
+        <p class="lead2">
+          pencere is an open protocol. The program stays on the server and sends its interface to your terminal once,
+          then only data. Your terminal draws the interface and answers your keys itself.
+        </p>
+
+        <figure class="split" aria-label={`One key, with a ${TRIP} ms round trip: terminal text shows it after ${FAR_TEXT} ms, a pencere view after ${FAR_VIEW} ms.`}>
+          <p class="split__label" aria-hidden="true"><span>Terminal text</span><span class="is-ours">pencere view</span></p>
+
+          <div class="half half--text">
+            <div class="pane2" aria-hidden="true">
+              <p class="pane2__bar"><i></i><i></i><i></i><span>ssh server — vim</span></p>
+              <pre>const PORT = Number(process.env.PORT ?? 3000);
+
+/** Answers with JSON. */
+function send(res, body) &#123;
+  res.en<span class="ghost">d</span><span class="caret"></span></pre>
+            </div>
+            <div class="clock" style={`--ms: ${FAR_TEXT}`}>
+              <p class="clock__head"><span class="key2">d</span>pressed</p>
+              <div class="clock__track">
+                <div class="clock__run">
+                  <i class="seg seg--wait" style={`left: 0; width: ${at(TRIP / 2)}`}></i>
+                  <i class="node" style={`left: ${at(TRIP / 2)}`}></i>
+                  <i class="seg seg--wait" style={`left: ${at(TRIP / 2)}; width: ${at(TRIP / 2)}`}></i>
+                  <i class="seg seg--work" style={`left: ${at(TRIP)}; width: ${at(FAR_TEXT - TRIP)}`}></i>
+                </div>
+                <b class="clock__end" style={`left: ${at(FAR_TEXT)}`}>{FAR_TEXT} ms</b>
+              </div>
+              <p class="clock__says">
+                <span style={`left: ${at(TRIP / 4)}`}>to the server</span>
+                <span style={`left: ${at((TRIP * 3) / 4)}`}>and back</span>
+                <span style={`left: ${at((TRIP + FAR_TEXT) / 2)}`}>the rest</span>
+              </p>
+              <p class="scale2"><span style="left: 0%">0</span><span style={`left: ${at(100)}`}>100</span><span style={`left: ${at(200)}`}>200</span><span style={`left: ${at(300)}`}>300</span><span style="left: 100%">400 ms</span></p>
+            </div>
+            <p class="half__say">vim runs on the server. The key goes there and the screen comes back, so every key waits for the trip.</p>
+          </div>
+
+          <div class="half half--view">
+            <div class="pane2" aria-hidden="true">
+              <p class="pane2__bar"><i></i><i></i><i></i><span>ssh server — textpen</span></p>
+              <pre>const PORT = Number(process.env.PORT ?? 3000);
+
+/** Answers with JSON. */
+function send(res, body) &#123;
+  res.en<span class="typed">d</span><span class="caret"></span></pre>
+            </div>
+            <div class="clock" style={`--ms: ${FAR_VIEW}`}>
+              <p class="clock__head"><span class="key2">d</span>pressed</p>
+              <div class="clock__track">
+                <div class="clock__run">
+                  <i class="seg seg--work" style={`left: 0; width: ${at(FAR_VIEW)}`}></i>
+                </div>
+                <b class="clock__end" style={`left: ${at(FAR_VIEW)}`}>{FAR_VIEW} ms</b>
+              </div>
+              <p class="clock__says">
+                <span class="clock__first" style="left: 0">all of it, on your machine</span>
+              </p>
+              <p class="scale2"><span style="left: 0%">0</span><span style={`left: ${at(100)}`}>100</span><span style={`left: ${at(200)}`}>200</span><span style={`left: ${at(300)}`}>300</span><span style="left: 100%">400 ms</span></p>
+            </div>
+            <p class="half__say">textpen, an editor, runs on the server too. Your terminal draws the key itself, in {FAR_VIEW}&nbsp;ms; the program is told afterwards, and the screen does not wait for it.</p>
+          </div>
+
+          <figcaption class="split__note">
+            <span class="legend2"><i class="swatch swatch--wait"></i>waiting on the wire</span>
+            <span class="legend2"><i class="swatch swatch--work"></i>everything else: the program and the screen</span>
+            <span class="legend2__about">One key, with a {TRIP}&nbsp;ms round trip added. A real internet path follows below.</span>
+          </figcaption>
+        </figure>
+      </header>
+
+      <section class="far sec" data-play>
+        <div class="words2">
+          <h2>However far<br />the server is.</h2>
+          <p>
+            With terminal text, every millisecond the wire adds is added to every key. A pencere view answers on your
+            machine, so its line stays flat. The hatched area is time spent waiting on the wire.
+          </p>
+        </div>
+
+        <figure class="sweep">
+          <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={sweepSays}>
+            <defs>
+              <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <line x1="0" y1="0" x2="0" y2="7" class="hatch" />
+              </pattern>
+            </defs>
+            {[0, 100, 200, 300, 400].map((t) => (
+              <g>
+                <line x1={L} x2={W - R + 20} y1={y(t)} y2={y(t)} class="rule" />
+                <text x={L - 12} y={y(t) + 4} class="num" text-anchor="end">{t}</text>
+              </g>
+            ))}
+            {trips.map((t) => (
+              <text x={x(t)} y={H - B + 26} class="num" text-anchor="middle">{t === 0 ? "local (4 ms)" : `+${t} ms`}</text>
+            ))}
+            <text x={(L + W - R) / 2} y={H - 6} class="axis" text-anchor="middle">round-trip delay added</text>
+            <text x={L - 40} y={T - 8} class="axis" text-anchor="start">ms, key to screen</text>
+            <path d={wait} fill="url(#hatch)" class="wait" />
+            <line x1={x(0)} y1={y(0)} x2={x(TRIP)} y2={y(TRIP)} class="trip" />
+            <text x={x(TRIP) + 12} y={y(TRIP) + 4} class="axis">the round trip</text>
+            <path d={line(text)} class="ln ln--text" />
+            <path d={line(view)} class="ln ln--view" />
+            {text.map((v, i) => <circle cx={x(trips[i])} cy={y(v)} r="3.5" class="pt pt--text" />)}
+            {view.map((v, i) => <circle cx={x(trips[i])} cy={y(v)} r="3.5" class="pt pt--view" />)}
+            <text x={x(TRIP) + 12} y={y(FAR_TEXT) + 4} class="end">vim · {FAR_TEXT} ms</text>
+            <text x={x(TRIP) + 12} y={y(FAR_VIEW) + 4} class="end end--view">textpen · {FAR_VIEW} ms</text>
+            <text x={x(TRIP / 2) + 18} y={y(TRIP * 0.4)} class="axis">the wait</text>
+          </svg>
+        </figure>
+
+        <div class="near">
+          <p class="near__words">
+            Over a real internet path, to a Raspberry Pi with a round trip of about 110&nbsp;ms (91 to 142): moving down a
+            row of the process list, in btop and in toppen, a system monitor.
+          </p>
+          <div class="near__rows">
+            <div class="near__row">
+              <span class="near__who">btop</span>
+              <div class="clock clock--near" style={`--ms: ${far.text.ms}`}>
+                <div class="clock__track">
+                  <div class="clock__run">
+                    <i class="seg seg--wait" style={`left: 0; width: ${near(ROUND / 2)}`}></i>
+                    <i class="node" style={`left: ${near(ROUND / 2)}`}></i>
+                    <i class="seg seg--wait" style={`left: ${near(ROUND / 2)}; width: ${near(ROUND / 2)}`}></i>
+                    <i class="seg seg--work" style={`left: ${near(ROUND)}; width: ${near(far.text.ms - ROUND)}`}></i>
+                  </div>
+                  <b class="clock__end" style={`left: ${near(far.text.ms)}`}>{far.text.ms} ms</b>
+                </div>
+              </div>
+            </div>
+            <div class="near__row">
+              <span class="near__who">toppen</span>
+              <div class="clock clock--near" style={`--ms: ${far.view.ms}`}>
+                <div class="clock__track">
+                  <div class="clock__run">
+                    <i class="seg seg--work" style={`left: 0; width: ${near(far.view.ms)}`}></i>
+                  </div>
+                  <b class="clock__end" style={`left: ${near(far.view.ms)}`}>{far.view.ms} ms</b>
+                </div>
+              </div>
+            </div>
+            <p class="scale2 scale2--near"><span style="left: 0%">0</span><span style="left: 25%">50</span><span style="left: 50%">100</span><span style="left: 75%">150</span><span style="left: 100%">200 ms</span></p>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec sec--bleed">
+        <div class="words2">
+          <h2>Someone has to<br />draw the screen.</h2>
+          <p>
+            A program on a server reaches your terminal in one of three ways. What differs is where the screen is drawn,
+            and so what has to cross the wire. Below each, a real recording of what one of its programs sent for one
+            key, each its own example.
+          </p>
+        </div>
+        <ol class="ways3">
+          {WAYS.map((way) => (
+            <li class={`way3${way.draws === "you" ? " way3--ours" : ""}`}>
+              <div class={`node2${way.draws === "server" ? " node2--draws" : ""}`}>
+                <span class="node2__ring" set:html={SERVER} />
+                <span class="node2__name">Server{way.draws === "server" ? <b>draws {way.what}</b> : <span>runs the program</span>}</span>
+              </div>
+              <div class="wirebox" aria-hidden="true">
+                <p set:html={way.bytes}></p>
+              </div>
+              <div class={`node2${way.draws === "you" ? " node2--draws" : ""}`}>
+                <span class="node2__ring" set:html={TERMINAL} />
+                <span class="node2__name">Your terminal{way.draws === "you" ? <b>draws the view</b> : <span>shows it</span>}</span>
+              </div>
+              <p class="amount2"><b>{way.amount}</b>{way.action}</p>
+              <h3>{way.name}<span>{way.tools}</span></h3>
+              <p class="way3__say">{way.say}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section class="sec sec--bleed">
+        <div class="words2">
+          <h2>Less crosses<br />the wire.</h2>
+          <p>
+            Pictures are heavy: a screen of a web page is over a megabyte. When scrolling and when left open, a view sends
+            less than either, since it already holds what it shows. Each square is a kilobyte from the server; a full screen
+            at a time, the hardest case for pictures, as line-by-line scrolling was not measured.
+          </p>
+        </div>
+        <div class="units2">
+          {UNITS.map((unit) => (
+            <figure class="unitrow" data-pour>
+              <figcaption>
+                <span class="unitrow__what">{unit.action}{unit.page && <em>{unit.page}</em>}</span>
+                <b class="ratio2"><small>about</small><span data-to={unit.to}>{unit.ratio}</span></b>
+                <span class="unitrow__than">{unit.than}</span>
+              </figcaption>
+              <div class="unitrow__rows">
+                {unit.rows.map((row) => {
+                  const whole = Math.floor(row.kb);
+                  const left = row.kb - whole;
+                  return (
+                    <div class={`unitrow__row${row.ours ? " is-ours" : ""}`}>
+                      <p class="unitrow__who">{row.who}<b>{row.words}</b></p>
+                      <div class="sq" role="img" aria-label={`${row.who}: ${row.words}`}>
+                        {Array.from({ length: whole }, () => <i></i>)}
+                        {left > 0 && <i class="sq__part" style={`--part: ${Math.max(Math.sqrt(left), 0.3).toFixed(2)}`}></i>}
+                        {whole === 0 && <span class="sq__tiny">a 25th of a square</span>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </figure>
+          ))}
+        </div>
+      </section>
+
+      <section class="sec sec--bleed">
+        <div class="words2">
+          <h2>The browser runs<br />where you are.</h2>
+          <p>
+            A browser that draws on the server is a whole browser running there. With browserpen the engine runs on your
+            machine, and the server keeps only the program that talks to it.
+          </p>
+        </div>
+        <figure class="split split--crowd" aria-label={`Memory on the server with a web page open: terminal-browser ${HELD_TEXT}, browserpen ${HELD_VIEW}.`}>
+          <p class="split__label" aria-hidden="true"><span>Browser on the server</span><span class="is-ours">pencere view</span></p>
+          <div class="half crowd2">
+            <div class="crowd2__field" aria-hidden="true"><div>{Array.from({ length: 21 * 9 }, () => <i></i>)}</div></div>
+            <p class="crowd2__number"><b>{HELD_TEXT}</b><span>terminal-browser on the server</span></p>
+          </div>
+          <div class="half crowd2 crowd2--ours">
+            <div class="crowd2__three" aria-hidden="true">
+              {Array.from({ length: Math.floor(viewMiB) }, () => <i></i>)}
+              {viewMiB % 1 > 0 && <i class="sq__part" style={`--part: ${Math.sqrt(viewMiB % 1).toFixed(2)}`}></i>}
+            </div>
+            <p class="crowd2__number"><b>{HELD_VIEW}</b><span>browserpen</span></p>
+          </div>
+          <figcaption class="split__note">
+            <span class="legend2"><i class="swatch swatch--box"></i>a mebibyte of the server's memory, with a web page open; terminal-browser takes {HELD_TEXT.replace(/\s*MiB$/, "")} of them</span>
+          </figcaption>
+        </figure>
+      </section>
+
+      <section class="sec sec--bleed">
+        <div class="words2">
+          <h2>Where it<br />does not win.</h2>
+          <p>What a pencere view costs, and where terminal text or pictures are as good.</p>
+        </div>
+        <dl class="rows2">
+          <div>
+            <dt>On a local network</dt>
+            <dd>
+              The round trip is a few milliseconds, and there is little wait to remove. A letter took 45&nbsp;ms in vim and 25&nbsp;ms
+              in textpen; a row down took 37&nbsp;ms in btop and 47&nbsp;ms in toppen. Here terminal text can be the quicker one.
+            </dd>
+          </div>
+          <div>
+            <dt>Typing</dt>
+            <dd>A letter brings about 0.3&nbsp;KB from the server in textpen, against 0.1&nbsp;KB in vim, and the view sends about as much to the program. It costs bytes, not waiting.</dd>
+          </div>
+          <div>
+            <dt>In other terminals</dt>
+            <dd>
+              Today bateri draws views. In other terminals the same program falls back to pictures and is slower than vim nearby:
+              68&nbsp;ms against 37&nbsp;ms for a letter. browserpen's pages also need bateri's own connection to the server, not a
+              plain ssh.
+            </dd>
+          </div>
+          <div>
+            <dt>On the server's processor</dt>
+            <dd>Left open, toppen kept 5% of a core of the Pi busy, btop under 2%. That is toppen's own program at work, not drawing.</dd>
+          </div>
+          <div>
+            <dt>When a view opens</dt>
+            <dd>Opening costs more: browserpen's first page took 388&nbsp;KB, its own files included, against 296&nbsp;KB for terminal-browser run on your machine. After that a screen down sent about 4&nbsp;KB.</dd>
+          </div>
+          <div>
+            <dt>A browser on your own machine</dt>
+            <dd>
+              terminal-browser can also run on your own machine and fetch through the server (<code>--ssh</code>), and it is then
+              about as quick as browserpen: 55&nbsp;ms against 47&nbsp;ms to the first frame of a scroll. You start it locally and
+              name the server; a pencere program you start on the server, in the ssh session you are already in.
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="sec sec--bleed">
+        <div class="words2">
+          <h2>How it was<br />measured.</h2>
+          <p>Key presses, the screen read frame by frame, every byte counted on the way.</p>
+        </div>
+        <dl class="rows2 rows2--facts">
+          {setup().map((entry) => (
+            <div>
+              <dt>{entry.what}</dt>
+              <dd set:html={entry.says} />
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section class="build2" aria-labelledby="build2-h">
+        <svg class="build2__art" viewBox="0 0 720 272" aria-hidden="true">
+          <rect x="40" y="40" width="760" height="320" rx="16" class="art2" />
+          <path d="M40 82H800" class="art2 art2--faint" />
+          <circle cx="66" cy="61" r="5" class="art2" />
+          <circle cx="84" cy="61" r="5" class="art2" />
+          <circle cx="102" cy="61" r="5" class="art2" />
+          <text x="124" y="65" class="art2__say">ssh server — hello</text>
+          <path d="M200 82V360" class="art2 art2--faint" />
+          <rect x="58" y="102" width="124" height="24" rx="7" class="art2 art2--on" />
+          <rect x="70" y="110" width="64" height="8" rx="4" class="art2" />
+          <rect x="70" y="146" width="84" height="8" rx="4" class="art2" />
+          <rect x="70" y="174" width="52" height="8" rx="4" class="art2" />
+          <rect x="70" y="202" width="72" height="8" rx="4" class="art2" />
+          <rect x="224" y="104" width="168" height="12" rx="6" class="art2" />
+          <rect x="580" y="98" width="100" height="28" rx="14" class="art2" />
+          <rect x="224" y="144" width="456" height="40" rx="9" class="art2" />
+          <circle cx="248" cy="164" r="7" class="art2" />
+          <rect x="268" y="160" width="150" height="8" rx="4" class="art2" />
+          <rect x="604" y="160" width="52" height="8" rx="4" class="art2" />
+          <rect x="224" y="196" width="456" height="40" rx="9" class="art2" />
+          <circle cx="248" cy="216" r="7" class="art2" />
+          <rect x="268" y="212" width="112" height="8" rx="4" class="art2" />
+          <rect x="604" y="212" width="52" height="8" rx="4" class="art2" />
+          <rect x="224" y="248" width="456" height="40" rx="9" class="art2" />
+          <circle cx="248" cy="268" r="7" class="art2" />
+          <rect x="268" y="264" width="134" height="8" rx="4" class="art2" />
+          <rect x="604" y="264" width="52" height="8" rx="4" class="art2" />
+        </svg>
+        <div class="build2__words">
+          <h2 id="build2-h">Give your program<br />a view.</h2>
+          <p>
+            Write the program in Lua, TypeScript or Rust. It runs on your machine or on a server, and your terminal draws its
+            view.
+          </p>
+        </div>
+        <p class="build2__go">
+          <a class="pill2 pill2--main" href="/kit/start">Start an app</a>
+          <a class="pill2" href="/kit">See the kit</a>
+        </p>
+      </section>
+    </article>
+  </div>
+  <script>
+    // The figures below the opening play when they come into view; the page as written is their end.
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const RATE = 600; // squares a second, the same for every figure
+    const pour = (figure) => {
+      figure.classList.add("is-on");
+      const rows = [...figure.querySelectorAll(".sq")].map((box) => ({ squares: [...box.querySelectorAll("i")], shown: 0 }));
+      const most = Math.max(1, ...rows.map((row) => row.squares.length));
+      const span = (most / RATE) * 1000;
+      const ratio = figure.querySelector("[data-to]");
+      const to = ratio ? Number(ratio.dataset.to) : 0;
+      const counts = ratio && to >= 20 && span >= 400;
+      const step = to >= 100 ? 10 : 1;
+      const start = performance.now();
+      const frame = (now) => {
+        const spent = now - start;
+        for (const row of rows) {
+          const want = Math.min(row.squares.length, Math.ceil((spent * RATE) / 1000));
+          while (row.shown < want) row.squares[row.shown++].classList.add("on");
+        }
+        if (counts) ratio.textContent = `${Math.max(1, Math.round((to * Math.min(1, spent / span)) / step) * step)}×`;
+        if (spent < span) requestAnimationFrame(frame);
+        else {
+          if (ratio?.dataset.final) ratio.textContent = ratio.dataset.final;
+          figure.classList.add("is-done");
+        }
+      };
+      requestAnimationFrame(frame);
+    };
+    if (!still && "IntersectionObserver" in window) {
+      const shown = (el) => {
+        const box = el.getBoundingClientRect();
+        return box.top < innerHeight && box.bottom > 0;
+      };
+      const figures = [...document.querySelectorAll("[data-pour], [data-play]")].filter((el) => !shown(el));
+      for (const el of figures) {
+        el.classList.add("is-waiting");
+        const ratio = el.querySelector?.("[data-to]");
+        if (ratio && el.hasAttribute("data-pour")) {
+          ratio.dataset.final = ratio.textContent;
+          const most = Math.max(...[...el.querySelectorAll(".sq")].map((b) => b.querySelectorAll("i").length));
+          if (Number(ratio.dataset.to) >= 20 && (most / RATE) * 1000 >= 400) ratio.textContent = "1×";
+        }
+      }
+      const watch = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            watch.unobserve(entry.target);
+            if (entry.target.hasAttribute("data-pour")) pour(entry.target);
+            else entry.target.classList.add("is-on");
+          }
+        },
+        { rootMargin: "0px 0px -20% 0px" },
+      );
+      for (const el of figures) watch.observe(el);
+    }
+  </script>
+</Base>
+
+<style>
+  /* One hue, the site's warm (styles/shell.css): the ink of words, the line of drawings, a faint rule, the dots. */
+  /* The whole page is the sheet: the dotted ground around it, and the navigation, the article and the
+     footer one column on it, ruled on both sides, joined by a line where one ends and the next begins. */
+  :global(body:has(.w2)) {
+    --paper-width: min(1180px, calc(100% - 2 * clamp(12px, 3vw, 40px)));
+    --inset: clamp(20px, 4vw, 56px);
+    background: radial-gradient(circle, var(--warm-dot) 1px, transparent 1.2px) 0 0 / 14px 14px, var(--ground);
+  }
+  :global(body:has(.w2) .hn),
+  :global(body:has(.w2) .hf),
+  .paper {
+    box-sizing: border-box;
+    width: var(--paper-width);
+    margin-inline: auto;
+    border-inline: 1px solid var(--warm-rule);
+    background: var(--ground);
+  }
+  :global(body:has(.w2) .hn) {
+    padding-inline: var(--inset);
+    border-bottom: 1px solid var(--warm-rule);
+  }
+  :global(body:has(.w2) .hn__links a:not([aria-current]):not(:hover)) {
+    color: color-mix(in oklab, var(--warm-ink) 70%, var(--ground));
+  }
+  :global(body:has(.w2) .hf) {
+    margin-top: 0;
+    margin-bottom: clamp(40px, 6vw, 80px);
+    padding-inline: var(--inset);
+    border-top: 1px solid var(--warm-rule);
+    border-bottom: 1px solid var(--warm-rule);
+  }
+  .w2 {
+    padding: 0;
+  }
+  .op,
+  .far {
+    padding: clamp(56px, 8vw, 104px) var(--inset);
+  }
+  .op {
+    padding-bottom: 0;
+  }
+  .sec {
+    padding: clamp(64px, 8vw, 112px) var(--inset);
+    border-top: 1px solid var(--warm-rule);
+  }
+
+  /* The opening. */
+  .op h1 {
+    margin: 0;
+    color: var(--warm-ink);
+    font-weight: 480;
+    font-size: clamp(44px, 6.4vw, 84px);
+    line-height: 0.98;
+    letter-spacing: -0.045em;
+    text-align: center;
+  }
+  .lead2 {
+    max-width: 34rem;
+    margin: 24px auto 0;
+    color: var(--warm-ink);
+    opacity: 0.8;
+    font-size: clamp(17px, 1.4vw, 19px);
+    line-height: 1.5;
+    text-align: center;
+    text-wrap: pretty;
+  }
+
+  /* The two halves, side by side, the label on the line between them. */
+  .split {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin: clamp(48px, 6vw, 80px) calc(-1 * var(--inset)) 0;
+    border-top: 1px solid var(--warm-rule);
+  }
+  .split::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 50%;
+    width: 1px;
+    background: var(--warm-rule);
+  }
+  .split__label {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin: 0;
+    transform: translate(-50%, -50%);
+    border: 1px solid var(--warm-line);
+    border-radius: 999px;
+    background: var(--ground);
+    overflow: hidden;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .split__label span {
+    min-width: 128px;
+    padding: 6px 16px;
+    color: var(--warm-ink);
+    text-align: center;
+  }
+  .split__label .is-ours {
+    background: var(--warm-line);
+    color: var(--ground);
+  }
+  .half {
+    display: grid;
+    align-content: start;
+    gap: 26px;
+    padding: clamp(40px, 5vw, 60px) clamp(20px, 3.4vw, 48px) clamp(28px, 3.4vw, 40px);
+  }
+  .half__say {
+    margin: 0;
+    max-width: 30rem;
+    color: var(--warm-ink);
+    opacity: 0.8;
+    font-size: 15.5px;
+    line-height: 1.5;
+  }
+  .split__note {
+    position: relative;
+    z-index: 1;
+    background: var(--ground);
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 14px clamp(20px, 3.4vw, 48px);
+    border-top: 1px solid var(--warm-rule);
+    color: color-mix(in oklab, var(--warm-ink) 75%, var(--ground));
+    font-size: 13px;
+  }
+  .split__note {
+    gap: 8px 24px;
+  }
+  .legend2 {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .legend2__about {
+    margin-left: auto;
+  }
+  .swatch {
+    display: block;
+    width: 24px;
+  }
+  .swatch--wait {
+    height: 0;
+    border-top: 2px dotted var(--warm-line);
+  }
+  .swatch--work {
+    height: 8px;
+    border-radius: 3px;
+    background: var(--warm-ink);
+  }
+
+  /* A terminal, drawn in lines. */
+  .pane2 {
+    border: 1px solid var(--warm-line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .pane2__bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--warm-rule);
+    color: var(--warm-line);
+    font: 12px/1 var(--mono);
+  }
+  .pane2__bar i {
+    width: 9px;
+    height: 9px;
+    border: 1px solid var(--warm-line);
+    border-radius: 50%;
+  }
+  .pane2__bar span {
+    margin-left: 10px;
+  }
+  .pane2 pre {
+    margin: 0;
+    padding: 16px 18px 18px;
+    color: var(--warm-ink);
+    font: 13px/1.7 var(--mono);
+    white-space: pre;
+    overflow: hidden;
+  }
+  .caret {
+    display: inline-block;
+    width: 0.6em;
+    height: 1.2em;
+    margin-left: 1px;
+    vertical-align: -0.25em;
+    background: var(--warm-line);
+  }
+  /* The key not yet on the screen: an empty box where it will be, filled when the wait is over. */
+  .ghost {
+    display: inline-block;
+    width: 0.6em;
+    color: transparent;
+    outline: 1px dashed var(--warm-line);
+    outline-offset: -1px;
+    animation: arrive 1ms linear calc(var(--speed) * 353ms + var(--start)) both;
+  }
+  .typed {
+    animation: arrive-in 1ms linear calc(var(--speed) * 29ms + var(--start)) both;
+  }
+  @keyframes arrive {
+    to {
+      color: var(--warm-ink);
+      outline-color: transparent;
+    }
+  }
+  @keyframes arrive-in {
+    from {
+      color: transparent;
+    }
+  }
+
+  /* A key's time, drawn: waiting dotted, drawing solid, on a scale under it. The run is drawn once,
+     at one pace (--speed slower than real), when the page opens. */
+  .op,
+  .far {
+    --speed: 4;
+    --start: 700ms;
+  }
+  .clock {
+    display: grid;
+    gap: 8px;
+  }
+  .clock__head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    color: color-mix(in oklab, var(--warm-ink) 75%, var(--ground));
+    font-size: 13px;
+    line-height: 1;
+  }
+  .key2 {
+    display: inline-grid;
+    place-items: center;
+    box-sizing: border-box;
+    min-width: 26px;
+    height: 26px;
+    padding: 0 7px 1px;
+    border: 1px solid var(--warm-line);
+    border-radius: 6px;
+    box-shadow: inset 0 -2px 0 var(--warm-rule);
+    color: var(--warm-ink);
+    font: 13px/1 var(--mono);
+  }
+  .clock__track {
+    position: relative;
+    height: 22px;
+    margin-right: 64px;
+  }
+  .clock__run {
+    position: absolute;
+    inset: 0;
+    clip-path: inset(0 100% 0 0);
+    animation: run calc(var(--speed) * 400ms * var(--span, 1)) linear var(--start) both;
+  }
+  .clock--near {
+    --span: 0.5;
+  }
+  @keyframes run {
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+  .seg {
+    position: absolute;
+    top: 50%;
+    height: 0;
+  }
+  .seg--wait {
+    border-top: 2px dotted var(--warm-line);
+    margin-top: -1px;
+  }
+  .seg--work {
+    height: 10px;
+    margin-top: -5px;
+    border-radius: 3px;
+    background: var(--warm-ink);
+  }
+  .node {
+    position: absolute;
+    top: 50%;
+    width: 9px;
+    height: 9px;
+    margin: -4.5px 0 0 -4.5px;
+    border: 1px solid var(--warm-line);
+    border-radius: 2px;
+    background: var(--ground);
+  }
+  .clock__end {
+    position: absolute;
+    top: 50%;
+    margin-left: 10px;
+    transform: translateY(-50%);
+    color: var(--warm-ink);
+    font-weight: 560;
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    animation: arrive-in 1ms linear calc(var(--speed) * var(--ms) * 1ms + var(--start)) both;
+  }
+  .clock__says,
+  .scale2 {
+    position: relative;
+    height: 16px;
+    margin: 0 64px 0 0;
+  }
+  .clock__says span,
+  .scale2 span {
+    position: absolute;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  .clock__says .clock__first {
+    transform: none;
+  }
+  .clock__says span {
+    color: var(--warm-ink);
+    opacity: 0.7;
+    font-size: 12.5px;
+  }
+  .scale2 {
+    border-top: 1px solid var(--warm-rule);
+    padding-top: 6px;
+    height: 22px;
+  }
+  .scale2 span {
+    color: var(--warm-line);
+    font: 11px/1 var(--mono);
+  }
+  .scale2 span:first-child {
+    transform: none;
+  }
+  .scale2 span:last-child {
+    transform: translateX(-100%);
+  }
+
+  /* However far the server is. */
+  .sec {
+    display: grid;
+    gap: clamp(40px, 5vw, 64px);
+  }
+  /* A part that ends on a figure as wide as the sheet ends there: the next part's rule closes it. */
+  .sec--bleed {
+    padding-bottom: 0;
+  }
+  .sec--bleed .ways3,
+  .sec--bleed .unitrow:last-child,
+  .sec--bleed .rows2 > div:last-child {
+    border-bottom: 0;
+  }
+  /* The part on distance plays its clocks when it comes into view. */
+  [data-play].is-waiting:not(.is-on) .clock__run,
+  [data-play].is-waiting:not(.is-on) .clock__end {
+    animation-play-state: paused;
+  }
+  .words2 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 24px 56px;
+  }
+  .sec h2 {
+    margin: 0;
+    color: var(--warm-ink);
+    font-weight: 480;
+    font-size: clamp(36px, 4.6vw, 60px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+  }
+  .words2 p {
+    margin: 0;
+    max-width: 30rem;
+    color: var(--warm-ink);
+    opacity: 0.8;
+    font-size: 16.5px;
+    line-height: 1.5;
+  }
+  /* The call to build, before the footer: a heading, two pills, and a pane drawn in lines that runs off the sheet. */
+  .build2 {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 32px 56px;
+    min-height: clamp(380px, 36vw, 460px);
+    padding: clamp(64px, 8vw, 104px) var(--inset);
+    border-top: 1px solid var(--warm-rule);
+    overflow: hidden;
+  }
+  .build2__art {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: min(60%, 720px);
+    height: auto;
+  }
+  .art2 {
+    fill: none;
+    stroke: var(--warm-line);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
+  .art2--faint {
+    stroke: var(--warm-rule);
+  }
+  .art2--on {
+    fill: color-mix(in oklab, var(--warm-line) 10%, var(--ground));
+  }
+  .art2__say {
+    fill: var(--warm-line);
+    font: 13px var(--mono);
+  }
+  .build2__words,
+  .build2__go {
+    position: relative;
+  }
+  .build2 h2 {
+    margin: 0;
+    color: var(--warm-ink);
+    font-weight: 480;
+    font-size: clamp(44px, 6vw, 80px);
+    line-height: 0.98;
+    letter-spacing: -0.045em;
+  }
+  .build2__words p {
+    margin: 20px 0 0;
+    max-width: 27rem;
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font-size: 16.5px;
+    line-height: 1.5;
+  }
+  .build2__go {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin: 0;
+    padding-top: 8px;
+  }
+  .pill2 {
+    display: inline-block;
+    padding: 12px 22px 13px;
+    border: 1px solid var(--warm-line);
+    border-radius: 999px;
+    background: var(--ground);
+    color: var(--warm-ink);
+    font-size: 16px;
+    font-weight: 560;
+    letter-spacing: -0.005em;
+    text-decoration: none;
+    transition:
+      background 0.15s ease,
+      border-color 0.15s ease;
+  }
+  .pill2:hover {
+    border-color: var(--warm-ink);
+  }
+  .pill2--main {
+    border-color: var(--warm-ink);
+    background: var(--warm-ink);
+    color: var(--ground);
+    box-shadow:
+      0 0 0 3px var(--ground),
+      0 0 0 4px var(--warm-line);
+  }
+  .pill2--main:hover {
+    background: color-mix(in oklab, var(--warm-ink) 86%, var(--ground));
+  }
+  .pill2:focus-visible {
+    outline: 2px solid var(--warm-line);
+    outline-offset: 6px;
+  }
+  .sweep {
+    margin: 0;
+  }
+  .sweep svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+  .rule {
+    stroke: var(--warm-rule);
+    stroke-width: 1;
+    stroke-dasharray: 2 5;
+  }
+  .num,
+  .axis {
+    fill: var(--warm-line);
+    font: 12px var(--mono);
+  }
+  .axis {
+    fill: var(--warm-ink);
+    opacity: 0.7;
+    font-family: var(--font);
+    font-size: 13px;
+  }
+  .hatch {
+    stroke: var(--warm-line);
+    stroke-width: 1;
+    opacity: 0.55;
+  }
+  .wait {
+    stroke: none;
+  }
+  .trip {
+    stroke: var(--warm-line);
+    stroke-width: 1;
+    stroke-dasharray: 2 4;
+  }
+  .ln {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .ln--text {
+    stroke: var(--warm-line);
+    stroke-width: 1.5;
+  }
+  .ln--view {
+    stroke: var(--warm-ink);
+    stroke-width: 2.5;
+  }
+  .pt {
+    stroke: var(--ground);
+    stroke-width: 2;
+  }
+  .pt--text {
+    fill: var(--warm-line);
+  }
+  .pt--view {
+    fill: var(--warm-ink);
+  }
+  .end {
+    fill: var(--warm-ink);
+    font-size: 14px;
+    font-weight: 560;
+  }
+
+  /* Over the internet. */
+  .near {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 2fr);
+    align-items: center;
+    gap: 24px 56px;
+    padding-top: 32px;
+    border-top: 1px dotted var(--warm-rule);
+  }
+  .near__words {
+    margin: 0;
+    color: var(--warm-ink);
+    opacity: 0.8;
+    font-size: 15.5px;
+    line-height: 1.5;
+  }
+  .near__rows {
+    display: grid;
+    gap: 12px;
+  }
+  .near__row {
+    display: grid;
+    grid-template-columns: 70px 1fr;
+    align-items: center;
+    gap: 14px;
+  }
+  .near__who {
+    color: var(--warm-ink);
+    font: 13px/1 var(--mono);
+  }
+  .scale2--near {
+    margin-left: 84px;
+  }
+
+  /* Three ways: a server and your terminal as nodes on a line, the wire between them, the bytes on it. */
+  .ways3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0 calc(-1 * var(--inset));
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--warm-rule);
+    border-bottom: 1px solid var(--warm-rule);
+  }
+  .way3 {
+    display: grid;
+    grid-template-rows: auto auto auto auto auto 1fr;
+    justify-items: center;
+    padding: clamp(32px, 4vw, 48px) clamp(18px, 2.6vw, 36px) clamp(28px, 3.4vw, 40px);
+    text-align: center;
+  }
+  .way3 + .way3 {
+    border-left: 1px solid var(--warm-rule);
+  }
+  .node2 {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .node2__ring {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border: 1px solid var(--warm-line);
+    border-radius: 50%;
+    background: var(--ground);
+    color: var(--warm-line);
+  }
+  .node2__ring :global(svg) {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .node2--draws .node2__ring {
+    border-width: 2px;
+    color: var(--warm-ink);
+    border-color: var(--warm-ink);
+  }
+  .node2__name {
+    display: flex;
+    flex-direction: column;
+    color: color-mix(in oklab, var(--warm-ink) 75%, var(--ground));
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  .node2__name b {
+    color: var(--warm-ink);
+    font-weight: 600;
+  }
+  /* The wire: a dotted line from node to node, and the bytes on it. */
+  .wirebox {
+    position: relative;
+    width: 100%;
+    margin: 6px 0;
+    padding: 18px 0;
+  }
+  .wirebox::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 50%;
+    border-left: 2px dotted var(--warm-line);
+  }
+  .wirebox p {
+    position: relative;
+    height: 92px;
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--warm-line);
+    border-radius: 10px;
+    background: var(--ground);
+    overflow: hidden;
+    color: color-mix(in oklab, var(--warm-ink) 65%, var(--ground));
+    font: 10.5px/1.55 var(--mono);
+    text-align: left;
+    word-break: break-all;
+    mask-image: linear-gradient(to bottom, var(--mask) 62%, transparent);
+  }
+  .wirebox p :global(b) {
+    color: var(--warm-ink);
+    font-weight: 700;
+  }
+  .way3--ours .wirebox p {
+    color: var(--warm-ink);
+    mask-image: none;
+  }
+  .amount2 {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    margin: 22px 0 0;
+    color: color-mix(in oklab, var(--warm-ink) 70%, var(--ground));
+    font-size: 13px;
+  }
+  .amount2 b {
+    color: var(--warm-ink);
+    font-weight: 520;
+    font-size: clamp(30px, 3vw, 40px);
+    letter-spacing: -0.035em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.05;
+  }
+  .way3 h3 {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 20px 0 6px;
+    color: var(--warm-ink);
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .way3 h3 span {
+    color: color-mix(in oklab, var(--warm-ink) 65%, var(--ground));
+    font: 12px/1.3 var(--mono);
+  }
+  .way3__say {
+    margin: 0;
+    max-width: 22rem;
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font-size: 14.5px;
+    line-height: 1.5;
+  }
+
+  /* The squares: a kilobyte each. Theirs are drawn as outlines, pencere's are solid. */
+  .units2 {
+    margin: 0 calc(-1 * var(--inset));
+    border-top: 1px solid var(--warm-rule);
+  }
+  .unitrow {
+    display: grid;
+    grid-template-columns: minmax(220px, 0.8fr) minmax(0, 2fr);
+    gap: 24px 48px;
+    margin: 0;
+    padding: clamp(28px, 3.4vw, 40px) var(--inset);
+    border-bottom: 1px solid var(--warm-rule);
+  }
+  .unitrow figcaption {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .unitrow__what {
+    color: var(--warm-ink);
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .ratio2 {
+    margin-top: 6px;
+    color: var(--warm-ink);
+    font-weight: 480;
+    font-size: clamp(48px, 5.4vw, 72px);
+    line-height: 0.95;
+    letter-spacing: -0.05em;
+    font-variant-numeric: tabular-nums;
+  }
+  .unitrow__what em {
+    display: block;
+    margin-top: 2px;
+    color: color-mix(in oklab, var(--warm-ink) 65%, var(--ground));
+    font-size: 13px;
+    font-style: normal;
+    font-weight: 450;
+  }
+  .ratio2 small {
+    display: block;
+    margin-bottom: 2px;
+    color: color-mix(in oklab, var(--warm-ink) 65%, var(--ground));
+    font-size: 13px;
+    font-weight: 450;
+    letter-spacing: 0;
+  }
+  .unitrow__than {
+    color: color-mix(in oklab, var(--warm-ink) 75%, var(--ground));
+    font-size: 14.5px;
+  }
+  .unitrow__rows {
+    display: grid;
+    align-content: start;
+    gap: 18px;
+  }
+  .unitrow__who {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 8px;
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font: 13px/1 var(--mono);
+  }
+  .unitrow__who b {
+    color: var(--warm-ink);
+    font: 600 14px/1 var(--font);
+    font-variant-numeric: tabular-nums;
+  }
+  .sq {
+    --cell: 7px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    max-width: calc(64 * (var(--cell) + 2px));
+  }
+  .sq i {
+    box-sizing: border-box;
+    width: var(--cell);
+    height: var(--cell);
+    border: 1px solid var(--warm-line);
+    border-radius: 1.5px;
+    transition-property: opacity, transform;
+    transition-duration: 220ms;
+    transition-timing-function: var(--ease);
+  }
+  .is-ours .sq i {
+    border: 0;
+    background: var(--warm-ink);
+  }
+  .sq i.sq__part {
+    width: calc(var(--cell) * var(--part));
+    height: calc(var(--cell) * var(--part));
+  }
+  .sq__tiny {
+    margin-left: 10px;
+    color: color-mix(in oklab, var(--warm-ink) 70%, var(--ground));
+    font-size: 12.5px;
+  }
+  [data-pour].is-waiting .sq i:not(.on) {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  sup {
+    font-size: 0.6em;
+    color: var(--warm-line);
+  }
+
+  /* The server's memory: a field of outlined squares that runs past its edges, and three solid ones. */
+  .split--crowd {
+    margin-top: 0;
+  }
+  .crowd2 {
+    align-content: center;
+    justify-items: center;
+    gap: 20px;
+    padding: clamp(48px, 6vw, 72px) 0 clamp(32px, 4vw, 48px);
+    text-align: center;
+  }
+  .crowd2__field {
+    position: relative;
+    width: 100%;
+    height: 220px;
+    overflow: hidden;
+    mask-image:
+      linear-gradient(to right, transparent, var(--mask) 18%, var(--mask) 82%, transparent),
+      linear-gradient(to bottom, transparent, var(--mask) 24%, var(--mask) 76%, transparent);
+    mask-composite: intersect;
+  }
+  .crowd2__field > div {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: grid;
+    grid-template-columns: repeat(21, 26px);
+    gap: 11px;
+    transform: translate(-50%, -50%);
+  }
+  .crowd2__field i,
+  .crowd2__three i {
+    box-sizing: border-box;
+    width: 26px;
+    height: 26px;
+    border: 1.5px solid var(--warm-line);
+    border-radius: 6px;
+  }
+  .crowd2--ours {
+    align-content: center;
+  }
+  .crowd2__three {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 11px;
+    height: 220px;
+  }
+  .crowd2__three i {
+    border: 0;
+    background: var(--warm-ink);
+  }
+  .crowd2__three i.sq__part {
+    width: calc(26px * var(--part));
+    height: calc(26px * var(--part));
+  }
+  .crowd2__number {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+  }
+  .crowd2__number b {
+    color: var(--warm-ink);
+    font-weight: 480;
+    font-size: clamp(40px, 4.6vw, 60px);
+    line-height: 1;
+    letter-spacing: -0.045em;
+    font-variant-numeric: tabular-nums;
+  }
+  .crowd2__number span {
+    color: color-mix(in oklab, var(--warm-ink) 75%, var(--ground));
+    font-size: 14.5px;
+  }
+  .swatch--box {
+    width: 12px;
+    height: 12px;
+    border: 1.5px solid var(--warm-line);
+    border-radius: 3px;
+  }
+
+  /* Ruled rows: a name on the left, what it says on the right. */
+  .rows2 {
+    margin: 0 calc(-1 * var(--inset));
+    border-top: 1px solid var(--warm-rule);
+  }
+  .rows2 > div {
+    display: grid;
+    grid-template-columns: minmax(200px, 0.8fr) minmax(0, 2fr);
+    gap: 8px 48px;
+    padding: 22px var(--inset);
+    border-bottom: 1px solid var(--warm-rule);
+  }
+  .rows2 dt {
+    color: var(--warm-ink);
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .rows2 dd {
+    margin: 0;
+    max-width: 44rem;
+    color: color-mix(in oklab, var(--warm-ink) 82%, var(--ground));
+    font-size: 15.5px;
+    line-height: 1.5;
+  }
+  .rows2--facts dt {
+    color: var(--warm-line);
+    font: 13px/1.5 var(--mono);
+  }
+  .rows2 code {
+    font: 0.9em var(--mono);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .clock__run,
+    .clock__end,
+    .ghost,
+    .typed {
+      animation: none;
+    }
+    .clock__run {
+      clip-path: none;
+    }
+    .ghost {
+      color: var(--warm-ink);
+      outline-color: transparent;
+    }
+  }
+  @media (max-width: 760px) {
+    .build2 {
+      grid-template-columns: minmax(0, 1fr);
+      min-height: 0;
+      padding-bottom: 200px;
+    }
+    .build2__art {
+      width: 100%;
+    }
+    .split {
+      grid-template-columns: 1fr;
+    }
+    .split::before {
+      display: none;
+    }
+    .half--view,
+    .crowd2--ours {
+      border-top: 1px solid var(--warm-rule);
+    }
+    .way3 + .way3 {
+      border-left: 0;
+      border-top: 1px solid var(--warm-rule);
+    }
+    .rows2 > div {
+      grid-template-columns: 1fr;
+    }
+    .words2,
+    .near,
+    .ways3,
+    .unitrow {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

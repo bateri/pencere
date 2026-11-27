@@ -544,6 +544,13 @@ export const PAGES = [
     description:
       "The pencere protocol in full: how a program in a terminal finds a host, opens a view in its pane, and talks to it.",
   },
+
+  // --- Beside the documentation: in no menu of it, linked from the site's navigation -----------
+  {
+    path: "performance",
+    words: "Performance",
+    reads: ["measurements/README.md"],
+  },
 ];
 
 // The sections of a document shown in parts that no page shows, and why not.
@@ -579,7 +586,7 @@ export const APART = [
 
 // A page reads a file of the repository when it is the page's `source` or matches one of its
 // `reads` (the home page's are here: it is no page of a menu).
-export const HOME = ["README.md"];
+export const HOME = ["README.md", "measurements/README.md"];
 
 // The pages of a menu: the groups of an area, in the order they are written above.
 export const menu = (area) => {

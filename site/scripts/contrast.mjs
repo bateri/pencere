@@ -130,6 +130,8 @@ try {
       "captions, links of the menu, kbd, search words",
     ],
     ["warm", ["ground", "sheet"], 4.5, "warm accent as text"],
+    ["warm-ink", ["ground"], 4.5, "the words of the page on performance"],
+    ["warm-line", ["ground"], 3, "the labels of its drawings, and its lines"],
     ["code-foreground", ["ground", "sheet", "wash"], 4.5, "code"],
     ["code-token-comment", ["ground", "sheet", "wash"], 4.5, "code comment"],
     ["code-token-string", ["ground", "sheet", "wash"], 4.5, "code string"],

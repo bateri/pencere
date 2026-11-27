@@ -15,7 +15,13 @@ const under = (prefix: string) => path === prefix || path.startsWith(`${prefix}/
 // with links of their own, so Docs is every other page of it.
 const start = path === "kit/start";
 const components = under("kit/components");
-const here = { start, components, docs: (under("kit") || under("sdk")) && !start && !components, spec: under("spec") };
+const here = {
+  start,
+  components,
+  docs: (under("kit") || under("sdk")) && !start && !components,
+  spec: under("spec"),
+  performance: path === "performance",
+};
 const mark = (on: boolean) => (on ? "page" : undefined);
 ---
 <header class:list={["hn", { "hn--column": column }]}>
@@ -25,6 +31,7 @@ const mark = (on: boolean) => (on ? "page" : undefined);
     <a href="/kit" aria-current={mark(here.docs)}>Docs</a>
     <a class="hn__wide" href="/kit/components" aria-current={mark(here.components)}>Components</a>
     <a href="/spec" aria-current={mark(here.spec)}>Specification</a>
+    <a class="hn__wide" href="/performance" aria-current={mark(here.performance)}>Performance</a>
     <a class="hn__wide" href={REPO}>GitHub</a>
   </nav>
   <div class="hn__tools">

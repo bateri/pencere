@@ -7,10 +7,19 @@ import Home from "../layouts/Home.astro";
 import Scene from "../components/Scene.astro";
 import { REPO, theme } from "../lib/code.js";
 import { install, pens, firstApps, works } from "../lib/project.js";
+import { distance } from "../lib/measured.js";
 
 const first = firstApps();
 const start = install();
 const how = works();
+
+// One key with the server far away, as the page on performance opens: the last row of the measurements'
+// round trips. vim waits a trip to the server and one back, then the rest; textpen draws the key itself.
+const far = distance();
+const TRIP = far.trips.at(-1);
+const FAR_TEXT = far.text.at(-1);
+const FAR_VIEW = far.view.at(-1);
+const at = (ms: number) => `${((ms / 400) * 100).toFixed(2)}%`;
 
 // The tile on a terminal's tab: a prompt, as on the tab of the scene's display.
 const tile = `<svg viewBox="0 0 22 18" aria-hidden="true"><rect x="0.75" y="0.75" width="20.5" height="16.5" rx="5" /><path d="M6.5 6l3 3-3 3M12 12.4h4" /></svg>`;
@@ -99,6 +108,43 @@ const shown = made.pens.map((pen) => {
         <p>A program in a terminal that does not support pencere is told so, and can fall back to text.</p>
       </li>
     </ul>
+  </section>
+
+  <section class="part" id="far">
+    <h2>The screen is drawn where you are.</h2>
+    <p class="part__lead">
+      Over ssh, a program of terminal text sends every key to the server and waits for the screen to come back. A view
+      answers your keys on your machine, so the wait does not grow with the distance.
+    </p>
+
+    <figure class="away" aria-label={`One key, with a ${TRIP} ms round trip: vim shows it after ${FAR_TEXT} ms, textpen after ${FAR_VIEW} ms.`}>
+      <div class="away__row" aria-hidden="true">
+        <p class="away__who">vim<span>terminal text</span></p>
+        <div class="away__track">
+          <i class="away__wait" style={`left: 0; width: ${at(TRIP)}`}></i>
+          <i class="away__turn" style={`left: ${at(TRIP / 2)}`}></i>
+          <i class="away__work" style={`left: ${at(TRIP)}; width: ${at(FAR_TEXT - TRIP)}`}></i>
+          <b class="away__end" style={`left: ${at(FAR_TEXT)}`}>{FAR_TEXT} ms</b>
+        </div>
+      </div>
+      <div class="away__row away__row--view" aria-hidden="true">
+        <p class="away__who">textpen<span>pencere view</span></p>
+        <div class="away__track">
+          <i class="away__work" style={`left: 0; width: ${at(FAR_VIEW)}`}></i>
+          <b class="away__end" style={`left: ${at(FAR_VIEW)}`}>{FAR_VIEW} ms</b>
+        </div>
+      </div>
+      <p class="away__scale" aria-hidden="true">
+        <span style="left: 0%">0</span><span style={`left: ${at(100)}`}>100</span><span style={`left: ${at(200)}`}>200</span><span style={`left: ${at(300)}`}>300</span><span style="left: 100%">400 ms</span>
+      </p>
+      <figcaption class="away__note">
+        <span><i class="away__key away__key--wait"></i>waiting on the wire</span>
+        <span><i class="away__key"></i>the program and the screen</span>
+        <span class="away__about">One key, with a {TRIP}&nbsp;ms round trip added.</span>
+      </figcaption>
+    </figure>
+
+    <a class="go" href="/performance">The measurements, and where it does not win</a>
   </section>
 
   <section class="part" id="pens">
