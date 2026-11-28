@@ -7,10 +7,12 @@ import { Code } from "astro:components";
 import Home from "../layouts/Home.astro";
 import HeroTiles from "../components/HeroTiles.astro";
 import { REPO, theme } from "../lib/code.js";
-import { install, pens, firstApps, works } from "../lib/project.js";
+import { install, pens, firstApps, works, terminals } from "../lib/project.js";
 import { distance } from "../lib/measured.js";
 
 const how = works();
+// Where a view is seen today, as the command's README lists the terminals.
+const shownIn = terminals();
 const first = firstApps();
 const start = install();
 
@@ -42,7 +44,6 @@ const ICONS = {
   ssh: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7 10l3 2.5L7 15M12.5 15h4"/></svg>`,
   font: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 18.5L8.5 5.5h1l5 13M5.4 14h7.2"/><circle cx="18" cy="15.5" r="3"/><path d="M21 12.5v6"/></svg>`,
   box: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l7 2.8v5.4c0 4.2-2.9 7.4-7 8.8-4.1-1.4-7-4.6-7-8.8V6.3z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg>`,
-  text: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M4.5 12h15M4.5 17h9"/></svg>`,
 };
 ---
 <Home
@@ -126,12 +127,38 @@ const ICONS = {
           <h3>Kept in a sandbox</h3>
           <p>The view runs on the machine of the person looking at it. A script gets nothing it was not handed; a web page reaches nothing but its own program unless the program names a domain and the person allows it.</p>
         </li>
-        <li>
-          <i class="hw__icon" set:html={ICONS.text} />
-          <h3>Text where there is no host</h3>
-          <p>A program in a terminal that does not support pencere is told so, and can fall back to text.</p>
-        </li>
       </ul>
+
+      <div class="hw__terms" id="terminals">
+        <p class="hw__label">Terminals today</p>
+        <div>
+          <table class="hw__matrix">
+            <thead>
+              <tr><th scope="col"><span class="hw__hidden">Terminal</span></th><th scope="col">pencere</th><th scope="col">Kitty graphics</th></tr>
+            </thead>
+            <tbody>
+              {
+                shownIn.map((terminal) => (
+                  <tr>
+                    <th scope="row" set:html={terminal.name} />
+                    {[terminal.hosts, terminal.kitty].map((on) => (
+                      <td>
+                        <i class={on ? "hw__yes" : "hw__no"} aria-hidden="true" />
+                        <span class="hw__hidden">{on ? "yes" : "no"}</span>
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+          <p class="hw__key">
+            With <b>pencere</b>, the terminal draws the view. Over <b>Kitty graphics</b>, the app draws the same view itself,
+            and it still answers keys and clicks. Anywhere else the app prints text.
+          </p>
+          <a class="hw__more" href="/kit/other-terminals">What the person sees in each</a>
+        </div>
+      </div>
     </section>
 
     <section class="hw" id="far">
@@ -263,7 +290,7 @@ const ICONS = {
         <p class="hw__label">For a terminal</p>
         <h2>Any terminal <br />can host it.</h2>
         <p>
-          <a href="https://github.com/bateri/bateri">bateri</a> is the first terminal that hosts pencere. The specification, the
+          <a href="https://bateri.dev">bateri</a> is the first terminal that hosts pencere. The specification, the
           libraries and the tools are all under Apache-2.0, so any terminal or program, open or closed, can implement the
           protocol or embed this code. The crate <code>pencere-host</code> is a Rust library for terminals that host views; it
           does no I/O.
@@ -571,6 +598,81 @@ const ICONS = {
     outline-offset: -4px;
   }
 
+  /* The terminals a view is seen in today: a label in the margin, as the protocol's sentence has, and a
+     ruled row each: its name, and what the person sees there. */
+  .hw__terms {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+    gap: 24px 56px;
+    padding: clamp(32px, 4vw, 48px) var(--inset);
+    border-top: 1px solid var(--warm-rule);
+  }
+  .hw__matrix {
+    width: 100%;
+    max-width: 34rem;
+    border-collapse: collapse;
+  }
+  .hw__matrix th,
+  .hw__matrix td {
+    padding: 11px 0;
+    border-bottom: 1px solid var(--warm-rule);
+    text-align: center;
+    font-weight: 400;
+  }
+  .hw__matrix thead th {
+    padding-top: 0;
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font: 500 12px/1.4 var(--mono);
+  }
+  .hw__matrix tbody th {
+    text-align: left;
+    color: var(--warm-ink);
+    font: 500 15px/1.5 var(--mono);
+  }
+  .hw__matrix tbody th a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-color: color-mix(in oklab, var(--warm-line) 60%, transparent);
+  }
+  .hw__matrix td {
+    width: 9rem;
+  }
+  .hw__yes,
+  .hw__no {
+    display: inline-block;
+    vertical-align: middle;
+  }
+  .hw__yes {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--warm-line);
+  }
+  .hw__no {
+    width: 12px;
+    height: 0;
+    border-top: 1.5px solid var(--warm-rule);
+  }
+  .hw__hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .hw__key {
+    max-width: 34rem;
+    margin: 16px 0 18px;
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font-size: 14.5px;
+    line-height: 1.55;
+  }
+  .hw__key b {
+    color: var(--warm-ink);
+    font-weight: 560;
+  }
+
   /* The protocol in a sentence, under a label in the margin. */
   .hw__said {
     display: grid;
@@ -594,7 +696,7 @@ const ICONS = {
   /* Four facts, a cell each, each under an icon drawn in lines. */
   .hw__facts {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     margin: 0;
     padding: 0;
     list-style: none;
@@ -633,6 +735,17 @@ const ICONS = {
     color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
     font-size: 14.5px;
     line-height: 1.55;
+  }
+  .hw__more {
+    color: var(--warm-ink);
+    font-weight: 560;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-thickness: 1px;
+    text-decoration-color: color-mix(in oklab, var(--warm-line) 60%, transparent);
+  }
+  .hw__more:hover {
+    text-decoration-color: currentColor;
   }
   /* The footer is the sheet's last row: as wide, ruled at its sides and its foot, on the sheet's ground. */
   :global(body.home:has(.paper3) .hf) {
@@ -1124,6 +1237,13 @@ const ICONS = {
     .hw2[data-at="2"] [data-step="2"] button,
     .hw2[data-at="3"] [data-step="3"] button {
       box-shadow: inset 3px 0 0 var(--warm-line);
+    }
+    .hw__terms {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+    .hw__matrix td {
+      width: 6.5rem;
     }
     .hw__said {
       grid-template-columns: minmax(0, 1fr);

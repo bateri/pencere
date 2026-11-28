@@ -72,7 +72,7 @@ const WAYS = [
     bytes: stream("terminal-browser-pagedown.bin"),
     amount: amount(WEB, "terminal-browser on the server"),
     action: "a screen down in a web page",
-    say: "The program draws pixels on the server and sends them as images, in base64, over the Kitty graphics protocol. Kitty and Ghostty show them.",
+    say: "The program draws pixels on the server and sends them as images, in base64, over the Kitty graphics protocol, which kitty and the terminals that speak it show.",
   },
   {
     name: "pencere view",
@@ -374,12 +374,13 @@ function send(res, body) &#123;
             <dt>Typing</dt>
             <dd>A letter brings about 0.3&nbsp;KB from the server in textpen, against 0.1&nbsp;KB in vim, and the view sends about as much to the program. It costs bytes, not waiting.</dd>
           </div>
-          <div>
+          <div id="other-terminals">
             <dt>In other terminals</dt>
             <dd>
-              Today bateri draws views. In other terminals the same program falls back to pictures and is slower than vim nearby:
-              68&nbsp;ms against 37&nbsp;ms for a letter. browserpen's pages also need bateri's own connection to the server, not a
-              plain ssh.
+              Today <a href="/#terminals">bateri</a>, a terminal for macOS, draws views. In a terminal that speaks the Kitty graphics protocol, a program with a <code>lua</code> view
+              draws it as pictures instead, and is slower than vim nearby: in kitty, 68&nbsp;ms against 37&nbsp;ms for a letter. A
+              view that is a web page is not drawn there, and browserpen's pages also need bateri's own connection to the server,
+              not a plain ssh.
             </dd>
           </div>
           <div>

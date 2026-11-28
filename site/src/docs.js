@@ -72,6 +72,19 @@ export const PAGES = [
     group: "Learn",
     reads: ["examples/*/README.md"],
   },
+  {
+    path: "kit/other-terminals",
+    words: "In other terminals",
+    area: "apps",
+    group: "Learn",
+    source: "cli/README.md",
+    sections: ["in-other-terminals"],
+    opening: false,
+    lift: true,
+    title: "In other terminals: pencere",
+    description:
+      "What a pencere app shows in a terminal that does not host its view: its page drawn by the app where the terminal speaks the Kitty graphics protocol, its fallback elsewhere, and who chooses.",
+  },
 
   // The page API, a file for each topic (kit/spec). A topic longer than a page is shown as two: each
   // page is some of the file's sections. `own`: the page is made by a file of src/pages that shows

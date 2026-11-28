@@ -189,8 +189,8 @@ pencere.serve {                                            -- either: the termin
 
 A terminal that draws views itself shows the page of the kit in its own font and theme; one that has
 a web view shows the web page; one that has neither gets the page of the kit drawn by the app itself,
-as pictures in the terminal it was started in, where that speaks the Kitty graphics protocol (see "What it
-is, and is not"), and only where that cannot
+as pictures in the terminal it was started in, where that speaks the Kitty graphics protocol (see "In
+other terminals"), and only where that cannot
 be done (no terminal at all, no page of the kit, `tui = false`, an app of the other kind) is
 `fallback` run. A web page may reach the
 network only where `access` says (`connect`, `resources`, `frames`, `base` as lists of origins, and
@@ -202,6 +202,71 @@ written by hand). There is no npm and no build step. `pencere dev` shows the pag
 under `src/view/` changes, and `pencere build` packs the directory into the executable. A page
 that is built by a tool is run and packed from its build directory: `pencere dev --web dist/view`,
 `pencere build --web dist/view`.
+
+## In other terminals
+
+A terminal that hosts pencere draws an app's view itself, in its own font and theme. Most terminals
+do not host it yet, and an app is started in them all the same: what the person sees depends on what
+their terminal can do, and the app is the same file in every one of them.
+
+What each terminal can do:
+
+| Terminal                                  | pencere | Kitty graphics |
+| ----------------------------------------- | :-----: | :------------: |
+| [bateri](https://bateri.dev)              |    ✓    |       ✓        |
+| [kitty](https://sw.kovidgoyal.net/kitty/) |         |       ✓        |
+| [Ghostty](https://ghostty.org)            |         |       ✓        |
+| Rex                                       |         |       ✓        |
+| tmux, screen                              |         |                |
+
+Where the terminal hosts pencere, it draws the view itself: a `lua` view or a web page. Where it only
+speaks the Kitty graphics protocol, the app draws its `lua` view itself and sends it as pictures, if it
+is of the kind that has the terminal (which `pencere build` makes unless told otherwise) or a Rust
+program that serves with `pencere-tui`. In tmux or screen, and in a terminal that does neither, the app
+runs its `fallback`, which prints text. A terminal that is not listed shows the view drawn by the app where it
+speaks that protocol.
+
+So an app can be released today, and the same file shows its view as terminals come to host pencere.
+
+### What changes over Kitty graphics
+
+It is the same page, with its handlers and its program, the mouse, the keyboard and the colours of
+the terminal's theme. What a terminal that hosts pencere does for a page, the app does here, and the
+person notices it in a few places:
+
+- The page is drawn on the machine the app runs on, in the faces installed there, or in the ones the
+  app carries (JetBrains Mono and Inter) where it finds none; over ssh, that is the server.
+- A terminal has no ⌘ key: a ⌘ shortcut with a letter is `Ctrl+Shift` and the letter, and `Ctrl+C`
+  ends the app.
+- A menu is a framed list over the page, and the panel that chooses a file is one line for its path
+  (`Tab` completes it).
+- A link is shown on the bottom row, and `Enter` opens it in the person's browser; over ssh it is put
+  on their pasteboard instead.
+- A view that is a web page is not drawn, and a browser element of the page is left empty.
+
+Every key that changes the page goes to the app, and the pictures of what changed come back: so over a
+distance it waits for the round trip, as terminal text does, where a terminal that hosts the view
+answers the key itself ([the measurements](https://pencere.dev/performance#other-terminals)).
+
+### Who chooses
+
+The app can keep from it: `serve { tui = false }` runs the `fallback` wherever the terminal hosts no
+view, and `pencere build --no-terminal` makes the smaller kind of app, which never draws its view
+itself (see "What it is, and is not"). The person can too: `PENCERE_TUI=0` keeps the app from drawing
+it, `PENCERE_TUI=1` has it drawn without asking the terminal, even in one that hosts views, and
+`PENCERE_TUI_THEME=light` gives the colours of a light terminal that does not say its own.
+
+### Seeing it
+
+Run `pencere dev` in kitty: the app draws its view there itself, as the file `pencere build` makes
+will. In a terminal that hosts pencere, `PENCERE_TUI=1 ./dist/<name>` has the app draw it the same way.
+
+### In Rust and TypeScript
+
+A program in Rust draws its `lua` view itself, over the Kitty graphics protocol, with
+`pencere_tui::serve` in place of
+`pencere::serve` ([`pencere-tui`](../host/tui/README.md)). A program in TypeScript has no such screen:
+where the terminal hosts no view, it runs its `fallback`.
 
 ## Files that change
 
@@ -434,9 +499,8 @@ of that form cannot live in a directory of that name.
   is signed ad hoc, in the process; a Linux one is static.
 - **Two kinds of app.** The command comes with the terminal in it or without it, and the app is a
   copy of the command that built it. With it (the default), an app started in a terminal that hosts
-  no views but speaks the Kitty graphics protocol opens its `lua` page there as pictures: its handlers
-  and its program are the app's, the same page, with the mouse and the keyboard and the colours of the
-  terminal's theme. The runner carries the interpreter
+  no views but speaks the Kitty graphics protocol draws its `lua` page there itself (see "In
+  other terminals"). The runner carries the interpreter
   the build compiled (no code generator) and the PDF reader. `serve { tui = false }` keeps an app
   from this, and `PENCERE_TUI=0` or `1` does the same or forces it for a person. Without it
   (`pencere build --no-terminal`) the file is smaller and links none of the kit: the app runs

@@ -197,3 +197,22 @@ export const examples = () =>
     if (!words) throw new Error(`examples/${name}/README.md says nothing of the example.`);
     return { name, says: inline(sentence(words).replace(/:$/, ".")) };
   });
+
+/** The terminals an app is shown in today, as the command's README lists them ("In other terminals"):
+ * each one's name (a link where it has one), whether it hosts pencere, and whether it speaks the Kitty
+ * graphics protocol (a cell with ✓). */
+export function terminals() {
+  const rows = table(section("cli/README.md", "In other terminals"));
+  if (rows.length === 0)
+    throw new Error("cli/README.md, In other terminals: the table of the terminals is not there.");
+  const yes = (cell) => {
+    if (cell !== "✓" && cell !== "")
+      throw new Error(`cli/README.md, In other terminals: a cell is ✓ or empty, not "${cell}".`);
+    return cell === "✓";
+  };
+  return rows.map(([name, hosts, kitty]) => ({
+    name: rich(name),
+    hosts: yes(hosts),
+    kitty: yes(kitty),
+  }));
+}

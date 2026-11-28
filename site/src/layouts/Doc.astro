@@ -81,6 +81,8 @@ for (const entry of headings) {
 // hit on the page.
 const top = lift ? headings.find((entry) => entry.depth === 2 && only?.includes(entry.slug)) : headings.find((entry) => entry.depth === 1);
 const numbered = sections.some((section) => section.number);
+// A module of the kit's library opens under the line of Library, with the other modules beside it.
+const module = path.startsWith("kit/library/");
 // A document of one section has nothing to list beside it.
 const listed = sections.length > 1;
 ---
@@ -91,7 +93,7 @@ const listed = sections.length > 1;
         docs ? (
           <DocsMenu path={path} name={name}>
             {
-              lift ? (
+              module ? (
                 <ModuleList path={path}>{listed && <SectionList sections={sections} numbered={numbered} />}</ModuleList>
               ) : (
                 listed && <SectionList sections={sections} numbered={numbered} />

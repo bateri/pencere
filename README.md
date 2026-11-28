@@ -17,7 +17,7 @@ npm install @pencere/sdk
 cargo add pencere
 ```
 
-To see a view you need a terminal that hosts pencere: [bateri](https://github.com/bateri/bateri) is the first.
+To see a view you need a terminal that hosts pencere: [bateri](https://bateri.dev), a terminal for macOS, is the first.
 
 ## Pens
 
