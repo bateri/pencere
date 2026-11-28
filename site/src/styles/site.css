@@ -963,7 +963,9 @@ p {
   padding: 0;
 }
 
-/* The index of the components: what each looks like, its name and what it is. */
+/* The index of the components: what each looks like, its name and what it is. A card's three parts are
+   close together and the cards are far apart, so a name is read with the picture over it, not the one
+   under it. */
 .group {
   margin-top: clamp(48px, 5vw, 72px);
 }
@@ -975,12 +977,13 @@ p {
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 18px;
+  gap: 44px 18px;
 }
 .card {
   display: grid;
   grid-template-rows: auto auto 1fr;
-  gap: 8px;
+  align-content: start;
+  gap: 0;
   color: var(--ink);
 }
 .card:hover {
@@ -1013,11 +1016,13 @@ p {
   }
 }
 .card b {
+  margin: 12px 0 0;
   font-weight: 560;
   font-family: var(--mono);
   font-size: 0.95rem;
 }
 .card p {
+  margin: 4px 0 0;
   color: var(--ink-2);
   font-size: 0.9rem;
   line-height: 1.5;
