@@ -1031,14 +1031,13 @@ const ICONS = {
   }
 
   /* Write one: the code in its languages, and beside it how to start. */
+  /* The program across the sheet, and under it the three ways in, side by side: the command, the
+     kit, an agent. */
   .lp__write {
-    display: grid;
-    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
     border-top: 1px solid var(--warm-rule);
   }
   .lp__code {
     min-width: 0;
-    border-right: 1px solid var(--warm-rule);
   }
   .lp__tabs {
     display: flex;
@@ -1076,15 +1075,28 @@ const ICONS = {
   }
   .lp__start {
     display: grid;
-    align-content: start;
-    min-width: 0;
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr);
+    border-top: 1px solid var(--warm-rule);
   }
   .lp__start > div {
+    display: flex;
+    flex-direction: column;
     min-width: 0;
-    padding: 22px var(--inset) 28px clamp(20px, 2.6vw, 36px);
+    padding: 22px clamp(20px, 2.6vw, 36px) 28px;
+  }
+  .lp__start > div:first-child {
+    padding-left: var(--inset);
+  }
+  .lp__start > div:last-child {
+    padding-right: var(--inset);
   }
   .lp__start > div + div {
-    border-top: 1px solid var(--warm-rule);
+    border-left: 1px solid var(--warm-rule);
+  }
+  /* The links stand on one line at the cells' feet, whatever each cell says above them. */
+  .lp__start .lp__go {
+    align-self: flex-start;
+    margin-top: auto;
   }
   .lp__start p {
     margin: 0 0 14px;
@@ -1109,6 +1121,7 @@ const ICONS = {
     border-radius: 10px;
     background: color-mix(in oklab, var(--warm-line) 5%, var(--ground));
   }
+  /* A command longer than its box fades out before the button; the button copies all of it. */
   .lp__cmd code {
     flex: 1;
     min-width: 0;
@@ -1117,6 +1130,7 @@ const ICONS = {
     white-space: nowrap;
     font-size: 12.5px;
     scrollbar-width: none;
+    mask-image: linear-gradient(to right, currentColor calc(100% - 36px), transparent);
   }
   .lp__cmd button {
     flex: none;
@@ -1203,6 +1217,18 @@ const ICONS = {
 
   /* A phone: one column. The steps of the pane are one under the other, the one that is shown marked at
      its left; the facts one under the other. */
+  @media (max-width: 900px) {
+    .lp__start {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .lp__start > div {
+      padding-inline: var(--inset);
+    }
+    .lp__start > div + div {
+      border-left: 0;
+      border-top: 1px solid var(--warm-rule);
+    }
+  }
   @media (max-width: 700px) {
     .hw__words {
       grid-template-columns: minmax(0, 1fr);
@@ -1308,16 +1334,8 @@ const ICONS = {
     .lp__own .lp__pen {
       grid-template-columns: 96px minmax(0, 1fr);
     }
-    .lp__write,
     .lp__close {
       grid-template-columns: minmax(0, 1fr);
-    }
-    .lp__code {
-      border-right: 0;
-      border-bottom: 1px solid var(--warm-rule);
-    }
-    .lp__start > div {
-      padding-inline: var(--inset);
     }
     .lp__cell + .lp__cell {
       border-left: 0;
