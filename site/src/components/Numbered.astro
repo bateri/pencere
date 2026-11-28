@@ -16,10 +16,8 @@
 // name (`regions`, scripts/regions.mjs) is followed, after what its section says of its own and before
 // the next heading, by that code. The picture and the code of an element (`demo`) a topic is where to
 // read of follow what the document opens with: its first paragraph.
-import { posix } from "node:path";
 import type { ComponentProps } from "astro/types";
-import { REPO } from "../lib/code.js";
-import { router } from "../lib/documents.js";
+import { linker } from "../lib/documents.js";
 import { placeNotes, takeNotes } from "../lib/notes.js";
 import { slug } from "../../scripts/links.mjs";
 import CodeBlock from "./CodeBlock.astro";
@@ -46,28 +44,8 @@ interface Props {
   demo?: ComponentProps<typeof ElementDemo>["element"];
 }
 const { source, path, keep, opening = true, untitled = false, lift = false, components = false, regions, example, demo } = Astro.props;
-const at = posix.dirname(source) === "." ? "" : posix.dirname(source);
-const BLOB = `${REPO}/blob/main/`;
-// A link to a file of the repository goes to the page that shows it, and a link to a heading to
-// the page that heading is on: a document shown in parts has its sections on more than one page,
-// and a link inside it to one of its own headings may lead to another of them.
-const page = await router();
-const here = `/${path}`;
-const where = (href: string) => {
-  // A note's number and its link back (src/lib/notes.js) go to the note on the page, whichever page it is.
-  if (href.startsWith("mailto:") || href.startsWith("#user-content-fn")) return href;
-  let file: string;
-  if (href.startsWith("#")) file = source + href;
-  else if (href.startsWith(BLOB)) file = href.slice(BLOB.length);
-  else if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//")) return href;
-  else file = posix.normalize(posix.join(at, href));
-  const [name, hash = ""] = file.split("#");
-  // A directory is named for its README.
-  const found = page(name, hash) ?? (/\.[a-z]+$/i.test(name) ? undefined : page(`${name.replace(/\/$/, "")}/README.md`, hash));
-  if (found) return found.startsWith(`${here}#`) ? found.slice(here.length) : found;
-  if (href.startsWith("#")) return href;
-  return href.startsWith(BLOB) ? href : `${BLOB}${name}${hash ? `#${hash}` : ""}`;
-};
+// A link to another file of the repository goes where that file is shown (src/lib/documents.js).
+const where = await linker(source, path);
 // A page may be a part of a document: some of its sections, in the document's order. A section
 // that is asked for and is not in the document stops the build, so that a page cannot go on
 // showing less than it says when the document's headings change.

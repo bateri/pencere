@@ -1,6 +1,8 @@
 // The documents of the repository that are pages (src/docs.js), as the site's builder reads them:
 // each one's content and headings, and where a link to a file of the repository goes on the site.
+import { posix } from "node:path";
 import { PAGES, LEFT } from "../docs.js";
+import { REPO } from "./code.js";
 import { read as readFile } from "./repo.js";
 import { slug, topicsOf } from "../../scripts/links.mjs";
 
@@ -96,5 +98,35 @@ export async function router() {
         ? pages.find((entry) => entry.opening !== false)
         : pages.find((entry) => !entry.sections || entry.sections.includes(section));
     return page ? `/${page.path}#${id}` : undefined;
+  };
+}
+
+// Where a link of a document goes, for the page `path` that shows the document `source`: a link to
+// another file of the repository goes to the page that shows it, and a link to a heading to the page
+// that heading is on (a document shown in parts has its sections on more than one page, and a link
+// inside it to one of its own headings may lead to another of them); a file that no page shows is
+// linked in the repository. The pages of the site and their Markdown (src/pages/[...path].md.js)
+// both go by it.
+export async function linker(source, path) {
+  const page = await router();
+  const at = posix.dirname(source) === "." ? "" : posix.dirname(source);
+  const BLOB = `${REPO}/blob/main/`;
+  const here = `/${path}`;
+  return (href) => {
+    // A note's number and its link back (src/lib/notes.js) go to the note on the page, whichever page it is.
+    if (href.startsWith("mailto:") || href.startsWith("#user-content-fn")) return href;
+    let file;
+    if (href.startsWith("#")) file = source + href;
+    else if (href.startsWith(BLOB)) file = href.slice(BLOB.length);
+    else if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//")) return href;
+    else file = posix.normalize(posix.join(at, href));
+    const [name, hash = ""] = file.split("#");
+    // A directory is named for its README.
+    const found =
+      page(name, hash) ??
+      (/\.[a-z]+$/i.test(name) ? undefined : page(`${name.replace(/\/$/, "")}/README.md`, hash));
+    if (found) return found.startsWith(`${here}#`) ? found.slice(here.length) : found;
+    if (href.startsWith("#")) return href;
+    return href.startsWith(BLOB) ? href : `${BLOB}${name}${hash ? `#${hash}` : ""}`;
   };
 }
