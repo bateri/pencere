@@ -42,6 +42,12 @@ html {
   --warm-line: #a17c45;
   --warm-rule: rgb(161 124 69 / 0.3);
   --warm-dot: rgb(161 124 69 / 0.28);
+  /* The home page's band of tiles: its ground, the tiles that are the edge of its pane, and the deep and
+     the middle tones of the few that lie in its field. */
+  --tile-ground: #1d170e;
+  --tile-edge: #b58a4c;
+  --tile-deep: #6a4b1f;
+  --tile-mid: #4a3518;
   /* The solid button: the ink as ground, the page's ground as its words; lifted a little on hover. */
   --button: var(--ink);
   --button-ink: var(--ground);
@@ -118,6 +124,10 @@ html {
     --warm-line: light-dark(#b4863b, #a17c45);
     --warm-rule: light-dark(rgb(185 138 62 / 0.28), rgb(161 124 69 / 0.3));
     --warm-dot: light-dark(rgb(185 138 62 / 0.32), rgb(161 124 69 / 0.28));
+    --tile-ground: light-dark(#f2e5cb, #1d170e);
+    --tile-edge: light-dark(#dbb06a, #b58a4c);
+    --tile-deep: light-dark(#a56b22, #6a4b1f);
+    --tile-mid: light-dark(#bd8236, #4a3518);
     --button-hover: light-dark(#2e2e2c, #ffffff);
     --shadow: light-dark(rgb(19 19 18 / 0.08), rgb(0 0 0 / 0.5));
     --scrim: light-dark(rgb(19 19 18 / 0.34), rgb(0 0 0 / 0.6));

@@ -1,6 +1,6 @@
 ---
-// The document of the home page: in the site's theme, and its first scene dark in both, in the type
-// and the colours the body's class hero-scene carries. The navigation lies over the scene.
+// The document of the home page, in the site's theme. The navigation lies over the first screen
+// (components/HeroTiles.astro).
 import "../styles/shell.css";
 import "../styles/home.css";
 import Meta from "../components/Meta.astro";
@@ -22,10 +22,10 @@ const { title, description } = Astro.props;
     <title>{title}</title>
     <meta name="description" content={description} />
     <Meta title={title} description={description} />
-    <ThemeHead top="dark" />
+    <ThemeHead />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
-  <body class="hero-scene home">
+  <body class="home">
     <a class="skip" href="#how">Skip to the content</a>
     <SiteNav />
     <main>

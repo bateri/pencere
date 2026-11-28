@@ -1,32 +1,29 @@
 ---
-// The home page: the scene, then what pencere is in words. What it shows of the project is read
-// from the README when the site is built (src/lib/project.js): the programs made with pencere, the
-// first app in each language, and the lines that install the command and the libraries.
+// The home page: the first screen of tiles (components/HeroTiles.astro), then a ruled sheet in the warm,
+// the language of the page on performance, that rises over it and holds the rest: how a
+// program takes its pane, how far the server can be, the programs made with it, the first app, and the
+// two ways in, a program or a terminal. The footer is the sheet's last row.
 import { Code } from "astro:components";
 import Home from "../layouts/Home.astro";
-import Scene from "../components/Scene.astro";
+import HeroTiles from "../components/HeroTiles.astro";
 import { REPO, theme } from "../lib/code.js";
 import { install, pens, firstApps, works } from "../lib/project.js";
 import { distance } from "../lib/measured.js";
 
+const how = works();
 const first = firstApps();
 const start = install();
-const how = works();
 
-// One key with the server far away, as the page on performance opens: the last row of the measurements'
-// round trips. vim waits a trip to the server and one back, then the rest; textpen draws the key itself.
+// One key with the server far away: the last row of the measurements' round trips. vim waits a trip to
+// the server and one back, then the rest; textpen draws the key itself. The scale is 0 to 400 ms.
 const far = distance();
-const TRIP = far.trips.at(-1);
-const FAR_TEXT = far.text.at(-1);
-const FAR_VIEW = far.view.at(-1);
+const TRIP = far.trips.at(-1)!;
+const FAR_TEXT = far.text.at(-1)!;
+const FAR_VIEW = far.view.at(-1)!;
 const at = (ms: number) => `${((ms / 400) * 100).toFixed(2)}%`;
 
-// The tile on a terminal's tab: a prompt, as on the tab of the scene's display.
-const tile = `<svg viewBox="0 0 22 18" aria-hidden="true"><rect x="0.75" y="0.75" width="20.5" height="16.5" rx="5" /><path d="M6.5 6l3 3-3 3M12 12.4h4" /></svg>`;
-
-// The programs are the README's, in its order and with its words; a card leads to the program's
-// page on the bateri site. What is the site's own is how each is drawn (src/scripts/pen-panes.js):
-// `title` is what the program calls its view, `place` where it runs when that is not here.
+// The programs are the README's, in its order and with its words (src/scripts/pen-panes.js draws
+// each); a card leads to the program's page on the bateri site.
 const DRAWN: Record<string, { title: string; place?: string }> = {
   textpen: { title: "Editor" },
   toppen: { title: "Monitor" },
@@ -40,208 +37,311 @@ const shown = made.pens.map((pen) => {
   if (!DRAWN[pen.name]) throw new Error(`The README lists ${pen.name}, and the home page has no drawing of it (src/pages/index.astro).`);
   return { ...pen, ...DRAWN[pen.name] };
 });
+const tile = `<svg viewBox="0 0 22 18" aria-hidden="true"><rect x="0.75" y="0.75" width="20.5" height="16.5" rx="5" /><path d="M6.5 6l3 3-3 3M12 12.4h4" /></svg>`;
+const ICONS = {
+  ssh: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7 10l3 2.5L7 15M12.5 15h4"/></svg>`,
+  font: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 18.5L8.5 5.5h1l5 13M5.4 14h7.2"/><circle cx="18" cy="15.5" r="3"/><path d="M21 12.5v6"/></svg>`,
+  box: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l7 2.8v5.4c0 4.2-2.9 7.4-7 8.8-4.1-1.4-7-4.6-7-8.8V6.3z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg>`,
+  text: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M4.5 12h15M4.5 17h9"/></svg>`,
+};
 ---
 <Home
   title="pencere: let some light into your terminal"
   description="pencere is an open protocol that lets a program in a terminal show a real interface in the pane it runs in, on your machine or on a server over plain ssh."
 >
-  <Scene />
+  <HeroTiles />
 
-  <section class="part" id="how">
-    <h2>A program takes its pane, and gives it back.</h2>
-    <p class="part__lead">
-      The way a full-screen program like vim takes the screen. But what it puts there is a real interface, not a grid of
-      characters.
-    </p>
+  <div class="paper3" id="how">
+    <section class="hw">
+      <div class="hw__words">
+        <h2>A program takes its pane, <br />and gives it back.</h2>
+        <p>
+          The way a full-screen program like vim takes the screen. But what it puts there is a real interface, not a grid
+          of characters.
+        </p>
+      </div>
 
-    <ol class="turns">
-      <li>
-        <div class="pane" role="img" aria-label="A terminal pane, connected to a server over ssh. The command dockerpen is typed at the server's prompt.">
-          <div class="pane__tabs"><span><Fragment set:html={tile} />ssh shop-01</span><b>+</b></div>
-          <div class="pane__body pane__text">
-            <p><i>~</i> $ ssh shop-01</p>
-            <p><i>shop-01 ~</i> $ dockerpen<u></u></p>
+      <figure class="hw2" data-at="1" aria-label="One pane at three moments: the command at a prompt, the program's view in the pane, and the prompt again.">
+        <div class="hw2__stage">
+          <div class="pane hw2__pane">
+            <div class="pane__tabs" aria-hidden="true"><span><Fragment set:html={tile} />ssh shop-01</span><b>+</b></div>
+            <div class="hw2__body">
+              <div class="pane__body pane__view" data-pen="dockerpen" data-show="whole" aria-hidden="true"></div>
+              <div class="pane__body pane__text hw2__shell hw2__shell--start" aria-hidden="true">
+                <p><i>~</i> $ ssh shop-01</p>
+                <p><i>shop-01 ~</i> $ <span class="hw2__typed">dockerpen</span><u></u></p>
+              </div>
+              <div class="pane__body pane__text hw2__shell hw2__shell--end" aria-hidden="true">
+                <p><i>~</i> $ ssh shop-01</p>
+                <p><i>shop-01 ~</i> $ dockerpen</p>
+                <p><i>shop-01 ~</i> $ <u></u></p>
+              </div>
+            </div>
           </div>
         </div>
-        <h3>It starts like any command.</h3>
-        <p>At a prompt, on your machine or on a server over plain ssh.</p>
-      </li>
-      <li class="turns__up">
-        <div class="pane">
-          <div class="pane__tabs" aria-hidden="true"><span><Fragment set:html={tile} />ssh shop-01</span><b>+</b></div>
-          <div class="pane__body pane__view" data-pen="dockerpen" data-show="whole" role="img" aria-label="The same pane, filled by dockerpen's interface: a list of containers, and the one that is chosen beside it."></div>
-        </div>
-        <h3>Its view takes the pane.</h3>
-        <p>The program does not draw it. It hands the terminal the view's files, and the terminal draws them, on your machine.</p>
-      </li>
-      <li>
-        <div class="pane" role="img" aria-label="The same pane after the program has ended: the two lines that were there, and the server's prompt under them.">
-          <div class="pane__tabs"><span><Fragment set:html={tile} />ssh shop-01</span><b>+</b></div>
-          <div class="pane__body pane__text">
-            <p><i>~</i> $ ssh shop-01</p>
-            <p><i>shop-01 ~</i> $ dockerpen</p>
-            <p><i>shop-01 ~</i> $ <u></u></p>
-          </div>
-        </div>
-        <h3>It ends, and the shell is back.</h3>
-        <p>What was on the screen is there again, as after any full-screen program.</p>
-      </li>
-    </ol>
-
-    <p class="said" set:html={how.messages} />
-
-    <ul class="facts">
-      <li>
-        <h3>Plain ssh is enough</h3>
-        <p set:html={how.carried} />
-      </li>
-      <li>
-        <h3>The terminal's font and theme</h3>
-        <p>A view can be a Lua script that the terminal draws itself, with the pencere kit, in its own font and theme. Or it can be a web page, which is told the terminal's colours and font.</p>
-      </li>
-      <li>
-        <h3>Kept in a sandbox</h3>
-        <p>The view runs on the machine of the person looking at it. A script gets nothing it was not handed; a web page reaches nothing but its own program unless the program names a domain and the person allows it.</p>
-      </li>
-      <li>
-        <h3>Text where there is no host</h3>
-        <p>A program in a terminal that does not support pencere is told so, and can fall back to text.</p>
-      </li>
-    </ul>
-  </section>
-
-  <section class="part" id="far">
-    <h2>The screen is drawn where you are.</h2>
-    <p class="part__lead">
-      Over ssh, a program of terminal text sends every key to the server and waits for the screen to come back. A view
-      answers your keys on your machine, so the wait does not grow with the distance.
-    </p>
-
-    <figure class="away" aria-label={`One key, with a ${TRIP} ms round trip: vim shows it after ${FAR_TEXT} ms, textpen after ${FAR_VIEW} ms.`}>
-      <div class="away__row" aria-hidden="true">
-        <p class="away__who">vim<span>terminal text</span></p>
-        <div class="away__track">
-          <i class="away__wait" style={`left: 0; width: ${at(TRIP)}`}></i>
-          <i class="away__turn" style={`left: ${at(TRIP / 2)}`}></i>
-          <i class="away__work" style={`left: ${at(TRIP)}; width: ${at(FAR_TEXT - TRIP)}`}></i>
-          <b class="away__end" style={`left: ${at(FAR_TEXT)}`}>{FAR_TEXT} ms</b>
-        </div>
-      </div>
-      <div class="away__row away__row--view" aria-hidden="true">
-        <p class="away__who">textpen<span>pencere view</span></p>
-        <div class="away__track">
-          <i class="away__work" style={`left: 0; width: ${at(FAR_VIEW)}`}></i>
-          <b class="away__end" style={`left: ${at(FAR_VIEW)}`}>{FAR_VIEW} ms</b>
-        </div>
-      </div>
-      <p class="away__scale" aria-hidden="true">
-        <span style="left: 0%">0</span><span style={`left: ${at(100)}`}>100</span><span style={`left: ${at(200)}`}>200</span><span style={`left: ${at(300)}`}>300</span><span style="left: 100%">400 ms</span>
-      </p>
-      <figcaption class="away__note">
-        <span><i class="away__key away__key--wait"></i>waiting on the wire</span>
-        <span><i class="away__key"></i>the program and the screen</span>
-        <span class="away__about">One key, with a {TRIP}&nbsp;ms round trip added.</span>
-      </figcaption>
-    </figure>
-
-    <a class="go" href="/performance">The measurements, and where it does not win</a>
-  </section>
-
-  <section class="part" id="pens">
-    <h2>Programs made with it.</h2>
-    <p class="part__lead" set:html={made.says} />
-    <ul class="pens">
-      {
-        shown.map((pen) => (
-          <li>
-            <a class="pen" href={`https://bateri.dev/pens/${pen.name}`}>
-              <div class="pen__shot" data-pen={pen.name} data-show="corner" data-title={pen.title} data-place={pen.place} aria-hidden="true" />
-              <b>{pen.name}</b>
-              <span class="pen__say" set:html={pen.words} />
-            </a>
-          </li>
-        ))
-      }
-      <li>
-        <a class="pen pen--own" href="#write">
-          <div class="pen__shot" aria-hidden="true"><i>+</i></div>
-          <b>Your own</b>
-          <span class="pen__say" set:html={made.own} />
-        </a>
-      </li>
-    </ul>
-  </section>
-
-  <section class="part" id="write">
-    <h2>Write one.</h2>
-    <p class="part__lead" set:html={first.says} />
-    <div class="apps" data-apps-of>
-      <div class="apps__tabs" role="tablist" aria-label="The language of the program">
-        {
-          first.apps.map((app, i) => (
-            <button type="button" role="tab" id={`app-tab-${app.lang}`} aria-controls={`app-${app.lang}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}>
-              {app.name}
+        <ol class="hw2__steps">
+          <li data-step="1">
+            <button type="button">
+              <span class="hw2__num">01</span>
+              <b>It starts like any command.</b>
+              <span class="hw2__say">At a prompt, on your machine or on a server over plain ssh.</span>
             </button>
+          </li>
+          <li data-step="2">
+            <button type="button">
+              <span class="hw2__num">02</span>
+              <b>Its view takes the pane.</b>
+              <span class="hw2__say">The program does not draw it. It hands the terminal the view's files, and the terminal draws them, on your machine.</span>
+            </button>
+          </li>
+          <li data-step="3">
+            <button type="button">
+              <span class="hw2__num">03</span>
+              <b>It ends, and the shell is back.</b>
+              <span class="hw2__say">What was on the screen is there again, as after any full-screen program.</span>
+            </button>
+          </li>
+          <i class="hw2__fill" aria-hidden="true"></i>
+        </ol>
+      </figure>
+
+      <div class="hw__said">
+        <p class="hw__label">The protocol</p>
+        <p class="said" set:html={how.messages} />
+      </div>
+
+      <ul class="hw__facts">
+        <li>
+          <i class="hw__icon" set:html={ICONS.ssh} />
+          <h3>Plain ssh is enough</h3>
+          <p set:html={how.carried} />
+        </li>
+        <li>
+          <i class="hw__icon" set:html={ICONS.font} />
+          <h3>The terminal's font and theme</h3>
+          <p>A view can be a Lua script that the terminal draws itself, with the pencere kit, in its own font and theme. Or it can be a web page, which is told the terminal's colours and font.</p>
+        </li>
+        <li>
+          <i class="hw__icon" set:html={ICONS.box} />
+          <h3>Kept in a sandbox</h3>
+          <p>The view runs on the machine of the person looking at it. A script gets nothing it was not handed; a web page reaches nothing but its own program unless the program names a domain and the person allows it.</p>
+        </li>
+        <li>
+          <i class="hw__icon" set:html={ICONS.text} />
+          <h3>Text where there is no host</h3>
+          <p>A program in a terminal that does not support pencere is told so, and can fall back to text.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="hw" id="far">
+      <div class="hw__words">
+        <h2>The screen is drawn <br />where you are.</h2>
+        <p>
+          Over ssh, a program of terminal text sends every key to the server and waits for the screen to come back. A view
+          answers your keys on your machine, so the wait does not grow with the distance.
+        </p>
+      </div>
+      <figure class="lp__race" data-play aria-label={`One key, with a ${TRIP} ms round trip: vim shows it after ${FAR_TEXT} ms, textpen after ${FAR_VIEW} ms.`}>
+        <div class="lp__row" aria-hidden="true">
+          <p class="lp__who"><b>vim</b><span>terminal text</span></p>
+          <div class="lp__track" style={`--ms: ${FAR_TEXT}`}>
+            <div class="lp__run">
+              <i class="lp__wait" style={`left: 0; width: ${at(TRIP / 2)}`}></i>
+              <i class="lp__turn" style={`left: ${at(TRIP / 2)}`}></i>
+              <i class="lp__wait" style={`left: ${at(TRIP / 2)}; width: ${at(TRIP / 2)}`}></i>
+              <i class="lp__work" style={`left: ${at(TRIP)}; width: ${at(FAR_TEXT - TRIP)}`}></i>
+            </div>
+            <b class="lp__end" style={`left: ${at(FAR_TEXT)}`}>{FAR_TEXT} ms</b>
+          </div>
+        </div>
+        <div class="lp__row lp__row--view" aria-hidden="true">
+          <p class="lp__who"><b>textpen</b><span>pencere view</span></p>
+          <div class="lp__track" style={`--ms: ${FAR_VIEW}`}>
+            <div class="lp__run">
+              <i class="lp__work" style={`left: 0; width: ${at(FAR_VIEW)}`}></i>
+            </div>
+            <b class="lp__end" style={`left: ${at(FAR_VIEW)}`}>{FAR_VIEW} ms</b>
+          </div>
+        </div>
+        <div class="lp__row lp__row--scale" aria-hidden="true">
+          <span></span>
+          <p class="lp__scale"><span style="left: 0%">0</span><span style={`left: ${at(100)}`}>100</span><span style={`left: ${at(200)}`}>200</span><span style={`left: ${at(300)}`}>300</span><span style="left: 100%">400 ms</span></p>
+        </div>
+        <figcaption class="lp__note">
+          <span class="lp__key"><i class="lp__swatch lp__swatch--wait"></i>waiting on the wire</span>
+          <span class="lp__key"><i class="lp__swatch"></i>the program and the screen</span>
+          <span>One key, with a {TRIP}&nbsp;ms round trip added.</span>
+          <a class="lp__go" href="/performance">The measurements, and where it does not win</a>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section class="hw" id="pens">
+      <div class="hw__words">
+        <h2>Programs <br />made with it.</h2>
+        <p set:html={made.says} />
+      </div>
+      <ul class="lp__pens">
+        {
+          shown.map((pen) => (
+            <li>
+              <a class="lp__pen" href={`https://bateri.dev/pens/${pen.name}`}>
+                <div class="lp__shot" data-pen={pen.name} data-show="corner" data-title={pen.title} data-place={pen.place} aria-hidden="true" />
+                <b>{pen.name}</b>
+                <span class="lp__say" set:html={pen.words} />
+              </a>
+            </li>
           ))
         }
-      </div>
-      {
-        first.apps.map((app, i) => (
-          <div class="apps__panel" role="tabpanel" id={`app-${app.lang}`} aria-labelledby={`app-tab-${app.lang}`} hidden={i !== 0}>
-            <p set:html={app.note} />
-            <Code code={app.code} lang={app.lang as any} theme={theme} />
-          </div>
-        ))
-      }
-    </div>
-    <div class="start">
-      <div>
-        <h3>Start</h3>
-        <p set:html={start.says} />
-        <div class="cmd">
-          <code>{start.command}</code>
-          <button type="button" data-copy={start.command}>Copy</button>
-        </div>
-        <p><Fragment set:html={start.librariesSay} />: {start.libraries.map((line, i) => <>{i > 0 && ", "}<code>{line}</code></>)}.</p>
-        <a class="go" href="/kit/start">Start an app, step by step</a>
-      </div>
-      <div>
-        <h3>The kit</h3>
-        <p>What a view the terminal draws is written with: elements and their layout, an editor of text, and a library of components.</p>
-        <a class="go" href="/kit">See the kit</a>
-      </div>
-    </div>
-  </section>
+        <li class="lp__own">
+          <a class="lp__pen" href="#write">
+            <div class="lp__shot lp__shot--own" aria-hidden="true"><i>+</i></div>
+            <b>Your own</b>
+            <span class="lp__say" set:html={made.own} />
+          </a>
+        </li>
+      </ul>
+    </section>
 
-  <section class="part" id="host">
-    <h2>Any terminal can host it.</h2>
-    <p class="part__lead">
-      <a href="https://github.com/bateri/bateri">bateri</a> is the first terminal that hosts pencere. The
-      specification, the libraries and the tools are all under Apache-2.0, so any terminal or program, open or closed,
-      can implement the protocol or embed this code.
-    </p>
-    <ul class="facts facts--two">
-      <li>
-        <h3>A library for hosts</h3>
-        <p>The crate <code>pencere-host</code> is a Rust library for terminals that host views. It does no I/O.</p>
-      </li>
-      <li>
-        <h3>Early</h3>
-        <p set:html={how.early} />
-      </li>
-    </ul>
-    <div class="ends">
-      <a class="go go--main" href="/host">Add pencere to a terminal</a>
-      <a class="go" href="/spec">Read the specification</a>
-      <a class="go" href={REPO}>The repository</a>
-    </div>
-  </section>
+    <section class="hw" id="write">
+      <div class="hw__words">
+        <h2>Write one.</h2>
+        <p set:html={first.says} />
+      </div>
+      <div class="lp__write">
+        <div class="lp__code" data-apps-of>
+          <div class="lp__tabs" role="tablist" aria-label="The language of the program">
+            {
+              first.apps.map((app, i) => (
+                <button type="button" role="tab" id={`app-tab-${app.lang}`} aria-controls={`app-${app.lang}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}>
+                  {app.name}
+                </button>
+              ))
+            }
+          </div>
+          {
+            first.apps.map((app, i) => (
+              <div class="lp__panel" role="tabpanel" id={`app-${app.lang}`} aria-labelledby={`app-tab-${app.lang}`} hidden={i !== 0}>
+                <p set:html={app.note} />
+                <Code code={app.code} lang={app.lang as any} theme={theme} />
+              </div>
+            ))
+          }
+        </div>
+        <div class="lp__start">
+          <div>
+            <p class="hw__label">Start</p>
+            <p set:html={start.says} />
+            <div class="lp__cmd">
+              <code>{start.command}</code>
+              <button type="button" data-copy={start.command}>Copy</button>
+            </div>
+            <p><Fragment set:html={start.librariesSay} />: {start.libraries.map((line, i) => <>{i > 0 && ", "}<code>{line}</code></>)}.</p>
+            <a class="lp__go" href="/kit/start">Start an app, step by step</a>
+          </div>
+          <div>
+            <p class="hw__label">The kit</p>
+            <p>What a view the terminal draws is written with: elements and their layout, an editor of text, and a library of components.</p>
+            <a class="lp__go" href="/kit">See the kit</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="lp__close" id="host">
+      <div class="lp__cell">
+        <p class="hw__label">For a program</p>
+        <h2>Give your program <br />a view.</h2>
+        <p>Write it in Lua, TypeScript or Rust. It runs on your machine or on a server, and your terminal draws its view.</p>
+        <p class="lp__pills">
+          <a class="lp__pill lp__pill--main" href="/kit/start">Start an app</a>
+          <a class="lp__pill" href="/kit">See the kit</a>
+        </p>
+      </div>
+      <div class="lp__cell">
+        <p class="hw__label">For a terminal</p>
+        <h2>Any terminal <br />can host it.</h2>
+        <p>
+          <a href="https://github.com/bateri/bateri">bateri</a> is the first terminal that hosts pencere. The specification, the
+          libraries and the tools are all under Apache-2.0, so any terminal or program, open or closed, can implement the
+          protocol or embed this code. The crate <code>pencere-host</code> is a Rust library for terminals that host views; it
+          does no I/O.
+        </p>
+        <p class="lp__early" set:html={how.early} />
+        <p class="lp__pills">
+          <a class="lp__pill lp__pill--main" href="/host">Add pencere to a terminal</a>
+          <a class="lp__pill" href="/spec">Read the specification</a>
+          <a class="lp__go" href={REPO}>The repository</a>
+        </p>
+      </div>
+    </section>
+  </div>
 </Home>
 
 <script>
   import "../scripts/pen-panes.js";
 
-  // The three first apps: one is shown, the tabs choose which, with the arrow keys too.
+  // One pane plays its three moments in turn, as long as it is in view, and the line under it fills
+  // with the time; a step pressed is shown from its start. Without motion the view is shown, and the
+  // steps choose.
+  const LONG = [2600, 4400, 2600];
+  for (const figure of document.querySelectorAll<HTMLElement>(".hw2")) {
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const total = LONG.reduce((a, b) => a + b, 0);
+    const begins = LONG.map((_, i) => LONG.slice(0, i).reduce((a, b) => a + b, 0));
+    let t = 0;
+    let last = 0;
+    let running = false;
+    const show = (at: number, part: number) => {
+      if (figure.dataset.at !== String(at + 1)) figure.dataset.at = String(at + 1);
+      figure.style.setProperty("--fill", String((at + part) / 3));
+    };
+    const frame = (now: number) => {
+      if (!running) return;
+      t = (t + Math.min(64, now - last)) % total;
+      last = now;
+      const at = begins.findLastIndex((from) => t >= from);
+      show(at, (t - begins[at]) / LONG[at]);
+      requestAnimationFrame(frame);
+    };
+    figure.querySelectorAll<HTMLButtonElement>(".hw2__steps button").forEach((button, i) => {
+      button.addEventListener("click", () => {
+        t = begins[i];
+        show(i, still ? 1 : 0);
+      });
+    });
+    if (still) {
+      show(1, 1);
+      figure.classList.add("is-still");
+      continue;
+    }
+    // Until it is first in view the prompt waits with nothing typed, so the command is typed when it is seen.
+    figure.dataset.at = "0";
+    new IntersectionObserver(([entry]) => {
+      running = entry.isIntersecting;
+      if (running) {
+        last = performance.now();
+        requestAnimationFrame(frame);
+      }
+    }, { threshold: 0.35 }).observe(figure);
+  }
+
+  // The two keys draw themselves when they come into view; without motion they are drawn.
+  for (const figure of document.querySelectorAll<HTMLElement>("[data-play]")) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) {
+      figure.classList.add("is-on");
+      continue;
+    }
+    const seen = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      figure.classList.add("is-on");
+      seen.disconnect();
+    }, { rootMargin: "0px 0px -25% 0px" });
+    seen.observe(figure);
+  }
+
+  // The first app in three languages: one is shown, the tabs choose which, with the arrow keys too.
   for (const group of document.querySelectorAll<HTMLElement>("[data-apps-of]")) {
     const tabs = [...group.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     const choose = (tab: HTMLButtonElement, focus = false) => {
@@ -275,3 +375,824 @@ const shown = made.pens.map((pen) => {
     });
   }
 </script>
+
+<style>
+  :global(body.home:has(.paper3)) {
+    --paper-width: min(1180px, calc(100% - 2 * clamp(12px, 3vw, 40px)));
+    --inset: clamp(20px, 4vw, 56px);
+    background: radial-gradient(circle, var(--warm-dot) 1px, transparent 1.2px) 0 0 / 14px 14px, var(--ground);
+  }
+  /* The sheet: one column, ruled on both sides, that rises over the scene's last strip (home.css #how). */
+  .paper3 {
+    box-sizing: border-box;
+    width: var(--paper-width);
+    margin-inline: auto;
+    padding-top: 0 !important;
+    border: 1px solid var(--warm-rule);
+    border-bottom: 0;
+  }
+  .hw {
+    padding: clamp(64px, 8vw, 104px) 0 0;
+  }
+  .hw__words {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 24px 56px;
+    padding: 0 var(--inset) clamp(48px, 6vw, 72px);
+  }
+  .hw h2 {
+    margin: 0;
+    color: var(--warm-ink);
+    font-weight: 480;
+    font-size: clamp(36px, 4.6vw, 60px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+  }
+  .hw__words h2 {
+    grid-column: 1 / -1;
+  }
+  .hw__words p {
+    grid-column: 2;
+    margin: 0;
+    max-width: 30rem;
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font-size: 16.5px;
+    line-height: 1.5;
+  }
+
+  /* One pane at three moments: the shell's text lies over the view, and goes when the view takes the
+     pane. The tab over it is the same in all three. */
+  .hw2 {
+    margin: 0;
+    border-top: 1px solid var(--warm-rule);
+  }
+  .hw2__stage {
+    padding: clamp(32px, 4vw, 56px) var(--inset) 0;
+    background: color-mix(in oklab, var(--warm-line) 6%, var(--ground));
+  }
+  .hw2__pane {
+    max-width: 920px;
+    margin: 0 auto;
+    border-color: var(--term-warm-line);
+    border-bottom: 0;
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 24px 60px -28px var(--pane-shadow);
+  }
+  .hw2__body {
+    position: relative;
+  }
+  .hw2__shell {
+    position: absolute;
+    inset: 0;
+    padding: 18px 22px;
+    background: var(--term-ground);
+    font-size: 15px;
+    opacity: 0;
+    transition: opacity 0.5s ease;
+  }
+  .hw2[data-at="0"] .hw2__shell--start,
+  .hw2[data-at="1"] .hw2__shell--start,
+  .hw2[data-at="3"] .hw2__shell--end {
+    opacity: 1;
+  }
+  .hw2 :global(.pane__view) {
+    transition:
+      opacity 0.5s ease,
+      transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .hw2:not([data-at="2"]) :global(.pane__view) {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  /* The command is typed, a key at a time, each time the first moment comes round. */
+  .hw2__typed {
+    display: inline-block;
+    overflow: hidden;
+    vertical-align: bottom;
+    width: 9ch;
+  }
+  .hw2[data-at="0"] .hw2__typed {
+    width: 0;
+  }
+  .hw2[data-at="1"] .hw2__typed {
+    animation: type 0.9s steps(9, end) 0.5s both;
+  }
+  @keyframes type {
+    from {
+      width: 0;
+    }
+  }
+
+  /* The steps under the pane, a column each, on a line that fills with the time. */
+  .hw2__steps {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--warm-rule);
+    border-bottom: 1px solid var(--warm-rule);
+  }
+  .hw2__fill {
+    position: absolute;
+    top: -1px;
+    left: 0;
+    width: calc(var(--fill, 0) * 100%);
+    height: 2px;
+    background: var(--warm-line);
+  }
+  .hw2__steps li + li {
+    border-left: 1px solid var(--warm-rule);
+  }
+  .hw2__steps button {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+    height: 100%;
+    padding: clamp(24px, 2.6vw, 32px) clamp(18px, 2vw, 28px) clamp(28px, 3vw, 36px);
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .hw2__num {
+    color: var(--warm-line);
+    font: 500 12px/1 var(--mono);
+  }
+  .hw2__steps b {
+    color: var(--warm-ink);
+    font-weight: 560;
+    font-size: 17px;
+    line-height: 1.3;
+    transition: color 0.3s ease;
+  }
+  .hw2__say {
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font-size: 15px;
+    line-height: 1.52;
+    transition: color 0.3s ease;
+  }
+  .hw2:not([data-at="1"]) [data-step="1"] b,
+  .hw2:not([data-at="2"]) [data-step="2"] b,
+  .hw2:not([data-at="3"]) [data-step="3"] b {
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font-weight: 480;
+  }
+  .hw2__steps button {
+    transition: background 0.3s ease;
+  }
+  .hw2[data-at="1"] [data-step="1"] button,
+  .hw2[data-at="2"] [data-step="2"] button,
+  .hw2[data-at="3"] [data-step="3"] button {
+    background: color-mix(in oklab, var(--warm-line) 9%, var(--ground));
+  }
+  /* Without motion nothing plays: no step is marked. */
+  .hw2.is-still [data-step] button {
+    background: none;
+  }
+  .hw2.is-still [data-step] b {
+    color: var(--warm-ink);
+    font-weight: 560;
+  }
+  .hw2__steps button:focus-visible {
+    outline: 2px solid var(--warm-line);
+    outline-offset: -4px;
+  }
+
+  /* The protocol in a sentence, under a label in the margin. */
+  .hw__said {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+    gap: 24px 56px;
+    padding: clamp(32px, 4vw, 48px) var(--inset);
+    border-bottom: 1px solid var(--warm-rule);
+  }
+  .hw__label {
+    margin: 0;
+    color: var(--warm-line);
+    font: 500 12px/1.6 var(--mono);
+    letter-spacing: 0.02em;
+  }
+  .hw__said .said {
+    margin: 0;
+    max-width: 46rem;
+    color: color-mix(in oklab, var(--warm-ink) 85%, var(--ground));
+  }
+
+  /* Four facts, a cell each, each under an icon drawn in lines. */
+  .hw__facts {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-bottom: 1px solid var(--warm-rule);
+  }
+  .hw__facts li {
+    padding: clamp(28px, 3vw, 40px) clamp(18px, 2vw, 28px) clamp(32px, 3.4vw, 44px);
+  }
+  .hw__facts li + li {
+    border-left: 1px solid var(--warm-rule);
+  }
+  .hw__icon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    margin-bottom: 18px;
+    border: 1px solid var(--warm-rule);
+    border-radius: 10px;
+  }
+  .hw__icon :global(svg) {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: var(--warm-line);
+    stroke-width: 1.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .hw__facts h3 {
+    margin: 0 0 8px;
+    color: var(--warm-ink);
+  }
+  .hw__facts p {
+    margin: 0;
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font-size: 14.5px;
+    line-height: 1.55;
+  }
+  /* The footer is the sheet's last row: as wide, ruled at its sides and its foot, on the sheet's ground. */
+  :global(body.home:has(.paper3) .hf) {
+    box-sizing: border-box;
+    width: var(--paper-width);
+    margin: 0 auto clamp(40px, 6vw, 80px);
+    padding: 28px var(--inset) 32px;
+    border: 1px solid var(--warm-rule);
+    background: var(--ground);
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+  }
+  :global(body.home:has(.paper3) .hf nav a:not(:hover)) {
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+  }
+  :global(body.home:has(.paper3) .hf .hn__brand) {
+    color: var(--warm-ink);
+  }
+
+  /* Each part after the first: its words, then what it shows, ruled off from the part above. */
+  .hw + .hw,
+  .lp__close {
+    border-top: 1px solid var(--warm-rule);
+  }
+  .hw__facts {
+    border-bottom: 0 !important;
+  }
+  .lp__pens > li:nth-child(n + 5) {
+    border-bottom: 0;
+  }
+  .hw .lp__go,
+  .lp__go {
+    display: inline-block;
+    color: var(--warm-ink);
+    font-size: 15px;
+    font-weight: 560;
+    text-decoration: underline;
+    text-underline-offset: 5px;
+    text-decoration-thickness: 1px;
+    text-decoration-color: color-mix(in oklab, var(--warm-line) 60%, transparent);
+  }
+  .lp__go:hover {
+    text-decoration-color: currentColor;
+  }
+
+  /* One key from far away: two rows, a name and a clock, on a scale of 0 to 400 ms. */
+  .lp__race {
+    margin: 0;
+    border-top: 1px solid var(--warm-rule);
+  }
+  .lp__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+    align-items: center;
+    gap: 24px 56px;
+    padding: 22px var(--inset);
+    border-bottom: 1px solid var(--warm-rule);
+  }
+  .lp__who {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    color: var(--warm-ink);
+  }
+  .lp__who b {
+    font: 500 16px/1.2 var(--mono);
+  }
+  .lp__who span {
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font-size: 14px;
+  }
+  .lp__track {
+    position: relative;
+    height: 26px;
+    margin-right: 5rem;
+  }
+  .lp__run {
+    position: absolute;
+    inset: 0;
+    clip-path: inset(0 100% 0 0);
+    transition: clip-path calc(var(--ms) * 4ms) linear 0.2s;
+  }
+  .lp__race.is-on .lp__run {
+    clip-path: inset(0 0 0 0);
+  }
+  .lp__run > *,
+  .lp__end {
+    position: absolute;
+    top: 50%;
+  }
+  .lp__wait {
+    height: 0;
+    border-top: 2px dotted var(--warm-line);
+    transform: translateY(-1px);
+  }
+  .lp__turn {
+    width: 9px;
+    height: 9px;
+    border: 1px solid var(--warm-line);
+    border-radius: 50%;
+    background: var(--ground);
+    transform: translate(-50%, -50%);
+  }
+  .lp__work {
+    height: 10px;
+    border-radius: 5px;
+    background: var(--warm-ink);
+    transform: translateY(-50%);
+  }
+  .lp__row--view .lp__work {
+    background: var(--warm-line);
+  }
+  .lp__end {
+    margin-left: 12px;
+    color: var(--warm-ink);
+    font: 500 15px/1 var(--mono);
+    white-space: nowrap;
+    transform: translateY(-50%);
+    opacity: 0;
+    transition: opacity 0.3s ease calc(var(--ms) * 4ms + 0.2s);
+  }
+  .lp__race.is-on .lp__end {
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lp__run,
+    .lp__end {
+      transition: none;
+    }
+  }
+  .lp__row--scale {
+    padding-block: 12px;
+  }
+  .lp__scale {
+    position: relative;
+    height: 14px;
+    margin: 0 5rem 0 0;
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font: 12px/1 var(--mono);
+  }
+  .lp__scale span {
+    position: absolute;
+    transform: translateX(-50%);
+  }
+  .lp__scale span:first-child {
+    transform: none;
+  }
+  .lp__scale span:last-child {
+    transform: translateX(-100%);
+    white-space: nowrap;
+  }
+  .lp__note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 28px;
+    padding: 22px var(--inset) clamp(36px, 4vw, 52px);
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font-size: 14px;
+  }
+  .lp__key {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .lp__swatch {
+    width: 22px;
+    height: 10px;
+    border-radius: 5px;
+    background: var(--warm-ink);
+  }
+  .lp__swatch--wait {
+    height: 0;
+    border-top: 2px dotted var(--warm-line);
+    border-radius: 0;
+    background: none;
+  }
+  .lp__note .lp__go {
+    margin-left: auto;
+  }
+
+  /* The programs: cells of the sheet, four to a row, each the corner of its pane and its words. */
+  .lp__pens {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--warm-rule);
+  }
+  .lp__pens > li {
+    border-right: 1px solid var(--warm-rule);
+    border-bottom: 1px solid var(--warm-rule);
+  }
+  .lp__pens > li:nth-child(4n) {
+    border-right: 0;
+  }
+  .lp__own {
+    grid-column: span 2;
+    border-right: 0 !important;
+  }
+  .lp__pen {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    color: var(--warm-ink);
+    text-decoration: none;
+    transition: background 0.2s ease;
+  }
+  .lp__pen:hover {
+    background: color-mix(in oklab, var(--warm-line) 6%, var(--ground));
+  }
+  .lp__shot {
+    position: relative;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    background: color-mix(in oklab, var(--warm-line) 14%, var(--ground));
+  }
+  .lp__shot :global(.pen-pane) {
+    border-radius: 10px 0 0;
+    box-shadow: 0 18px 40px -18px var(--pane-shadow);
+    transition: translate 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .lp__pen:hover :global(.pen-pane) {
+    translate: -6px -6px;
+  }
+  .lp__pen > b {
+    margin: 18px 22px 0;
+    font: 500 16px/1.2 var(--mono);
+  }
+  .lp__say {
+    margin: 8px 22px 24px;
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font-size: 14.5px;
+    line-height: 1.5;
+  }
+  .lp__own .lp__pen {
+    flex-direction: row;
+    align-items: stretch;
+  }
+  .lp__own .lp__pen > b,
+  .lp__own .lp__say {
+    align-self: center;
+  }
+  .lp__own .lp__pen {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-content: center;
+  }
+  .lp__own .lp__shot {
+    grid-row: span 2;
+  }
+  .lp__own .lp__pen > b {
+    align-self: end;
+    font-family: inherit;
+    font-weight: 560;
+  }
+  .lp__own .lp__say {
+    align-self: start;
+  }
+  .lp__shot--own {
+    display: grid;
+    place-items: center;
+    aspect-ratio: auto;
+    background: none;
+    border-right: 1px solid var(--warm-rule);
+  }
+  .lp__shot--own > i {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 54px;
+    border: 1px dashed var(--warm-line);
+    border-radius: 14px;
+    color: var(--warm-line);
+    font: 300 28px/1 inherit;
+    font-style: normal;
+  }
+
+  /* Write one: the code in its languages, and beside it how to start. */
+  .lp__write {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+    border-top: 1px solid var(--warm-rule);
+  }
+  .lp__code {
+    min-width: 0;
+    border-right: 1px solid var(--warm-rule);
+  }
+  .lp__tabs {
+    display: flex;
+    gap: 4px;
+    padding: 14px var(--inset) 0;
+  }
+  .lp__tabs button {
+    padding: 7px 13px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: none;
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font: 520 14px/1 inherit;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .lp__tabs button[aria-selected="true"] {
+    border-color: var(--warm-rule);
+    background: color-mix(in oklab, var(--warm-line) 8%, var(--ground));
+    color: var(--warm-ink);
+  }
+  .lp__panel > p {
+    margin: 14px 0 0;
+    padding: 0 var(--inset);
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font-size: 14.5px;
+  }
+  .lp__panel :global(pre) {
+    margin: 0;
+    padding: 16px var(--inset) 28px;
+    overflow-x: auto;
+    background: none !important;
+    font: 13px/1.62 var(--mono);
+    tab-size: 2;
+  }
+  .lp__start {
+    display: grid;
+    align-content: start;
+    min-width: 0;
+  }
+  .lp__start > div {
+    min-width: 0;
+    padding: 22px var(--inset) 28px clamp(20px, 2.6vw, 36px);
+  }
+  .lp__start > div + div {
+    border-top: 1px solid var(--warm-rule);
+  }
+  .lp__start p {
+    margin: 0 0 14px;
+    color: color-mix(in oklab, var(--warm-ink) 78%, var(--ground));
+    font-size: 15px;
+    line-height: 1.52;
+  }
+  .lp__start .hw__label {
+    margin-bottom: 10px;
+  }
+  .lp__start code {
+    color: var(--warm-ink);
+    overflow-wrap: anywhere;
+  }
+  .lp__cmd {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 14px;
+    padding: 6px 6px 6px 14px;
+    border: 1px solid var(--warm-rule);
+    border-radius: 10px;
+    background: color-mix(in oklab, var(--warm-line) 5%, var(--ground));
+  }
+  .lp__cmd code {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-wrap: normal;
+    white-space: nowrap;
+    font-size: 12.5px;
+    scrollbar-width: none;
+  }
+  .lp__cmd button {
+    flex: none;
+    padding: 7px 11px;
+    border: 0;
+    border-radius: 7px;
+    background: color-mix(in oklab, var(--warm-line) 16%, var(--ground));
+    color: var(--warm-ink);
+    font: 520 13px/1 inherit;
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  /* The close: the two ways in, a program and a terminal, side by side. */
+  .lp__close {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .lp__cell {
+    display: flex;
+    flex-direction: column;
+    padding: clamp(48px, 6vw, 80px) var(--inset) clamp(44px, 5vw, 64px);
+  }
+  .lp__cell + .lp__cell {
+    border-left: 1px solid var(--warm-rule);
+    background: color-mix(in oklab, var(--warm-line) 5%, var(--ground));
+  }
+  .lp__cell h2 {
+    margin: 4px 0 0;
+    color: var(--warm-ink);
+    font-weight: 480;
+    font-size: clamp(34px, 3.6vw, 50px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+  }
+  .lp__cell > p:not(.hw__label):not(.lp__pills) {
+    max-width: 30rem;
+    margin: 18px 0 0;
+    color: color-mix(in oklab, var(--warm-ink) 78%, var(--ground));
+    font-size: 15.5px;
+    line-height: 1.52;
+  }
+  .lp__cell a:not(.lp__pill):not(.lp__go) {
+    color: var(--warm-ink);
+    text-underline-offset: 4px;
+  }
+  .lp__cell code {
+    color: var(--warm-ink);
+  }
+  .lp__cell .lp__early {
+    font-size: 14px;
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+  }
+  .lp__pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 20px;
+    margin: auto 0 0;
+    padding-top: 30px;
+  }
+  .lp__pill {
+    padding: 11px 20px 12px;
+    border: 1px solid var(--warm-line);
+    border-radius: 999px;
+    background: var(--ground);
+    color: var(--warm-ink);
+    font-size: 15px;
+    font-weight: 560;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .lp__pill:hover {
+    border-color: var(--warm-ink);
+  }
+  .lp__pill--main {
+    border-color: var(--warm-ink);
+    background: var(--warm-ink);
+    color: var(--ground);
+  }
+  .lp__pill--main:hover {
+    background: color-mix(in oklab, var(--warm-ink) 86%, var(--ground));
+  }
+
+  /* A phone: one column. The steps of the pane are one under the other, the one that is shown marked at
+     its left; the facts one under the other. */
+  @media (max-width: 700px) {
+    .hw__words {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .hw__words p {
+      grid-column: 1;
+    }
+    .hw h2 br {
+      display: none;
+    }
+    .hw2__stage {
+      padding: 20px 14px 0;
+    }
+    .hw2__shell {
+      padding: 12px 14px;
+      font-size: 13px;
+    }
+    .hw2__steps {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .hw2__fill {
+      display: none;
+    }
+    .hw2__steps li + li {
+      border-left: 0;
+      border-top: 1px solid var(--warm-rule);
+    }
+    .hw2__steps button {
+      padding: 18px 20px 20px;
+      box-shadow: inset 3px 0 0 transparent;
+      transition: box-shadow 0.3s ease;
+    }
+    .hw2[data-at="1"] [data-step="1"] button,
+    .hw2[data-at="2"] [data-step="2"] button,
+    .hw2[data-at="3"] [data-step="3"] button {
+      box-shadow: inset 3px 0 0 var(--warm-line);
+    }
+    .hw__said {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+    }
+    .hw__facts {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .hw__facts li + li {
+      border-left: 0;
+      border-top: 1px solid var(--warm-rule);
+    }
+    .lp__row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+      padding-block: 16px;
+    }
+    .lp__row--scale > span:first-child,
+    .lp__scale span:nth-child(2),
+    .lp__scale span:nth-child(4) {
+      display: none;
+    }
+    .hw h2,
+    .lp__cell h2 {
+      text-wrap: balance;
+    }
+    .lp__track,
+    .lp__scale {
+      margin-right: 4rem;
+    }
+    .lp__note .lp__go {
+      margin-left: 0;
+    }
+    .lp__pens {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .lp__pens > li:nth-child(4n) {
+      border-right: 1px solid var(--warm-rule);
+    }
+    .lp__pens > li:nth-child(2n) {
+      border-right: 0;
+    }
+    .lp__pens > li:nth-child(n + 5) {
+      border-bottom: 1px solid var(--warm-rule);
+    }
+    .lp__pens > li.lp__own {
+      border-bottom: 0;
+    }
+    .lp__pen > b {
+      margin: 14px 14px 0;
+      font-size: 14.5px;
+    }
+    .lp__say {
+      margin: 6px 14px 18px;
+      font-size: 13.5px;
+    }
+    .lp__own .lp__pen {
+      grid-template-columns: 96px minmax(0, 1fr);
+    }
+    .lp__write,
+    .lp__close {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .lp__code {
+      border-right: 0;
+      border-bottom: 1px solid var(--warm-rule);
+    }
+    .lp__start > div {
+      padding-inline: var(--inset);
+    }
+    .lp__cell + .lp__cell {
+      border-left: 0;
+      border-top: 1px solid var(--warm-rule);
+    }
+    .lp__cell h2 br {
+      display: none;
+    }
+    :global(body.home:has(.paper3) .hf) {
+      margin-bottom: 24px;
+    }
+  }
+</style>
+

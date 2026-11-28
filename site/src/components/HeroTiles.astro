@@ -1,0 +1,580 @@
+---
+// The home page's first screen. A ruled sheet: the sentence rising letter by letter, the words beside it, and under them a band of warm
+// ground. In the band one terminal pane, the old and the new laid one over the other: htop's text under,
+// toppen's view over. One rule says which is where, in every frame: in each row of the pane there is one
+// solid tile; right of it is pencere's view, left of it the terminal's text. The tiles hop a square at a
+// time, the row on top leading, so the view grows and shrinks as a staircase. The pane is five squares
+// wide, one of toppen's cards to a square, and both layers are set so their rows meet the squares' lines.
+import "@fontsource-variable/instrument-sans";
+import "@fontsource-variable/jetbrains-mono";
+import "../styles/pens.css";
+const LINES = ["Let some light", "into your terminal."];
+// Each line as its words, each word as its letters, each letter with the delay it rises after.
+let n = 0;
+const words = (line: string, l: number) =>
+  line.split(" ").map((word) =>
+    [...word].map((ch) => ({ ch, d: (l * 0.42 + n++ * 0.022 + ((n * 37) % 7) * 0.018).toFixed(3) })),
+  );
+---
+
+<section class="e8">
+  <div class="e8__top">
+    <div class="e8__say">
+      <p class="e8__name"><b>pencere</b> is an open protocol for terminals.</p>
+      <h1 aria-label={LINES.join(" ")}>
+        {LINES.map((line, l) => (
+          <span class="e8__line" aria-hidden="true">
+            {words(line, l).map((word, w) => (
+              <>{w > 0 && " "}<span class="e8__word">{word.map(({ ch, d }) => <span class="e8__ch" style={`--d: ${d}s`}>{ch}</span>)}</span></>
+            ))}
+          </span>
+        ))}
+      </h1>
+    </div>
+    <div class="e8__side">
+      <p class="e8__lead">It lets a program show a real interface in the pane it runs in, on your machine or on a server over plain ssh.</p>
+      <div class="e8__go">
+        <a class="e8__main" href="#how">See how it works</a>
+        <a href="/spec">Read the specification</a>
+      </div>
+    </div>
+  </div>
+  <div class="e8__band" aria-label="A terminal pane, htop's text on the left and toppen's interface on the right, the edge between them made of tiles that move.">
+    <div class="e8__field" aria-hidden="true">
+      <i data-tone="d" data-home="-3,0"></i>
+      <i data-tone="m" data-home="-2,1"></i>
+      <i data-tone="d" data-home="-3,2"></i>
+      <i data-tone="m" data-home="-2,2"></i>
+    </div>
+    <div class="e8__win" aria-hidden="true" inert>
+      <div class="e8__text"></div>
+      <div class="e8__view"><div class="e8__app"></div></div>
+    </div>
+    <i class="e8__car" data-lane="0" aria-hidden="true"></i>
+    <i class="e8__car" data-lane="1" aria-hidden="true"></i>
+    <i class="e8__car" data-lane="2" aria-hidden="true"></i>
+    <i class="e8__mark" data-at="l" aria-hidden="true"></i>
+    <i class="e8__mark" data-at="r" aria-hidden="true"></i>
+    <i class="e8__mark e8__mark--edge" aria-hidden="true"></i>
+    <p class="e8__label" data-at="text" aria-hidden="true">Terminal text · htop</p>
+    <p class="e8__label" data-at="view" aria-hidden="true">pencere view · toppen</p>
+  </div>
+</section>
+
+<script>
+  import { toppen } from "../scripts/pens/toppen.js";
+  import { htop } from "../scripts/terms.js";
+
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const band = document.querySelector<HTMLElement>(".e8__band")!;
+  const win = band.querySelector<HTMLElement>(".e8__win")!;
+  const text = win.querySelector<HTMLElement>(".e8__text")!;
+  const view = win.querySelector<HTMLElement>(".e8__view")!;
+  const appBox = win.querySelector<HTMLElement>(".e8__app")!;
+  const cars = [...band.querySelectorAll<HTMLElement>(".e8__car")];
+  const edgeMark = band.querySelector<HTMLElement>(".e8__mark--edge")!;
+  const labelText = band.querySelector<HTMLElement>('.e8__label[data-at="text"]')!;
+  const labelView = band.querySelector<HTMLElement>('.e8__label[data-at="view"]')!;
+  const fieldTiles = [...band.querySelectorAll<HTMLElement>(".e8__field i")];
+  const term = htop();
+  text.append(term);
+  const app = toppen();
+  appBox.append(app);
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const narrow = matchMedia("(max-width: 900px)");
+
+  // The grid: S a square; the pane COLS squares wide, one of toppen's cards to a square (five on a wide
+  // page, three on a phone), under its labels near the band's top. A column is counted from the pane's
+  // left: -1 is the one left of it, COLS the one right of it, where the tiles wait.
+  let S = 0, x0 = 0, y0 = 0, COLS = 5;
+  const at = (col: number, lane: number) => [x0 + col * S, y0 + lane * S];
+  // The first frame: each row's tile a column further right than the row above it.
+  const still = () => (COLS === 5 ? [1, 2, 3] : [0, 1, 2]);
+
+  // Where each row's tile is (visible), and where each row's edge is (what the clip says).
+  let car = [1, 2, 3];
+  let edge = [1, 2, 3];
+
+  const layout = () => {
+    const W = band.clientWidth, H = band.clientHeight;
+    const cols = narrow.matches ? 3 : 5;
+    if (cols !== COLS) {
+      COLS = cols;
+      car = still();
+      edge = still();
+    }
+    // On a phone the pane takes the width but a quarter square at each side, where the waiting
+    // tiles show; on a wider page it stands in the middle, with room for the field at its left.
+    S = narrow.matches ? Math.min(Math.floor(W / 3.5), 200) : Math.min(Math.round(W / 8.5), Math.floor((H - 40) / 2.5));
+    x0 = narrow.matches ? Math.round((W - 3 * S) / 2) : Math.round(2.5 * S + (W - 8.5 * S) / 2);
+    // The pane's top sits under its labels, near the band's top; on a wide page its foot runs past the screen's.
+    y0 = 40;
+    Object.assign(win.style, { left: `${x0}px`, top: `${y0}px`, width: `${COLS * S}px`, height: `${3 * S}px` });
+    band.style.setProperty("--s", `${S}px`);
+    // toppen laid out so the foot of its cards falls on the first row's line: one card to a square.
+    let wide = COLS * 223;
+    for (let i = 0; i < 3; i++) {
+      const k = (COLS * S) / wide;
+      Object.assign(appBox.style, { width: `${wide}px`, height: `${Math.ceil((3 * S) / k)}px`, transform: `scale(${k})` });
+      const cards = app.querySelector<HTMLElement>(".tp-cards");
+      if (!cards) break;
+      const foot = (cards.getBoundingClientRect().bottom - appBox.getBoundingClientRect().top) / k;
+      // Under 600 wide, less its padding, toppen leaves its cards out (styles/pens.css): it is laid out wider.
+      if (!(foot > 0)) break;
+      wide = Math.max(660, Math.round(COLS * (foot + 5)));
+    }
+    // htop's text at the size toppen's is drawn at (its 12.5 px, brought down as toppen is), so the two
+    // layers read as one terminal; and set so its header bar begins on the first row's line.
+    const k = (COLS * S) / wide;
+    term.style.fontSize = `${Math.max(9, 12.5 * k).toFixed(2)}px`;
+    text.style.paddingTop = "0px";
+    const head = term.querySelector<HTMLElement>(".tm-head");
+    if (head) text.style.paddingTop = `${Math.max(0, S - (head.getBoundingClientRect().top - text.getBoundingClientRect().top))}px`;
+    // Without moving: the tiles, the field and the marks where they are.
+    for (const el of [...cars, ...fieldTiles, edgeMark]) el.style.transition = "none";
+    cars.forEach((el, lane) => put(el, car[lane], lane));
+    markEdge(car[0], 0);
+    fieldTiles.forEach((el) => placeField(el, false));
+    clip();
+    void band.offsetWidth;
+    for (const el of [...cars, ...fieldTiles, edgeMark]) el.style.transition = "";
+    Object.assign(band.querySelector<HTMLElement>('.e8__mark[data-at="l"]')!.style, { left: `${x0}px`, top: `${y0}px` });
+    Object.assign(band.querySelector<HTMLElement>('.e8__mark[data-at="r"]')!.style, { left: `${x0 + COLS * S}px`, top: `${y0}px` });
+    Object.assign(labelText.style, { left: `${x0}px`, top: `${y0 - 24}px` });
+    Object.assign(labelView.style, { left: `${x0 + COLS * S}px`, top: `${y0 - 24}px` });
+  };
+  const put = (el: HTMLElement, col: number, lane: number) => {
+    const [x, y] = at(col, lane);
+    el.style.width = el.style.height = `${S + 1}px`;
+    el.style.transform = `translate(${x}px, ${y}px)`;
+  };
+  // The view shows right of each row's edge: one staircase.
+  const clip = () => {
+    const x = edge.map((c) => Math.min(COLS, Math.max(0, c + 1)) * S);
+    const R = COLS * S;
+    const poly = [
+      [x[0], 0], [R, 0], [R, 3 * S], [x[2], 3 * S], [x[2], 2 * S], [x[1], 2 * S], [x[1], S], [x[0], S],
+    ].map(([a, b]) => `${a}px ${b}px`).join(", ");
+    view.style.clipPath = `polygon(${poly})`;
+    // A label is there while some row shows its side.
+    labelText.classList.toggle("is-off", edge.every((c) => c <= 0));
+    labelView.classList.toggle("is-off", edge.every((c) => c >= COLS - 1));
+  };
+  const markEdge = (col: number, ms: number) => {
+    edgeMark.style.transitionDuration = `${ms}ms`;
+    edgeMark.style.transform = `translate(${x0 + Math.min(COLS, Math.max(0, col + 1)) * S}px, ${y0}px)`;
+  };
+
+  // One hop of one row's tile. Towards the left the view grows: the edge moves as the tile sets off,
+  // and the tile hides the seam. Towards the right it shrinks: the edge moves as the tile lands.
+  const hop = (lane: number, col: number, ms: number) => {
+    const grows = col < car[lane];
+    car[lane] = col;
+    cars[lane].style.transitionDuration = `${ms}ms`;
+    put(cars[lane], col, lane);
+    if (lane === 0) markEdge(col, ms);
+    const set = () => {
+      edge[lane] = col;
+      clip();
+    };
+    if (grows) set();
+    else setTimeout(set, ms);
+  };
+  type Wave = Partial<Record<0 | 1 | 2, number>>;
+  const run = async (waves: Wave[], forward: boolean) => {
+    const [ms, stagger, every] = forward ? [450, 150, 600] : [360, 110, 420];
+    (term as any).stop?.();
+    for (const wave of waves) {
+      const lanes = (forward ? [0, 1, 2] : [2, 1, 0]).filter((l) => wave[l as 0] !== undefined);
+      lanes.forEach((lane, n) => setTimeout(() => hop(lane, wave[lane as 0]!, ms), n * stagger));
+      await wait(every);
+    }
+    await wait(ms + 2 * stagger);
+    (term as any).start?.();
+  };
+  // The waves from where the tiles are to where they go: each row sets off `delay` waves after the
+  // first and then hops a column a wave until it is there. All view: every tile left of the pane.
+  // All text: every tile right of it.
+  const plan = (to: number[], delay: number[]) => {
+    const pos = [...car];
+    const waves: Wave[] = [];
+    for (let k = 0; pos.some((p, l) => p !== to[l]) && k < 40; k++) {
+      const wave: Wave = {};
+      pos.forEach((p, l) => {
+        if (k < delay[l] || p === to[l]) return;
+        pos[l] = p + Math.sign(to[l] - p);
+        wave[l as 0] = pos[l];
+      });
+      waves.push(wave);
+    }
+    return waves;
+  };
+  const toView = () => plan([-1, -1, -1], [0, 0, 0]);
+  const toText = () => plan([COLS, COLS, COLS], [2, 1, 0]);
+  const toStill = () => plan(still(), [0, 1, 2]);
+
+  // The field: four deep tiles left of the pane; one of them steps aside while the view is whole.
+  const placeField = (el: HTMLElement, moved: boolean) => {
+    const [c, l] = (moved && el.dataset.away ? el.dataset.away : el.dataset.home!).split(",").map(Number);
+    put(el, c, l);
+  };
+  fieldTiles[0].dataset.away = "-2,0";
+  fieldTiles[2].dataset.away = "-3,1";
+  const field = (moved: boolean, i: number) => placeField(fieldTiles[i], moved);
+
+  let seen = true;
+  let resume: (() => void) | null = null;
+  const whenSeen = () => (seen ? Promise.resolve() : new Promise<void>((done) => (resume = done)));
+  new IntersectionObserver(([entry]) => {
+    seen = entry.isIntersecting;
+    for (const prog of [term, app] as any[]) seen ? prog.start?.() : prog.stop?.();
+    if (seen && resume) {
+      resume();
+      resume = null;
+    }
+  }).observe(band);
+  new ResizeObserver(() => layout()).observe(band);
+  narrow.addEventListener("change", () => layout());
+  layout();
+  (term as any).start?.();
+  (app as any).start?.();
+  if (!calm) {
+    requestAnimationFrame(() => band.classList.add("is-on"));
+    (async () => {
+      await wait(2000);
+      for (;;) {
+        await whenSeen();
+        await run(toView(), true);
+        setTimeout(() => field(true, 0), 800);
+        setTimeout(() => field(true, 2), 2400);
+        await wait(4800);
+        await whenSeen();
+        await run(toText(), false);
+        field(false, 0);
+        field(false, 2);
+        await wait(1800);
+        await whenSeen();
+        await run(toStill(), true);
+        await wait(900);
+      }
+    })();
+  } else band.classList.add("is-on");
+</script>
+
+<style is:global>
+  /* The navigation lies over the sentence's cell, which leaves it its room. */
+  body.home .hn {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 5;
+  }
+  .e8 {
+    --mono: "JetBrains Mono Variable", ui-monospace, monospace;
+    --rule: var(--line);
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100svh;
+    min-height: 640px;
+    box-sizing: border-box;
+    padding-top: 72px;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  }
+  /* The ruled top: the sentence in a wide cell, the words in a narrow one. */
+  .e8__top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(420px, 0.42fr);
+    border-top: 1px solid var(--rule);
+  }
+  .e8__say {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: clamp(28px, 5vh, 64px) clamp(20px, 2.6vw, 40px) clamp(18px, 2.4vh, 28px);
+    border-right: 1px solid var(--rule);
+  }
+  .e8__name {
+    margin: 0 0 14px;
+    color: var(--muted);
+    font-size: 15px;
+  }
+  .e8__name b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .e8 h1 {
+    margin: 0;
+    font-weight: 480;
+    font-size: clamp(46px, 5.6vw, 92px);
+    line-height: 1;
+    letter-spacing: -0.045em;
+  }
+  /* Each line rises into place from under its own foot, a letter at a time. */
+  .e8__line {
+    display: block;
+    overflow: hidden;
+    padding-bottom: 0.08em;
+    margin-bottom: -0.08em;
+  }
+  .e8__word {
+    display: inline-block;
+    white-space: nowrap;
+  }
+  .e8__ch {
+    display: inline-block;
+    transform: translateY(105%);
+    animation: e8-rise 0.62s cubic-bezier(0.2, 0.75, 0.2, 1) calc(0.15s + var(--d)) forwards;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .e8__ch {
+      transform: none;
+      animation: none;
+    }
+    .e8__band {
+      transition: none;
+    }
+  }
+  @keyframes e8-rise {
+    to {
+      transform: none;
+    }
+  }
+  .e8__side {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 22px;
+    padding: 28px clamp(20px, 2.4vw, 36px) clamp(18px, 2.4vh, 28px);
+    background: var(--sheet);
+  }
+  .e8__lead {
+    margin: 0;
+    color: var(--soft);
+    font-size: clamp(17px, 1.35vw, 21px);
+    line-height: 1.35;
+    letter-spacing: -0.01em;
+  }
+  .e8__go {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px 20px;
+    font-size: 15px;
+    font-weight: 560;
+  }
+  .e8__go a {
+    white-space: nowrap;
+    color: var(--ink);
+    text-underline-offset: 5px;
+    text-decoration-color: var(--underline);
+  }
+  .e8__go .e8__main {
+    padding: 12px 19px 13px;
+    border-radius: 999px;
+    background: var(--button);
+    color: var(--button-ink);
+    text-decoration: none;
+    transition: background 0.15s ease;
+  }
+  .e8__go .e8__main:hover {
+    background: var(--button-hover);
+  }
+  /* The band: a warm ground, the pane in it, three tiles that are the pane's edge, four in the field. */
+  .e8__band {
+    position: relative;
+    overflow: hidden;
+    background: var(--tile-ground);
+    opacity: 0;
+    transition: opacity 0.35s ease;
+  }
+  .e8__band.is-on {
+    opacity: 1;
+  }
+  .e8__win {
+    position: absolute;
+    overflow: hidden;
+    background: var(--term-ground);
+  }
+  .e8__text {
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+  }
+  .e8__text .tm {
+    position: relative;
+    margin: 0;
+    padding: 0 14px;
+    overflow: hidden;
+    color: var(--term-ink);
+    font: 13px/1.42 var(--mono);
+    font-variant-ligatures: none;
+    white-space: pre;
+    opacity: 0.6;
+    filter: grayscale(1);
+  }
+  .e8__text .tm b {
+    color: var(--term-tab-ink);
+  }
+  .e8__text .tm-head,
+  .e8__text .tm-sel {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    vertical-align: top;
+    color: var(--term-ground);
+    background: var(--term-faint);
+  }
+  .e8__text .tm-foot {
+    display: none;
+  }
+  .e8__view {
+    position: absolute;
+    inset: 0;
+    background: var(--term-ground);
+  }
+  .e8__app {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+  }
+  .e8__app .pn {
+    inset: 0;
+    animation: none;
+  }
+  .e8__car,
+  .e8__field i {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: block;
+    transition-property: transform;
+    transition-timing-function: cubic-bezier(0.8, 0, 0.1, 1);
+  }
+  .e8__car {
+    z-index: 2;
+    background: var(--tile-edge);
+  }
+  .e8__field i {
+    transition-duration: 0.6s;
+  }
+  .e8__field i[data-tone="d"] {
+    background: var(--tile-deep);
+  }
+  .e8__field i[data-tone="m"] {
+    background: var(--tile-mid);
+  }
+  /* Marks at the pane's top corners, and one on its top edge where the first row's edge is. */
+  .e8__mark {
+    position: absolute;
+    z-index: 3;
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+    background: var(--ink);
+  }
+  .e8__mark--edge {
+    left: 0;
+    top: 0;
+    transition-property: transform;
+    transition-timing-function: cubic-bezier(0.8, 0, 0.1, 1);
+  }
+  .e8__label {
+    position: absolute;
+    z-index: 3;
+    margin: 0;
+    color: var(--ink);
+    font: 500 12px/1 var(--mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    transition: opacity 0.18s ease;
+  }
+  .e8__label[data-at="view"] {
+    transform: translateX(-100%);
+  }
+  .e8__label.is-off {
+    opacity: 0;
+  }
+  /* A page too narrow for the words beside the sentence: they go under it. */
+  @media (max-width: 1000px) {
+    .e8__top {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .e8__say {
+      border-right: 0;
+    }
+    .e8__side {
+      border-top: 1px solid var(--rule);
+    }
+    .e8__lead {
+      max-width: 34rem;
+    }
+  }
+  /* A phone: the words one under the other, and under them the band, as tall as its three rows, with
+     the pane three cards wide; the field is left out. */
+  @media (max-width: 900px) {
+    .e8 {
+      height: auto;
+      min-height: 0;
+    }
+    .e8__band {
+      height: calc(84px + 3 * min(100vw / 3.5, 200px));
+    }
+    .e8__field {
+      display: none;
+    }
+    .e8__app .tp-cards {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .e8__app .tp-card:nth-child(n + 4) {
+      display: none;
+    }
+  }
+  @media (max-width: 700px) {
+    .e8 {
+      height: auto;
+      min-height: 0;
+      padding-top: 64px;
+    }
+    .e8__top {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .e8__say {
+      padding: 36px 20px 22px;
+      border-right: 0;
+    }
+    .e8 h1 {
+      font-size: min(11.2vw, 56px);
+    }
+    .e8__side {
+      gap: 18px;
+      padding: 22px 20px 26px;
+      border-top: 1px solid var(--rule);
+    }
+    .e8__lead {
+      font-size: 16.5px;
+    }
+    .e8__band {
+      height: calc(84px + 3 * (100vw / 3.5));
+    }
+    .e8__field {
+      display: none;
+    }
+    .e8__text .tm {
+      padding: 0 10px;
+      font-size: 10px;
+    }
+    .e8__app .tp-cards {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .e8__app .tp-card:nth-child(n + 4) {
+      display: none;
+    }
+    .e8__label {
+      font-size: 10.5px;
+      letter-spacing: 0.04em;
+    }
+  }
+</style>
