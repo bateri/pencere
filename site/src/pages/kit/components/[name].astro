@@ -28,7 +28,7 @@ const plain = component.summary.replace(/<[^>]+>/g, "");
   {
     component.demo ? (
       <div class="stage">
-        <Shot name={`components/${component.name}`} width={component.demo.width} height={component.demo.height} alt={plain} eager />
+        <Shot name={`components/${component.name}`} width={component.demo.width} height={component.demo.height} bleed={component.demo.bleed} alt={plain} eager />
       </div>
     ) : (
       <p class="notice">

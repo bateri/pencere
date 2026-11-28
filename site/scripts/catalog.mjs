@@ -196,8 +196,9 @@ console.log(`catalog: ${components.length} components, ${elements.length} elemen
 
 // --- Helpers --------------------------------------------------------------------------------
 
-// The page script `name` under demos/ and its picture: the code a reader is shown, and the size of
-// the picture in points. Null where there is none.
+// The page script `name` under demos/ and its picture: the code a reader is shown, the size of the
+// picture in points, and whether it is a whole pane, shown to its edges (`--@ bleed`). Null where there
+// is none.
 function picture(name) {
   const file = join(demos, `${name}.lua`);
   if (!existsSync(file) || !shots[name]) return null;
@@ -205,6 +206,7 @@ function picture(name) {
     code: shown(readFileSync(file, "utf8")),
     width: shots[name].width,
     height: shots[name].height,
+    bleed: Boolean(shots[name].bleed),
   };
 }
 

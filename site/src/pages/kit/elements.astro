@@ -34,7 +34,7 @@ for (const page of PAGES.filter((entry) => entry.element)) {
       {
         catalog.elements.map((element) => (
           <a id={element.name} class:list={["card", { "card--wide": (element.demo?.width ?? 0) > 380 }]} href={`/${elementPath(element.name)}`}>
-            {element.demo && <Shot name={`elements/${element.name}`} width={element.demo.width} height={element.demo.height} alt="" />}
+            {element.demo && <Shot name={`elements/${element.name}`} width={element.demo.width} height={element.demo.height} bleed={element.demo.bleed} alt="" />}
             <b>pencere.{element.name}</b>
             <p set:html={element.doc} />
           </a>

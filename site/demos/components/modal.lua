@@ -1,4 +1,5 @@
---@ size 560 320
+--@ size 560 240
+--@ bleed
 local page = require("../_page")
 
 return page(function()

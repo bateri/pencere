@@ -1,165 +1,198 @@
 {
   "components/badge": {
+    "bleed": false,
     "diagnostics": [],
     "height": 58.0,
     "width": 296.0
   },
   "components/banner": {
+    "bleed": false,
     "diagnostics": [],
     "height": 75.0,
     "width": 640.0
   },
   "components/button": {
+    "bleed": false,
     "diagnostics": [],
     "height": 66.0,
     "width": 340.0
   },
   "components/completions": {
+    "bleed": false,
     "diagnostics": [],
     "height": 260.0,
     "width": 560.0
   },
   "components/dialog": {
+    "bleed": true,
     "diagnostics": [],
-    "height": 320.0,
+    "height": 240.0,
     "width": 560.0
   },
   "components/find_bar": {
+    "bleed": false,
     "diagnostics": [],
     "height": 183.0,
     "width": 560.0
   },
   "components/grid": {
+    "bleed": false,
     "diagnostics": [],
     "height": 260.0,
     "width": 560.0
   },
   "components/icon_button": {
+    "bleed": false,
     "diagnostics": [],
     "height": 66.0,
     "width": 162.0
   },
   "components/input": {
+    "bleed": false,
     "diagnostics": [],
     "height": 102.0,
     "width": 400.0
   },
   "components/kbd": {
+    "bleed": false,
     "diagnostics": [],
     "height": 56.0,
     "width": 199.5
   },
   "components/list": {
+    "bleed": false,
     "diagnostics": [],
     "height": 240.0,
     "width": 440.0
   },
   "components/modal": {
+    "bleed": true,
     "diagnostics": [],
-    "height": 320.0,
+    "height": 240.0,
     "width": 560.0
   },
   "components/palette": {
+    "bleed": true,
     "diagnostics": [],
     "height": 400.0,
     "width": 640.0
   },
   "components/picker": {
+    "bleed": false,
     "diagnostics": [],
     "height": 320.0,
     "width": 420.0
   },
   "components/popover": {
+    "bleed": false,
     "diagnostics": [],
     "height": 220.0,
     "width": 420.0
   },
   "components/rule": {
+    "bleed": false,
     "diagnostics": [],
     "height": 105.5,
     "width": 340.0
   },
   "components/segments": {
+    "bleed": false,
     "diagnostics": [],
     "height": 64.0,
     "width": 198.0
   },
   "components/split": {
+    "bleed": false,
     "diagnostics": [],
     "height": 220.0,
     "width": 520.0
   },
   "components/status": {
+    "bleed": false,
     "diagnostics": [],
     "height": 66.0,
     "width": 600.0
   },
   "components/tabs": {
+    "bleed": false,
     "diagnostics": [],
     "height": 76.0,
     "width": 520.0
   },
   "components/toasts": {
+    "bleed": true,
     "diagnostics": [],
     "height": 240.0,
     "width": 560.0
   },
   "components/toggle": {
+    "bleed": false,
     "diagnostics": [],
     "height": 62.0,
     "width": 120.0
   },
   "components/tree": {
+    "bleed": false,
     "diagnostics": [],
     "height": 240.0,
     "width": 280.0
   },
   "elements/canvas": {
+    "bleed": false,
     "diagnostics": [],
     "height": 164.0,
     "width": 360.0
   },
   "elements/canvas-effects": {
+    "bleed": false,
     "diagnostics": [],
     "height": 220.0,
     "width": 520.0
   },
   "elements/div": {
+    "bleed": false,
     "diagnostics": [],
     "height": 173.5,
     "width": 400.0
   },
   "elements/editor": {
+    "bleed": false,
     "diagnostics": [],
     "height": 220.0,
     "width": 520.0
   },
   "elements/image": {
+    "bleed": false,
     "diagnostics": [],
     "height": 104.0,
     "width": 208.0
   },
   "elements/rich": {
+    "bleed": false,
     "diagnostics": [],
     "height": 73.0,
     "width": 400.0
   },
   "elements/spacer": {
+    "bleed": false,
     "diagnostics": [],
     "height": 74.5,
     "width": 400.0
   },
   "elements/spark": {
+    "bleed": false,
     "diagnostics": [],
     "height": 98.5,
     "width": 380.0
   },
   "elements/text": {
+    "bleed": false,
     "diagnostics": [],
     "height": 195.0,
     "width": 380.0
   },
   "kit/counter": {
+    "bleed": false,
     "diagnostics": [],
     "height": 99.0,
     "width": 184.0

@@ -17,6 +17,8 @@ local state = { query = "", cursor = "api" }
 return page(function(u)
 	return u:button("labels", { title = "Labels" })
 end, {
+	-- Room at the page's edge for the card's shadow, which reaches past the button it stands by.
+	pad = 36,
 	finish = function(u, root)
 		root:child(u:picker("labels-picker", { anchor = "labels", items = items, multi = true, state = state,
 			label = "Labels", hint = "Change labels" }))

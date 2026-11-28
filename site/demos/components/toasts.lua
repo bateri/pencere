@@ -1,4 +1,5 @@
 --@ size 560 240
+--@ bleed
 local ui = require("@pencere/ui")
 local page = require("../_page")
 

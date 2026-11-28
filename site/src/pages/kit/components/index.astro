@@ -32,7 +32,7 @@ const groups = catalog.groups.map((group) => ({
             {components.map((component) => (
               <a class:list={["card", { "card--wide": (component.demo?.width ?? 0) > 380 }]} href={`/kit/components/${component.name}`}>
                 {component.demo ? (
-                  <Shot name={`components/${component.name}`} width={component.demo.width} height={component.demo.height} alt="" />
+                  <Shot name={`components/${component.name}`} width={component.demo.width} height={component.demo.height} bleed={component.demo.bleed} alt="" />
                 ) : (
                   <div class="shot shot--host">The terminal draws this one, as its own menu.</div>
                 )}

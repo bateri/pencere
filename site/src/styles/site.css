@@ -652,6 +652,23 @@ p {
 .shot--fill img {
   width: 100%;
 }
+/* A whole pane: the picture to the frame's edges, at its own proportions, wherever the frame is (a
+   card's, a component's stage): so it is said over what those frames say of their size. */
+figure.shot.shot--bleed {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  aspect-ratio: var(--ratio);
+}
+figure.shot.shot--bleed img {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+}
 
 /* ───────── Code ───────── */
 

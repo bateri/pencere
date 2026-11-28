@@ -19,7 +19,7 @@ const { element } = Astro.props;
 {
   element.demo && (
     <div class="element__pair">
-      <Shot name={`elements/${element.name}`} width={element.demo.width} height={element.demo.height} alt={`What ${element.constructor} draws`} />
+      <Shot name={`elements/${element.name}`} width={element.demo.width} height={element.demo.height} bleed={element.demo.bleed} alt={`What ${element.constructor} draws`} />
       <CodeBlock code={element.demo.code} />
     </div>
   )
@@ -27,7 +27,7 @@ const { element } = Astro.props;
 {
   element.more.map((extra) => (
     <div class="element__pair">
-      <Shot name={extra.name} width={extra.width} height={extra.height} alt={`More of what ${element.constructor} draws`} />
+      <Shot name={extra.name} width={extra.width} height={extra.height} bleed={extra.bleed} alt={`More of what ${element.constructor} draws`} />
       <CodeBlock code={extra.code} />
     </div>
   ))

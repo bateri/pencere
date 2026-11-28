@@ -6,12 +6,17 @@
 //! - `--@ click <name>`, `--@ hover <name>`, `--@ focus <editor>`, `--@ press <keys>`,
 //!   `--@ type <words>`, `--@ wait <seconds>`: what the person does;
 //! - `--@ crop <name>`: the picture is of the element `name` alone, with `--@ pad <points>` of the
-//!   page around it.
+//!   page around it;
+//! - `--@ bleed`: the picture is a whole pane, and is shown to its edges: what lies over the whole
+//!   page (a scrim) or at its edge (a toast) is cut where the pane is.
+//!
+//! Every shadow is in the picture whole, but in one that bleeds: a shadow cut at the picture's edge
+//! reads as a drawing cut short, and the page is not pictured. The part is given room instead.
 //!
 //! The host's fields are drawn over the page as a host draws them: what one holds, or, while it is
 //! empty, what it says. Motion is reduced, so that what opens is where it comes to rest. Each
-//! picture is two pixels to the point, and `shots.json` says the size of each in points and what
-//! the page was told was wrong.
+//! picture is two pixels to the point, and `shots.json` says the size of each in points, whether it
+//! bleeds, and what the page was told was wrong.
 //!
 //! ```sh
 //! cargo run -p pencere-drive --features shot --example shots -- <scripts> <out> \
@@ -95,6 +100,7 @@ fn run() -> Result<(), String> {
             serde_json::json!({
                 "width": shot.width,
                 "height": shot.height,
+                "bleed": shot.bleed,
                 "diagnostics": shot.diagnostics,
             }),
         );
@@ -128,6 +134,7 @@ fn collect(dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), String> {
 struct Shot {
     width: f32,
     height: f32,
+    bleed: bool,
     dark: Vec<u8>,
     light: Vec<u8>,
     diagnostics: Vec<String>,
@@ -140,6 +147,7 @@ fn picture(root: &Path, entry: &str, fonts: &Fonts) -> Result<Shot, String> {
     let mut steps = Vec::new();
     let mut crop = None;
     let mut pad = 0.0_f32;
+    let mut bleed = false;
     for line in source.lines() {
         let Some(rest) = line.strip_prefix("--@") else {
             continue;
@@ -157,6 +165,7 @@ fn picture(root: &Path, entry: &str, fonts: &Fonts) -> Result<Shot, String> {
                 size = (width, height);
             }
             "crop" => crop = Some(what.to_owned()),
+            "bleed" => bleed = true,
             "pad" => {
                 pad = what
                     .parse()
@@ -198,12 +207,13 @@ fn picture(root: &Path, entry: &str, fonts: &Fonts) -> Result<Shot, String> {
     let mut light =
         png(&list, view, fonts, page.images(), Palette::Light).map_err(|why| why.to_string())?;
     let (mut width, mut height) = size;
-    if let Some(name) = crop {
+    let (mut x, mut y) = (0.0, 0.0);
+    if let Some(name) = &crop {
         let rect = page
-            .bounds(&name)
+            .bounds(name)
             .ok_or(format!("no element is named {name} to crop to"))?;
-        let x = (rect.x - pad).max(0.0);
-        let y = (rect.y - pad).max(0.0);
+        x = (rect.x - pad).max(0.0);
+        y = (rect.y - pad).max(0.0);
         width = (rect.x + rect.w + pad).min(size.0) - x;
         height = (rect.y + rect.h + pad).min(size.1) - y;
         let part = IntRect::from_xywh(px_i32(x), px_i32(y), pixels(width), pixels(height))
@@ -211,9 +221,21 @@ fn picture(root: &Path, entry: &str, fonts: &Fonts) -> Result<Shot, String> {
         dark = cut(&dark, part)?;
         light = cut(&light, part)?;
     }
+    if !bleed {
+        let picture = Rect::new(x * SCALE, y * SCALE, width * SCALE, height * SCALE);
+        let page = Rect::new(0.0, 0.0, size.0 * SCALE, size.1 * SCALE);
+        if let Some(short) = shadow_cut(&list, page, picture) {
+            return Err(format!(
+                "a shadow is cut {short} points before its end at the picture's edge: give the part room \
+                 (a larger `pad`, or a page that sets it further in), or say `--@ bleed` if the picture \
+                 is a whole pane"
+            ));
+        }
+    }
     Ok(Shot {
         width,
         height,
+        bleed,
         dark,
         light,
         diagnostics: page.diagnostics().to_vec(),
@@ -313,6 +335,47 @@ fn words_size(list: &DrawList) -> f32 {
         .collect();
     sizes.sort_by(f32::total_cmp);
     sizes.get(sizes.len() / 2).copied().unwrap_or(13.0 * SCALE)
+}
+
+/// How far, in points, the most cut of the list's shadows runs past `picture` (in pixels) of the page
+/// `view` (in pixels): none where every shadow is in it. A shadow is counted to two of its blur's
+/// deviations, past which it is too faint to be seen to end, and only as far as a clip it is drawn in
+/// cuts it inside the page (a box that scrolls); the page's own edge is where the picture cuts it.
+fn shadow_cut(list: &DrawList, view: Rect, picture: Rect) -> Option<f32> {
+    let mut most = 0.0_f32;
+    for paint in &list.items {
+        let Paint::Quad(quad) = paint else { continue };
+        let Some(shadow) = quad.shadow else { continue };
+        // As the drive blurs it (pencere_drive::shot): its deviation is half its blur.
+        let seen = 2.0 * (shadow.blur * 0.5).max(0.5);
+        let clip = quad.clip.rect;
+        let inside = |cut: f32, edge: f32, toward: f32| (cut - edge) * toward > 0.5;
+        let mut left = quad.rect.x + shadow.dx - seen;
+        let mut top = quad.rect.y + shadow.dy - seen;
+        let mut right = quad.rect.right() + shadow.dx + seen;
+        let mut bottom = quad.rect.bottom() + shadow.dy + seen;
+        if inside(clip.x, view.x, 1.0) {
+            left = left.max(clip.x);
+        }
+        if inside(clip.y, view.y, 1.0) {
+            top = top.max(clip.y);
+        }
+        if inside(clip.right(), view.right(), -1.0) {
+            right = right.min(clip.right());
+        }
+        if inside(clip.bottom(), view.bottom(), -1.0) {
+            bottom = bottom.min(clip.bottom());
+        }
+        for past in [
+            picture.x - left,
+            picture.y - top,
+            right - picture.right(),
+            bottom - picture.bottom(),
+        ] {
+            most = most.max(past);
+        }
+    }
+    (most >= SCALE).then(|| (most / SCALE).ceil())
 }
 
 /// `points` in pixels.
