@@ -70,7 +70,7 @@ A role the kit does not know is left out with a warning (`warn`), so that a page
 
 The roles are those of the web's accessibility vocabulary, by its names:
 
-- the twelve above (`menu_item` is `menuitem` in a reading);
+- the twelve above (`menu_item` is `menuitem` in [a reading](reading.md));
 - `none`;
 - `dialog`, `alertdialog`, `group`, `list`, `listitem`, `listbox`, `option`, `table`, `row`, `cell`, `columnheader`, `tree`, `treeitem`, `tablist`, `status` and `alert`.
 
@@ -162,7 +162,7 @@ How a layer is given up is told by a command listed on its card (`command(id, "C
 
 ### A layer left unsaid
 
-A layer that is drawn and not said to be one leaves the page behind it read in full under what covers it. `Headless::audit` finds that (`covered`: what is read and a press on it does not reach, where what covers it is no layer that is not modal).
+A layer that is drawn and not said to be one leaves the page behind it read in full under what covers it. The audit of the page's reading finds that ([`covered`](reading.md#what-is-wrong-with-a-page)).
 
 ## A name to fall back on
 

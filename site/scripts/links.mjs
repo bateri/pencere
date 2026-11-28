@@ -75,7 +75,7 @@ export function headings(markdown) {
 const TOPIC = /^kit\/spec\/[a-z0-9-]+\.md$/;
 const WEB = /^https:\/\/github\.com\/[^/]+\/pencere\/blob\/main\//;
 
-/** What is wrong with the links into the topics, one line each; `files` is a map of path to text. */
+/** What is wrong with the links into the documents (a file that is not there, a heading it has not), one line each; `files` is a map of path to text. */
 export function linkProblems(files) {
   const ids = new Map();
   const idsOf = (path) => {
@@ -95,7 +95,7 @@ export function linkProblems(files) {
   for (const [path, text] of files) {
     text.split("\n").forEach((line, index) => {
       const at = index + 1;
-      // A Markdown link, to a topic or to the index, from a document or a comment.
+      // A Markdown link to a document (a topic, the index, a README), from a document or a comment.
       for (const [, href] of line.matchAll(/\]\(([^)\s]+)\)/g)) {
         const [name, fragment = ""] = href.split("#");
         let target;
@@ -103,7 +103,11 @@ export function linkProblems(files) {
         else if (WEB.test(name)) target = name.replace(WEB, "");
         else if (/^[a-z][a-z0-9+.-]*:/i.test(name) || name.startsWith("//")) continue;
         else target = posix.normalize(posix.join(posix.dirname(path), name));
-        if (TOPIC.test(target) || target === "kit/SPEC.md") check(path, at, target, fragment);
+        // A changelog keeps what a release said, and its links to the other documents are not held to
+        // their headings of now; its links into the topics still are.
+        const kept = target.endsWith(".md") && !/(^|\/)CHANGELOG\.md$/.test(path);
+        if (TOPIC.test(target) || target === "kit/SPEC.md" || kept)
+          check(path, at, target, fragment);
       }
       // A topic named by its path, in a comment or in the words of a document.
       for (const [, name, fragment = ""] of line.matchAll(

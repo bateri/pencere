@@ -1,7 +1,7 @@
 // After the site is built: no link of a page goes to a file by the path it has in the repository. A
 // document links to its neighbours by relative paths (`../SPEC.md`, `spec/page.md`), and the site
-// rewrites each one to the page that shows the file or to the file on the web (src/components/
-// Numbered.astro); a link that is left as the document wrote it is a 404 on the site. Run on the built
+// rewrites each one to the page that shows the file or to the file on the web (src/lib/documents.js);
+// a link that is left as the document wrote it is a 404 on the site. Run on the built
 // pages by the build (package.json), and by the tests.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";

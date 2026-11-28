@@ -219,59 +219,32 @@ that waits in its own way needs: `Headless::tick` and `Headless::fill_field`.
 
 ## What an agent reads
 
-An agent that reads a page and drives it needs what a person sees of it and a name for each thing
-to point at. `Page::reading(input)` is that: the page's elements, its fields, the lines its editors
-show and what is selected in them, the boxes that scroll, its commands, where the keyboard is and
-whether the page is at rest (`reading::Reading`). It is plain data with two writers,
-`Reading::text()` for a person or a model and `Reading::json()` for a program; a host with no page
-of this crate (a web view whose script made the parts) builds a `Reading` and writes it the same way.
-`Headless::reading()` is the same under the host with no screen, so a page's author tests what an
-agent will see.
+What an agent reads of a page, and what is wrong with it, is the page's reading: what it holds, its
+names and its audit are [the kit's topic](https://github.com/bateri/pencere/blob/main/kit/spec/reading.md). This crate makes it.
 
-- **A name is six letters** (`reading::reference`): the element's `Id` mixed and written in base 32
-  (`k3f9qa`). It is the same at every reading of a page that keeps the element, and the same for
-  whoever reads: nothing is remembered between readings. If two elements of a reading come to the same
-  name, both are marked and `Reading::find` refuses the name; the whole id (16 hex digits,
-  `reading::full`) names either. Plain text has no name.
+- **`Page::reading(input)`** is the reading (`reading::Reading`), plain data with two writers:
+  `Reading::text()` for a person or a model and `Reading::json()` for a program. A host with no page
+  of this crate (a web view whose script made the parts) builds a `Reading` and writes it the same way.
+  `Headless::reading()` is the same under the host with no screen, so a page's author tests what an
+  agent will see.
 - **What the host holds, it gives** (`ReadingInput`): the text of its fields and where its keyboard is,
-  a field of its own or a browser.
-  The value of a secret field is never asked for and is in no reading.
-- **A reading is a tree, and the page behind a modal is not in it**: an item that is in a group (a dialog,
-  a row, a tab that holds controls) is two spaces in under it; where a modal layer is in front, the page
-  behind it is not read and a `note: behind the modal in front, N items of the page, not read` says how much
-  it was. The JSON has `format` (2 here; no `format` is the flat reading of before), each item's `parent`
-  (the place in `items`, from 0, of its group) and `behind`. In the brackets of an item: what it is in (`checked`, `mixed`,
-  `selected`, `expanded`, `disabled`, `value "…"`), where (`level N`, `N of M`, `rows R, columns C`, `row N`,
-  `column N`, `sorted ascending`), and what else (`roledescription "…"`, `description "…"` where the tip says
-  more than the name, `keys "…"` of the tip, and `action "…"` for each command the page defined on the
-  element: `Headless::command_on` does one, `Headless::reveal` asks for a row to be shown).
-- **A reading is cleaned**: control characters are `?`, long words are cut (a `…` says so), line breaks
-  stay.
-- **A reading is audited** (`Reading::audit`, `Headless::audit`; in `pencere test`, `page:audit()`): the flaws
-  that a person who reads by ear and an agent meet first, each with the line of the reading's text it is
-  on and the name it begins with (`audit::Finding`): a control with no name (`nameless`), the same words
-  twice in a row (`twice`), a control with no id (`no id`), an element that answers the pointer and
-  says it only shows (`misfit`), and, found on the page and not in the reading, an item, a field or an
-  editor that is read and that something that answers the pointer lies over, so that a press on it goes to the
-  thing over it (`covered`: a scrim of a layer that was not said to be a modal one, so the page behind it is read
-  in full; not where the thing over it is in a layer that is not modal, a popover or a toast). The list is empty where the page is read well, and a test holds the
-  page to that: `assert_eq!(page.audit(), [])` (`audit::report` writes the findings a line each).
+  a field of its own or a browser. The value of a secret field is never asked for.
+- **Names**: `reading::reference` is the six letters of an element and `reading::full` its whole id;
+  `Reading::find` refuses a name that two elements of the reading share.
+- **Actions**: `Headless::command_on` does a command that an element lists, and `Headless::reveal` asks
+  for a row to be shown.
+- **The audit**: `Reading::audit` and `Headless::audit` give the findings (`audit::Finding`), and
+  `audit::report` writes them a line each; a test holds a page to none: `assert_eq!(page.audit(), [])`.
+  `covered` is found on the page, not in the reading.
 - **A reading is pinned by a golden** (a pen's test sets `page:reading()` against a file it keeps; the
   kit's own are `src/goldens/`, one for each component and each state of a layer, and
   `PENCERE_BLESS=1` writes them again): what a change of the model or of a component changes in what is
   read is then the change of those files, which is where it is reviewed. A golden is the reading's
   text; a pen that pins one holds the refs fixed by its own ids.
-- **At rest** (`Page::rest`) says whether the module has more to do of what it was told, how many
-  calls to the program have no answer (a subscription and what the program pushes are not calls), whether
-  an image is on its way and whether the page is laid out for what it last was. It never waits: a host
-  asks at every drain and wake. Motion the host draws (a transition, a box that glides) is told and is
-  not waited for, so a page that always moves can be at rest; a page whose own program makes a new page
-  at every frame is not at rest while it does.
+- **At rest** (`Page::rest`) is the reading's `rest`. It never waits: a host asks at every drain and
+  wake.
 - **`Page::reach(id)`** is where a press reaches an element (its middle, if nothing covers it), the same
   place `Headless::click` presses.
-
-Three things make a page easy to read and drive: a name (`id`) on every element that answers a press,
-a title on every command, and a label or hint on every field.
 
 ## What a page is made of and what it costs
 

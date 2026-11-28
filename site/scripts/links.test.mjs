@@ -62,6 +62,30 @@ describe("the links into the topics", () => {
     expect(found).toHaveLength(1);
     expect(found[0]).toContain("#the-builder");
   });
+  it("find a link to a heading of a README, or of the same document, that is not there", () => {
+    const readme = "# The command\n\n## Testing an app\n\nSee [the tests](#testing-an-ap).\n";
+    const found = linkProblems(
+      files({
+        ...base,
+        "cli/README.md": readme,
+        "kit/drive/README.md":
+          "See [testing](../../cli/README.md#testing-an-app) and [use](../../cli/README.md#use).\n",
+      }),
+    );
+    expect(found).toHaveLength(2);
+    expect(found[0]).toContain("cli/README.md#testing-an-ap");
+    expect(found[1]).toContain("cli/README.md#use");
+  });
+  it("leave a changelog's link to a README heading of before as it is", () => {
+    const found = linkProblems(
+      files({
+        ...base,
+        "cli/README.md": "# The command\n\n## Use\n",
+        "cli/CHANGELOG.md": "- Said in [the old part](README.md#the-old-part).\n",
+      }),
+    );
+    expect(found).toEqual([]);
+  });
   it("find a mention in a comment of code, by its path", () => {
     const found = linkProblems(
       files({ ...base, "kit/drive/src/lib.rs": "//! what `kit/spec/gone.md` asks\n" }),

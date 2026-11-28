@@ -27,6 +27,7 @@ import {
   tagProblems,
 } from "./links.mjs";
 import { regionProblems } from "./regions.mjs";
+import { goldenProblems } from "./goldens.mjs";
 
 const site = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(site, "..");
@@ -162,6 +163,24 @@ if (tracked) {
       ),
     );
   }
+}
+
+// --- 5. A reading of a page shown beside the golden it is a copy of ---------------------------
+
+if (tracked) {
+  const documents = new Map(
+    tracked
+      .filter((file) => file.endsWith(".md") && !/(^|\/)(node_modules|target|dist)\//.test(file))
+      .filter((file) => existsSync(join(repo, file)))
+      .map((file) => [file, readFileSync(join(repo, file), "utf8")]),
+  );
+  wrong.push(
+    ...goldenProblems(documents, (file) =>
+      tracked.includes(file) && existsSync(join(repo, file))
+        ? readFileSync(join(repo, file), "utf8")
+        : undefined,
+    ),
+  );
 }
 
 if (wrong.length > 0) {

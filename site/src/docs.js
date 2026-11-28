@@ -16,6 +16,13 @@
 //   They are few, and when one of them would have to change with the code it is moved to the
 //   repository and read from there.
 //
+//   A fact is written once in the repository, in the document of what has to agree on it: what two
+//   programs have to agree on is in a specification (spec/draft, kit/spec), a name of one package
+//   or of the command is in its README. Another document says it in its own names and links to it;
+//   a link to a file or a heading that is no longer there stops the build (scripts/links.mjs), and a
+//   reading of a page shown as an example is held to the golden it is copied from
+//   (scripts/goldens.mjs).
+//
 // So a new document is a line here, and a new fact is a line in the repository. The site is built
 // only when the two agree: every section of a document that is shown in parts is on one page or is
 // named in LEFT, every document of the repository is shown, read or named in APART, and a page
@@ -85,6 +92,19 @@ export const PAGES = [
     description:
       "What a pencere app shows in a terminal that does not host its view: its page drawn by the app where the terminal speaks the Kitty graphics protocol, its fallback elsewhere, and who chooses.",
   },
+  {
+    path: "kit/with-an-agent",
+    words: "With an agent",
+    area: "apps",
+    group: "Learn",
+    source: "cli/README.md",
+    sections: ["with-an-agent"],
+    opening: false,
+    lift: true,
+    title: "With an agent: pencere",
+    description:
+      "How an agent writes a pencere app and checks its work: this documentation as Markdown, pencere test, the reading of a page, and the app as it runs.",
+  },
 
   // The page API, a file for each topic (kit/spec). A topic longer than a page is shown as two: each
   // page is some of the file's sections. `own`: the page is made by a file of src/pages that shows
@@ -152,6 +172,16 @@ export const PAGES = [
     title: "Accessibility: the pencere kit",
     description:
       "How a page says what its elements are to a screen reader, and how it asks whether the kit has a thing.",
+  },
+  {
+    path: "kit/spec/reading",
+    words: "The reading",
+    area: "apps",
+    group: "The page",
+    source: "kit/spec/reading.md",
+    title: "The reading of a page: the pencere kit",
+    description:
+      "What an agent reads of a page: what the reading holds, the names it points with, the reading as data, and the audit of what is wrong with a page.",
   },
   {
     path: "kit/spec/colours",

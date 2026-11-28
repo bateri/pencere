@@ -8,6 +8,7 @@ The kit of the kind `lua` has one file for each topic, listed here. [The Lua pag
 - [Elements](spec/elements.md): The elements a page is made of and the builders that fill them: boxes, text, fields, tips, overlays, rich text and gradients.
 - [Canvas](spec/canvas.md): Paths drawn in a box: strokes, fills, gradients, shadows and dashes.
 - [Accessibility](spec/accessibility.md): Labels, roles and groups for a screen reader, and `pencere.has`, which asks whether the kit has a thing.
+- [The reading of a page](spec/reading.md): What an agent reads of a page, the names it points with, and the audit of what is wrong with it.
 - [Colours](spec/colours.md): How a colour is said, the theme's roles and the derived tones.
 - [Counting](spec/counting.md): How a page counts places in a text: bytes, lines, and what a number means where it is a place.
 

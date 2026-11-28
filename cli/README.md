@@ -443,26 +443,6 @@ end)
 - **What the page prints** (`print`, `warn`) is `page:logged()`: the lines in order, each `{ level =, text = }`, as
   the page said them to its program, whichever program that is; they are not among `page:calls()`. A
   program of the app's own writes them to its log behind `view: `, which `page:log()` reads.
-- **How the page is read** is `page:reading()`, the text an agent reads of it (an element a line, its role,
-  words and state), which a test keeps in a file and sets the reading against, so that a change of what
-  is read shows as the change of that file; and `page:audit()`, a list of what is wrong with it (a
-  control with no name, the same words twice in a row, a control with no id, an element that answers
-  the pointer and says it only shows), a line each and empty where the page is read well:
-  `expect(page:audit()).to_equal({})`.
-- **How the page is built** is `page:inspect()`: every element of the page as its last frame left it,
-  the ones with no name too, as a table (`size`, `elements`, `items`, `frames`). An item has its place
-  in the tree the page wrote (`path`, the child's number at each step from 1 as Lua counts; none for an
-  element that is going out), the `name` a reading gives it (`page:reading()`), its `shape`, `rect` and
-  `clip` in the host's points, `padding`, `scroll`, the `placing` the page wrote (margin, flex and grid, sizes),
-  `hidden`, `overlay`, `exiting`, its `parent` (a place in `items`) and what a screen reader says for it
-  (`said`). `page:inspect_text()` is the same as the text an agent reads, indented by depth, and
-  `page:inspect_at(x, y)` the topmost element that shows at a point, named or not (it does not turn
-  the measuring on). `frames` is what the
-  last frames that did something cost: `elements`, `renders` (pages the script made), `layouts`, `layout_ms`,
-  `paint_ms` and each call into the script (`script = { { kind =, ms = } }`). Costs are measured from the
-  first `page:inspect()` or `page:measure(true)` on, and cost nothing before; they are real time on the
-  machine, to set one run against another, not a number to hold the page to. The value of a secret field is in
-  none of it.
 - **Finding things** as a person does, not by the page's own names: `get_by_text`, `get_by_role`
   (button, field, editor, link, checkbox, heading …), `get_by_field`, and `get_by_id` for what the
   page names. A locator looks again when it is used, wants exactly one match, and says what is on the
@@ -487,6 +467,43 @@ end)
 
 An app of the simple form (its files packed as they lie) does not pack `test/`, so a program module
 of that form cannot live in a directory of that name.
+
+### How the page is read, and how it is built
+
+- **`page:reading()`** is the page's [reading](../kit/spec/reading.md): what an agent reads of it, an
+  element a line with a name to point at. A test keeps it in a file and sets the reading against it,
+  so that a change of what is read shows as the change of that file.
+- **`page:audit()`** is [what is wrong with the page](../kit/spec/reading.md#what-is-wrong-with-a-page),
+  a line each, and empty where the page is read well: `expect(page:audit()).to_equal({})`.
+- **How the page is built** is `page:inspect()`: every element of the page as its last frame left it,
+  the ones with no name too, as a table (`size`, `elements`, `items`, `frames`). An item has its place
+  in the tree the page wrote (`path`, the child's number at each step from 1 as Lua counts; none for an
+  element that is going out), the `name` a reading gives it (`page:reading()`), its `shape`, `rect` and
+  `clip` in the host's points, `padding`, `scroll`, the `placing` the page wrote (margin, flex and grid, sizes),
+  `hidden`, `overlay`, `exiting`, its `parent` (a place in `items`) and what a screen reader says for it
+  (`said`). `page:inspect_text()` is the same as the text an agent reads, indented by depth, and
+  `page:inspect_at(x, y)` the topmost element that shows at a point, named or not (it does not turn
+  the measuring on). `frames` is what the
+  last frames that did something cost: `elements`, `renders` (pages the script made), `layouts`, `layout_ms`,
+  `paint_ms` and each call into the script (`script = { { kind =, ms = } }`). Costs are measured from the
+  first `page:inspect()` or `page:measure(true)` on, and cost nothing before; they are real time on the
+  machine, to set one run against another, not a number to hold the page to. The value of a secret field is in
+  none of it.
+
+## With an agent
+
+An agent can write an app, run it and check its work from the command line, as a person does:
+
+- **What it reads first.** The kit is new, and a model knows nothing of it until it reads it:
+  [pencere.dev/llms.txt](https://pencere.dev/llms.txt) lists every page of this documentation, each
+  as Markdown.
+- **How it checks its work.** `pencere test` opens the page with no screen and does to it what a
+  person does, and a failure leaves the page's picture, its words and what the program printed in
+  `.pencere/test/` ([Testing an app](#testing-an-app)).
+- **What it sees of a page.** The page's [reading](../kit/spec/reading.md): an element a line, with a
+  name to point at, and the audit of what is wrong with it.
+- **The app as it runs.** A terminal can let an agent read the view of a running app and use it; in
+  [bateri](https://bateri.dev) that is `bateri view`.
 
 ## What it is, and is not
 
