@@ -37,7 +37,7 @@ cd hello
 pencere dev                # run it in this pane; a change to a file under src/ runs it again
 pencere build              # dist/hello, one file
 pencere build --target x86_64-unknown-linux-musl     # the same app for a Linux machine
-pencere build --no-terminal                          # the smaller kind, see "What it is, and is not"
+pencere build --no-terminal                          # the smaller kind, see "Building an app"
 pencere test               # its tests: the page under a host with no screen (see Testing an app)
 ```
 
@@ -54,6 +54,34 @@ ending the program when the page or a picture changes, and builds and runs it ag
 else does (outside what its tools keep: what is hidden, `target`, `node_modules`, and the `dist` at
 the top); `pencere build` builds it with `cargo build --release` and copies it to `dist/`. The page
 is the same page of the kit, in `src/view/`, carried into the program by its build script.
+
+## Building an app
+
+`pencere build` makes the app one file, for this machine or another:
+
+- **One file.** `pencere build` copies the runner and writes the app into it as a section of the
+  executable, so the file is the interpreter, the script, the page and the pictures. A Mac's file
+  is signed ad hoc, in the process; a Linux one is static.
+- **Two kinds of app.** The command comes with the terminal in it or without it, and the app is a
+  copy of the command that built it. With it (the default), an app started in a terminal that hosts
+  no views but speaks the Kitty graphics protocol draws its `lua` page there itself (see "In
+  other terminals"). The runner carries the interpreter
+  the build compiled (no code generator) and the PDF reader. `serve { tui = false }` keeps an app
+  from this, and `PENCERE_TUI=0` or `1` does the same or forces it for a person. Without it
+  (`pencere build --no-terminal`) the file is smaller and links none of the kit: the app runs
+  `fallback`, as a terminal that hosts no views gets from a program that has nothing of its own.
+  A command is of one kind (a command built with `--no-default-features` is the one without) and
+  copies itself for its own kind, which is what it makes unless `--terminal` or `--no-terminal`
+  says the other: the other kind is `pencere-no-terminal-<version>-<target>` of the release, when the
+  release carries it, or the file `--runner FILE` names (in a checkout,
+  `make runner TARGET=<target> KIND=no-terminal` builds it). The kinds are not for a Cargo package
+  (`--no-terminal` is refused for one): that program has the terminal's screen or not by what it
+  depends on.
+- **Another target without its toolchain.** `--target` fetches the same version's runner of that
+  target from the release (`curl`, checked against the release's `SHA256SUMS`, kept in the cache),
+  and `--runner FILE` uses one you have. A pencere that is not released, a commit of it, has no
+  runners to fetch: `make runner TARGET=<target>` in a checkout of it builds one into
+  `target/runners/` (Docker for Linux, a Mac for macOS).
 
 ## Releasing an app
 
@@ -252,7 +280,7 @@ answers the key itself ([the measurements](https://pencere.dev/performance#other
 
 The app can keep from it: `serve { tui = false }` runs the `fallback` wherever the terminal hosts no
 view, and `pencere build --no-terminal` makes the smaller kind of app, which never draws its view
-itself (see "What it is, and is not"). The person can too: `PENCERE_TUI=0` keeps the app from drawing
+itself (see "Building an app"). The person can too: `PENCERE_TUI=0` keeps the app from drawing
 it, `PENCERE_TUI=1` has it drawn without asking the terminal, even in one that hosts views, and
 `PENCERE_TUI_THEME=light` gives the colours of a light terminal that does not say its own.
 
@@ -525,29 +553,6 @@ The app I want:
   it reads and writes files, starts programs, and sees the environment. Nothing in it is
   sandboxed; the _view_ is (it reaches nothing but its program). There is no network client in the
   standard library — a program that wants the network runs `curl`, and the person can see which.
-- **One file.** `pencere build` copies the runner and writes the app into it as a section of the
-  executable, so the file is the interpreter, the script, the page and the pictures. A Mac's file
-  is signed ad hoc, in the process; a Linux one is static.
-- **Two kinds of app.** The command comes with the terminal in it or without it, and the app is a
-  copy of the command that built it. With it (the default), an app started in a terminal that hosts
-  no views but speaks the Kitty graphics protocol draws its `lua` page there itself (see "In
-  other terminals"). The runner carries the interpreter
-  the build compiled (no code generator) and the PDF reader. `serve { tui = false }` keeps an app
-  from this, and `PENCERE_TUI=0` or `1` does the same or forces it for a person. Without it
-  (`pencere build --no-terminal`) the file is smaller and links none of the kit: the app runs
-  `fallback`, as a terminal that hosts no views gets from a program that has nothing of its own.
-  A command is of one kind (a command built with `--no-default-features` is the one without) and
-  copies itself for its own kind, which is what it makes unless `--terminal` or `--no-terminal`
-  says the other: the other kind is `pencere-no-terminal-<version>-<target>` of the release, when the
-  release carries it, or the file `--runner FILE` names (in a checkout,
-  `make runner TARGET=<target> KIND=no-terminal` builds it). The kinds are not for a Cargo package
-  (`--no-terminal` is refused for one): that program has the terminal's screen or not by what it
-  depends on.
-- **Another target without its toolchain.** `--target` fetches the same version's runner of that
-  target from the release (`curl`, checked against the release's `SHA256SUMS`, kept in the cache),
-  and `--runner FILE` uses one you have. A pencere that is not released, a commit of it, has no
-  runners to fetch: `make runner TARGET=<target>` in a checkout of it builds one into
-  `target/runners/` (Docker for Linux, a Mac for macOS).
 - **Other languages need nothing of this to run.** The protocol is bytes; the TypeScript SDK
   (`@pencere/sdk`, `deno compile`) and the Rust library (`pencere`) are the same program in other
   words, and `pencere new --lang ts|rust` starts one. For a Rust program `dev` and `build` are a

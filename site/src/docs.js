@@ -491,7 +491,14 @@ export const PAGES = [
     area: "apps",
     group: "The program",
     source: "cli/README.md",
-    sections: ["install", "use", "releasing-an-app", "testing-an-app", "what-it-is-and-is-not"],
+    sections: [
+      "install",
+      "use",
+      "building-an-app",
+      "releasing-an-app",
+      "testing-an-app",
+      "what-it-is-and-is-not",
+    ],
     heading: "The pencere command",
     title: "The pencere command",
     description:
