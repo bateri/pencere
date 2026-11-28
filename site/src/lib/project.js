@@ -216,3 +216,10 @@ export function terminals() {
     kitty: yes(kitty),
   }));
 }
+
+/** The prompt that starts an app with an agent, as the command's README gives it ("With an agent"),
+ * and the sentence that leads to it. */
+export function agentPrompt() {
+  const { code, before } = block("cli/README.md", "With an agent", "text");
+  return { says: inline(before), code };
+}

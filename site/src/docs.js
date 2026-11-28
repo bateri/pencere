@@ -46,6 +46,7 @@
 //             element's: the elements with no page of the map have one made from the catalogue.
 //   own       a file of src/pages makes the page: it shows the document with what else the page has
 //   also      the other menus the page is in, each `{ area, group }`
+//   copy      each block of code on the page has a button that copies it (a prompt, a command to paste)
 //   lift      the page is one section of the document, and the section is the page: its heading is the
 //             page's title (once, not as a title over a heading), and the headings inside it are one
 //             level up, and the page's sections in the side
@@ -95,6 +96,7 @@ export const PAGES = [
   {
     path: "kit/with-an-agent",
     words: "With an agent",
+    copy: true,
     area: "apps",
     group: "Learn",
     source: "cli/README.md",

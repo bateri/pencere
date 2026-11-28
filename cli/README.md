@@ -474,7 +474,7 @@ of that form cannot live in a directory of that name.
   element a line with a name to point at. A test keeps it in a file and sets the reading against it,
   so that a change of what is read shows as the change of that file.
 - **`page:audit()`** is [what is wrong with the page](../kit/spec/reading.md#what-is-wrong-with-a-page),
-  a line each, and empty where the page is read well: `expect(page:audit()).to_equal({})`.
+  a line each, and empty where the page is read well: `expect(page:audit()):to_equal({})`.
 - **How the page is built** is `page:inspect()`: every element of the page as its last frame left it,
   the ones with no name too, as a table (`size`, `elements`, `items`, `frames`). An item has its place
   in the tree the page wrote (`path`, the child's number at each step from 1 as Lua counts; none for an
@@ -504,6 +504,20 @@ An agent can write an app, run it and check its work from the command line, as a
   name to point at, and the audit of what is wrong with it.
 - **The app as it runs.** A terminal can let an agent read the view of a running app and use it; in
   [bateri](https://bateri.dev) that is `bateri view`.
+
+To start one, paste this into an agent and write after it what the app is to do:
+
+```text
+Build a pencere app for me. pencere is new and you have not seen it: read
+https://pencere.dev/llms.txt first, then the pages it lists as you need them,
+and do not guess its API. Start with `pencere new`, write tests for what the
+app should do, and run `pencere test` until they pass. If `pencere` is not
+installed, stop and tell me how to install it. When the tests pass, tell me
+the command that runs the app, and what you looked for in the pages and did
+not find.
+
+The app I want:
+```
 
 ## What it is, and is not
 

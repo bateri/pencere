@@ -7,7 +7,7 @@ import { Code } from "astro:components";
 import Home from "../layouts/Home.astro";
 import HeroTiles from "../components/HeroTiles.astro";
 import { REPO, theme } from "../lib/code.js";
-import { install, pens, firstApps, works, terminals } from "../lib/project.js";
+import { install, pens, firstApps, works, terminals, agentPrompt } from "../lib/project.js";
 import { distance } from "../lib/measured.js";
 
 const how = works();
@@ -15,6 +15,7 @@ const how = works();
 const shownIn = terminals();
 const first = firstApps();
 const start = install();
+const agent = agentPrompt();
 
 // One key with the server far away: the last row of the measurements' round trips. vim waits a trip to
 // the server and one back, then the rest; textpen draws the key itself. The scale is 0 to 400 ms.
@@ -274,7 +275,11 @@ const ICONS = {
           </div>
           <div>
             <p class="hw__label">With an agent</p>
-            <p>An agent can write one, run it and check its work as a person does: the documentation is there for it as Markdown.</p>
+            <p set:html={agent.says} />
+            <div class="lp__cmd">
+              <code>{agent.code.replace(/\s+/g, " ")}</code>
+              <button type="button" data-copy={agent.code}>Copy</button>
+            </div>
             <a class="lp__go" href="/kit/with-an-agent">Write one with an agent</a>
           </div>
         </div>
