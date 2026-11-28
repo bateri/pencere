@@ -594,6 +594,11 @@ export const PAGES = [
     words: "Performance",
     reads: ["measurements/README.md"],
   },
+  {
+    path: "changelog",
+    words: "Changelog",
+    reads: ["cli/CHANGELOG.md"],
+  },
 ];
 
 // The sections of a document shown in parts that no page shows, and why not.

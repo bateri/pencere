@@ -3,6 +3,7 @@
 // drawn in lines on a ruled sheet, waiting drawn dotted and work drawn solid. Every number is read from
 // measurements/README.md (src/lib/measured.js), and every length is one of them.
 import Base from "../layouts/Base.astro";
+import "../styles/sheet.css";
 import { capture, crossing, distance, internet, memory, setup } from "../lib/measured.js";
 
 // A key as the round trip grows, in vim and in textpen. The opening is its last row: vim waits a trip
@@ -522,39 +523,6 @@ function send(res, body) &#123;
 
 <style>
   /* One hue, the site's warm (styles/shell.css): the ink of words, the line of drawings, a faint rule, the dots. */
-  /* The whole page is the sheet: the dotted ground around it, and the navigation, the article and the
-     footer one column on it, ruled on both sides, joined by a line where one ends and the next begins. */
-  :global(body:has(.w2)) {
-    --paper-width: min(1180px, calc(100% - 2 * clamp(12px, 3vw, 40px)));
-    --inset: clamp(20px, 4vw, 56px);
-    background: radial-gradient(circle, var(--warm-dot) 1px, transparent 1.2px) 0 0 / 14px 14px, var(--ground);
-  }
-  :global(body:has(.w2) .hn),
-  :global(body:has(.w2) .hf),
-  .paper {
-    box-sizing: border-box;
-    width: var(--paper-width);
-    margin-inline: auto;
-    border-inline: 1px solid var(--warm-rule);
-    background: var(--ground);
-  }
-  :global(body:has(.w2) .hn) {
-    padding-inline: var(--inset);
-    border-bottom: 1px solid var(--warm-rule);
-  }
-  :global(body:has(.w2) .hn__links a:not([aria-current]):not(:hover)) {
-    color: color-mix(in oklab, var(--warm-ink) 70%, var(--ground));
-  }
-  :global(body:has(.w2) .hf) {
-    margin-top: 0;
-    margin-bottom: clamp(40px, 6vw, 80px);
-    padding-inline: var(--inset);
-    border-top: 1px solid var(--warm-rule);
-    border-bottom: 1px solid var(--warm-rule);
-  }
-  .w2 {
-    padding: 0;
-  }
   .op,
   .far {
     padding: clamp(56px, 8vw, 104px) var(--inset);

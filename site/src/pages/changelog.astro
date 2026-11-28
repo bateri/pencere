@@ -1,0 +1,270 @@
+---
+// What each release changed, as the package's CHANGELOG.md says it (src/lib/changelog.js): what is not
+// released yet first, then the releases, newest first. A release is a row of the sheet: its version
+// and date in the margin, and its kinds of change, each entry a line that opens to the rest of it.
+import Base from "../layouts/Base.astro";
+import "../styles/sheet.css";
+import { releases } from "../lib/changelog.js";
+
+const COMMAND = "cli/CHANGELOG.md";
+const shown = releases(COMMAND);
+const latest = shown.find((release) => release.date)?.version;
+const when = (date: string) =>
+  new Intl.DateTimeFormat("en", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${date}T12:00:00Z`),
+  );
+const anchor = (version: string) => (version === "Unreleased" ? "next" : `v${version}`);
+---
+<!-- History is kept out of the site's search, so that a search for a name finds its documentation first. -->
+<Base title="Changelog: pencere" description="What each release of the pencere command changed, and what is not released yet." path="changelog" index={false}>
+  <div class="w2">
+    <article class="paper">
+      <header class="op">
+        <h1>Changelog</h1>
+        <p class="lead2">What each release of the <code>pencere</code> command changed, as its changelog says it. What is not released yet comes first.</p>
+      </header>
+
+      {
+        shown.map((release) => (
+          <section class="cl" id={anchor(release.version)} aria-labelledby={`${anchor(release.version)}-h`}>
+            <header class="cl__when">
+              {release.date ? (
+                <>
+                  <h2 id={`${anchor(release.version)}-h`}>{release.version}</h2>
+                  <time datetime={release.date}>{when(release.date)}</time>
+                  {release.version === latest && <span class="cl__chip">Latest</span>}
+                </>
+              ) : (
+                <>
+                  <h2 id={`${anchor(release.version)}-h`} class="cl__next">Not released yet</h2>
+                  <p class="cl__soon">In the next release</p>
+                </>
+              )}
+            </header>
+            <div class="cl__kinds">
+              {release.kinds.map((kind) => (
+                <div class="cl__kind">
+                  <p class="cl__label">
+                    <i aria-hidden="true" />
+                    {kind.name}
+                  </p>
+                  <ul class="cl__rows">
+                    {kind.entries.map((entry) => (
+                      <li>
+                        {entry.rest ? (
+                          <details>
+                            <summary>
+                              <span set:html={entry.head} />
+                              <i class="cl__plus" aria-hidden="true" />
+                            </summary>
+                            <div class="cl__more" set:html={entry.rest} />
+                          </details>
+                        ) : (
+                          <p class="cl__line">
+                            <span set:html={entry.head} />
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))
+      }
+    </article>
+  </div>
+</Base>
+
+<style>
+  .op {
+    padding: clamp(56px, 8vw, 104px) var(--inset) clamp(48px, 6vw, 80px);
+  }
+  .op h1 {
+    margin: 0;
+    color: var(--warm-ink);
+    font-weight: 480;
+    font-size: clamp(44px, 6.4vw, 84px);
+    line-height: 0.98;
+    letter-spacing: -0.045em;
+    text-align: center;
+  }
+  .lead2 {
+    max-width: 34rem;
+    margin: 24px auto 0;
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font-size: clamp(17px, 1.4vw, 19px);
+    line-height: 1.5;
+    text-align: center;
+    text-wrap: pretty;
+  }
+  .lead2 code {
+    color: var(--warm-ink);
+    font-size: 0.9em;
+  }
+
+  /* A release: its version and date in the margin, staying in view while its entries go by. */
+  .cl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr);
+    gap: 24px 56px;
+    padding: clamp(40px, 5vw, 64px) var(--inset);
+    border-top: 1px solid var(--warm-rule);
+  }
+  .cl__when {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+  }
+  .cl__when h2 {
+    margin: 0;
+    color: var(--warm-ink);
+    font-weight: 480;
+    font-size: clamp(36px, 4vw, 52px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+  }
+  .cl__when h2.cl__next {
+    font-size: clamp(26px, 2.6vw, 34px);
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+  }
+  .cl__when time,
+  .cl__soon {
+    margin: 0;
+    color: color-mix(in oklab, var(--warm-ink) 72%, var(--ground));
+    font-size: 15px;
+  }
+  .cl__chip {
+    margin-top: 4px;
+    padding: 4px 9px;
+    border: 1px solid var(--warm-rule);
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--warm-line) 10%, var(--ground));
+    color: var(--warm-ink);
+    font: 500 11px/1 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  /* A kind of change: a small mark and its name, then its entries on ruled lines. */
+  .cl__kinds {
+    display: grid;
+    gap: 32px;
+    min-width: 0;
+  }
+  .cl__label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 6px;
+    color: color-mix(in oklab, var(--warm-ink) 78%, var(--ground));
+    font: 500 11.5px/1 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .cl__label i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--warm-line);
+  }
+  .cl__rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--warm-rule);
+  }
+  .cl__rows > li {
+    border-bottom: 1px solid var(--warm-rule);
+  }
+  .cl__rows summary,
+  .cl__line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 24px;
+    margin: 0;
+    padding: 13px 0;
+    color: var(--warm-ink);
+    font-size: 15.5px;
+    line-height: 1.45;
+  }
+  .cl__rows summary {
+    cursor: pointer;
+    list-style: none;
+  }
+  .cl__rows summary::-webkit-details-marker {
+    display: none;
+  }
+  .cl__rows summary:hover > span {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-color: color-mix(in oklab, var(--warm-line) 60%, transparent);
+  }
+  .cl__rows :global(code) {
+    color: var(--warm-ink);
+    font-size: 0.88em;
+  }
+  /* The mark that opens an entry: a plus that turns to a minus. */
+  .cl__plus {
+    position: relative;
+    flex: none;
+    width: 11px;
+    height: 11px;
+    translate: 0 1px;
+  }
+  .cl__plus::before,
+  .cl__plus::after {
+    content: "";
+    position: absolute;
+    inset: 5px 0 auto;
+    height: 1.25px;
+    background: color-mix(in oklab, var(--warm-ink) 60%, var(--ground));
+    transition: rotate 0.2s ease;
+  }
+  .cl__plus::after {
+    rotate: 90deg;
+  }
+  details[open] .cl__plus::after {
+    rotate: 0deg;
+  }
+  .cl__more {
+    padding: 0 0 18px;
+    max-width: 44rem;
+    color: color-mix(in oklab, var(--warm-ink) 80%, var(--ground));
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .cl__more :global(p) {
+    margin: 0 0 10px;
+  }
+  .cl__more :global(ul) {
+    margin: 0 0 10px;
+    padding-left: 18px;
+  }
+  .cl__more :global(a) {
+    color: var(--warm-ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  @media (max-width: 760px) {
+    .cl {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 20px;
+    }
+    .cl__when {
+      position: static;
+      grid-auto-flow: column;
+      justify-content: start;
+      align-items: baseline;
+      gap: 12px;
+    }
+  }
+</style>

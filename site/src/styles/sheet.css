@@ -1,0 +1,36 @@
+/* The sheet a page of the site can be (Performance, the changelog): one ruled column on a dotted
+   ground, the navigation, the article (.paper) and the footer on it, ruled on both sides and joined by
+   a line where one ends and the next begins. A page is on it when it has .w2. */
+body:has(.w2) {
+  --paper-width: min(1180px, calc(100% - 2 * clamp(12px, 3vw, 40px)));
+  --inset: clamp(20px, 4vw, 56px);
+  background:
+    radial-gradient(circle, var(--warm-dot) 1px, transparent 1.2px) 0 0 / 14px 14px,
+    var(--ground);
+}
+body:has(.w2) .hn,
+body:has(.w2) .hf,
+.paper {
+  box-sizing: border-box;
+  width: var(--paper-width);
+  margin-inline: auto;
+  border-inline: 1px solid var(--warm-rule);
+  background: var(--ground);
+}
+body:has(.w2) .hn {
+  padding-inline: var(--inset);
+  border-bottom: 1px solid var(--warm-rule);
+}
+body:has(.w2) .hn__links a:not([aria-current]):not(:hover) {
+  color: color-mix(in oklab, var(--warm-ink) 70%, var(--ground));
+}
+body:has(.w2) .hf {
+  margin-top: 0;
+  margin-bottom: clamp(40px, 6vw, 80px);
+  padding-inline: var(--inset);
+  border-top: 1px solid var(--warm-rule);
+  border-bottom: 1px solid var(--warm-rule);
+}
+.w2 {
+  padding: 0;
+}
