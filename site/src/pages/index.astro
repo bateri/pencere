@@ -268,11 +268,10 @@ const ICONS = {
           protocol or embed this code. The crate <code>pencere-host</code> is a Rust library for terminals that host views; it
           does no I/O.
         </p>
-        <p class="lp__early" set:html={how.early} />
+        <p class="lp__early"><Fragment set:html={how.early} /> <a href={REPO}>The repository</a></p>
         <p class="lp__pills">
           <a class="lp__pill lp__pill--main" href="/host">Add pencere to a terminal</a>
           <a class="lp__pill" href="/spec">Read the specification</a>
-          <a class="lp__go" href={REPO}>The repository</a>
         </p>
       </div>
     </section>
@@ -421,22 +420,24 @@ const ICONS = {
     line-height: 1.5;
   }
 
-  /* One pane at three moments: the shell's text lies over the view, and goes when the view takes the
-     pane. The tab over it is the same in all three. */
+  /* One pane at three moments, and beside it the three steps, the one shown marked. The shell's text
+     lies over the view and goes when the view takes the pane; the tab over it is the same in all three. */
   .hw2 {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
     margin: 0;
     border-top: 1px solid var(--warm-rule);
+    border-bottom: 1px solid var(--warm-rule);
   }
   .hw2__stage {
-    padding: clamp(32px, 4vw, 56px) var(--inset) 0;
+    display: grid;
+    align-items: center;
+    padding: clamp(28px, 3.4vw, 48px) clamp(24px, 3vw, 44px) clamp(28px, 3.4vw, 48px) var(--inset);
     background: color-mix(in oklab, var(--warm-line) 6%, var(--ground));
   }
   .hw2__pane {
-    max-width: 920px;
-    margin: 0 auto;
     border-color: var(--term-warm-line);
-    border-bottom: 0;
-    border-radius: 14px 14px 0 0;
+    border-radius: 12px;
     box-shadow: 0 24px 60px -28px var(--pane-shadow);
   }
   .hw2__body {
@@ -447,19 +448,26 @@ const ICONS = {
     inset: 0;
     padding: 18px 22px;
     background: var(--term-ground);
-    font-size: 15px;
+    font-size: 14px;
     opacity: 0;
-    transition: opacity 0.5s ease;
+    transition: opacity 0.16s ease;
   }
+  /* What goes, goes at once; what comes, comes after it has gone, so the two are never seen together. */
   .hw2[data-at="0"] .hw2__shell--start,
   .hw2[data-at="1"] .hw2__shell--start,
   .hw2[data-at="3"] .hw2__shell--end {
     opacity: 1;
+    transition: opacity 0.3s ease 0.16s;
   }
   .hw2 :global(.pane__view) {
     transition:
-      opacity 0.5s ease,
-      transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+      opacity 0.16s ease,
+      transform 0.16s ease;
+  }
+  .hw2[data-at="2"] :global(.pane__view) {
+    transition:
+      opacity 0.35s ease 0.16s,
+      transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) 0.16s;
   }
   .hw2:not([data-at="2"]) :global(.pane__view) {
     opacity: 0;
@@ -484,34 +492,34 @@ const ICONS = {
     }
   }
 
-  /* The steps under the pane, a column each, on a line that fills with the time. */
+  /* The steps beside the pane, one under the other, on a line down their left that fills with the time. */
   .hw2__steps {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: repeat(3, minmax(0, 1fr));
     margin: 0;
     padding: 0;
     list-style: none;
-    border-top: 1px solid var(--warm-rule);
-    border-bottom: 1px solid var(--warm-rule);
+    border-left: 1px solid var(--warm-rule);
   }
   .hw2__fill {
     position: absolute;
-    top: -1px;
-    left: 0;
-    width: calc(var(--fill, 0) * 100%);
-    height: 2px;
+    top: 0;
+    left: -1px;
+    width: 2px;
+    height: calc(var(--fill, 0) * 100%);
     background: var(--warm-line);
   }
   .hw2__steps li + li {
-    border-left: 1px solid var(--warm-rule);
+    border-top: 1px solid var(--warm-rule);
   }
   .hw2__steps button {
     display: grid;
     gap: 8px;
     width: 100%;
     height: 100%;
-    padding: clamp(24px, 2.6vw, 32px) clamp(18px, 2vw, 28px) clamp(28px, 3vw, 36px);
+    align-content: center;
+    padding: clamp(18px, 2vw, 26px) var(--inset) clamp(20px, 2.2vw, 28px) clamp(20px, 2.4vw, 32px);
     border: 0;
     background: none;
     color: inherit;
@@ -1087,8 +1095,11 @@ const ICONS = {
     .hw h2 br {
       display: none;
     }
+    .hw2 {
+      grid-template-columns: minmax(0, 1fr);
+    }
     .hw2__stage {
-      padding: 20px 14px 0;
+      padding: 20px 14px;
     }
     .hw2__shell {
       padding: 12px 14px;
@@ -1100,7 +1111,7 @@ const ICONS = {
     .hw2__fill {
       display: none;
     }
-    .hw2__steps li + li {
+    .hw2__steps {
       border-left: 0;
       border-top: 1px solid var(--warm-rule);
     }
