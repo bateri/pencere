@@ -210,6 +210,14 @@ fn a_helper_given_the_wrong_argument_says_the_line_of_the_script_that_called_it(
             "pencere.image('a.pdf'):page(x)",
             "page is a whole number from 1, not nil",
         ),
+        (
+            "pencere.div():grow('x')",
+            "grow is a share, a number of 0 or more (nothing is 1), not string",
+        ),
+        (
+            "pencere.div():grow(-1)",
+            "grow is a share, a number of 0 or more (nothing is 1), not -1",
+        ),
     ] {
         let update = first(
             &format!("return {{ render = function()\n  local x = nil\n  return {call}\nend }}"),

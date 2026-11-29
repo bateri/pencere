@@ -226,6 +226,61 @@ end)
 }
 
 #[test]
+fn an_expectation_said_with_a_dot_fails_and_says_to_use_a_colon() {
+    let app = App::new(
+        "dotted",
+        &[(
+            "test/dotted_test.lua",
+            r#"local test = require("pencere.test")
+local expect = test.expect
+
+-- Every method of an expectation, found where a test can find them, so that one added later is held to it.
+local methods = getmetatable(expect(0)).__index
+
+local function says_a_colon(name, fn, ...)
+	local ok, err = pcall(fn, ...)
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain(name .. " is called with a dot")
+	expect(tostring(err)):to_contain("expect(x):" .. name .. "(y)")
+end
+
+test("the dot of any expectation is refused, given nothing or a value of any kind", function()
+	local count = 0
+	for name, method in pairs(methods) do
+		if type(method) == "function" then
+			count += 1
+			says_a_colon(name, method)
+			says_a_colon(name, method, "b")
+			says_a_colon(name, method, 2)
+			says_a_colon(name, method, { 1 })
+			says_a_colon(name, method, nil, "b")
+		end
+	end
+	expect(count > 15):to_be(true)
+end)
+
+test("the lines that went through with a dot are the ones that fail", function()
+	local ok, err = pcall(function() expect("a").to_equal("b") end)
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain("to_equal is called with a dot")
+	local ok, err = pcall(function() expect(1).to_equal(2) end)
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain("to_equal is called with a dot")
+	local ok = pcall(function() expect(1).never.to_equal(1) end)
+	expect(ok):to_be(false)
+	-- With the colon it is as it was.
+	expect("a"):to_equal("a")
+	expect({ 1 }).never:to_equal({ 2 })
+end)
+"#,
+        )],
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("1..2"), "{text}");
+}
+
+#[test]
 fn a_test_is_found_by_its_words_or_by_its_line_and_only_is_not_let_through_a_gate() {
     let app = App::new(
         "filters",
@@ -1527,4 +1582,171 @@ fn the_example_app_is_tested_with_its_own_program_a_stand_in_and_the_editor() {
         );
         let _ = std::fs::remove_dir_all(examples.join(example).join(".pencere"));
     }
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_field_found_by_its_label_or_its_role_is_filled_and_has_the_value_it_was_filled_with() {
+    let app = App::new("fill", &[]);
+    // Three fields, two of them with the one label, and a button that is no field.
+    app.write(
+        "src/view/page.lua",
+        r#"local typed = {}
+return {
+	render = function()
+		return pencere.div():col():gap(6):p(8)
+			:child(pencere.div():text_field("new_item"):label("New item"):w(200):h(24):child(pencere.text("What needs doing?")))
+			:child(pencere.div():text_field("note_a"):label("Note"):w(200):h(24))
+			:child(pencere.div():text_field("note_b"):label("Note"):w(200):h(24))
+			:child(pencere.div():text_field("pin", "secret"):label("PIN"):w(200):h(24))
+			:child(pencere.div():press("add"):role("button"):label("Add"):w(60):h(24):child(pencere.text("Add")))
+			:child(pencere.div():id("loading"):role("progress"):label("Loading"):value("40%"):w(100):h(8))
+			:child(pencere.text("typed " .. (typed.new_item or "")))
+	end,
+	handle = function(event)
+		if event.type == "text" then
+			typed[event.field] = event.text
+			return true
+		end
+	end,
+}
+"#,
+    );
+    app.write(
+        "test/fill_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("a field is filled however it is found, and the page is told what was typed", function()
+	local page = test.open({ calls = {} })
+	page:get_by_label("New item"):fill("a")
+	expect(page:says("typed a")):to_be_truthy()
+	page:get_by_field("New item"):fill("b")
+	expect(page:says("typed b")):to_be_truthy()
+	page:get_by_field("What needs doing?"):fill("c")
+	expect(page:says("typed c")):to_be_truthy()
+	page:get_by_role("textbox", { name = "New item" }):fill("d")
+	expect(page:says("typed d")):to_be_truthy()
+	page:get_by_role("field", { name = "New item" }):fill("e")
+	expect(page:says("typed e")):to_be_truthy()
+	page:get_by_id("new_item"):fill("x")
+	expect(page:says("typed x")):to_be_truthy()
+end)
+
+test("of two fields that say the same it is the one picked that is filled", function()
+	local page = test.open({ calls = {} })
+	page:get_by_label("Note"):nth(2):fill("second")
+	expect(page:field("note_b")):to_be("second")
+	expect(page:field("note_a")):to_be_nil()
+	page:get_by_role("textbox", { name = "Note" }):first():fill("first")
+	expect(page:field("note_a")):to_be("first")
+	expect(page:field("note_b")):to_be("second")
+	-- Said so, it is not for the test to pick one.
+	local ok, err = pcall(function() page:get_by_label("Note"):fill("both") end)
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain("2 things on the page match")
+end)
+
+test("a thing that is no field is not filled", function()
+	local page = test.open({ calls = {} })
+	local ok, err = pcall(function() page:get_by_role("button", { name = "Add" }):fill("x") end)
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain("is not a field")
+end)
+
+test("a field has the value it was filled with, however it is found", function()
+	local page = test.open({ calls = {} })
+	-- Not written in, it holds nothing.
+	expect(page:get_by_field("New item")):to_have_value("")
+	expect(page:get_by_id("new_item")):to_have_value("")
+	page:get_by_label("New item"):fill("x")
+	expect(page:get_by_field("New item")):to_have_value("x")
+	expect(page:get_by_label("New item")):to_have_value("x")
+	expect(page:get_by_role("textbox", { name = "New item" })):to_have_value("x")
+	expect(page:get_by_id("new_item")):to_have_value("x")
+	expect(page:get_by_field("New item")).never:to_have_value("y")
+	expect(page:get_by_label("Note"):first()).never:to_have_value("x")
+	local ok, err = pcall(function() expect(page:get_by_field("New item")):to_have_value("y") end)
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain('to have the value "y"')
+	expect(tostring(err)):to_contain('its value is "x"')
+	page:get_by_field("New item"):fill("")
+	expect(page:get_by_field("New item")):to_have_value("")
+	-- A value that has a percent sign in it is no format.
+	page:get_by_label("New item"):fill("10%")
+	expect(page:get_by_label("New item")):to_have_value("10%")
+	local ok, err = pcall(function() expect(page:get_by_label("New item")):to_have_value("5%") end)
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain('to have the value "5%"')
+	expect(tostring(err)):to_contain('its value is "10%"')
+end)
+
+test("what a thing shows is its value, found by its role or by its id", function()
+	local page = test.open({ calls = {} })
+	expect(page:get_by_role("progress", { name = "Loading" })):to_have_value("40%")
+	expect(page:get_by_id("loading")):to_have_value("40%")
+	expect(page:get_by_id("loading")).never:to_have_value("50%")
+end)
+
+test("a locator that finds nothing, or two, is no thing that holds another value", function()
+	local page = test.open({ calls = {} })
+	local ok, err = pcall(function() expect(page:get_by_label("Not a label")).never:to_have_value("x") end)
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain("nothing on the page matches")
+	local ok, err = pcall(function() expect(page:get_by_label("Note")).never:to_have_value("x") end)
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain("2 things match")
+end)
+
+test("a secret field has what it was filled with for the test, and the reading of the page keeps it", function()
+	local page = test.open({ calls = {} })
+	page:get_by_label("PIN"):fill("1234")
+	expect(page:get_by_label("PIN")):to_have_value("1234")
+	expect(page:reading():find("1234", 1, true)):to_be_nil()
+	-- What a failure says of it is no more than the reading says.
+	local ok, err = pcall(function() expect(page:get_by_label("PIN")):to_have_value("0000") end)
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain("to have the value")
+	expect(tostring(err):find("1234", 1, true)):to_be_nil()
+	local ok, err = pcall(function() expect(page:get_by_id("pin")):to_have_value("0000") end)
+	expect(ok):to_be(false)
+	expect(tostring(err):find("1234", 1, true)):to_be_nil()
+end)
+
+test("what is asked of a page or a locator with a dot is refused, as of an expectation", function()
+	local page = test.open({ calls = {} })
+	local locator = page:get_by_field("New item")
+	local count = 0
+	for _, pair in ipairs({ { page, "page:" }, { locator, "locator:" } }) do
+		for name, method in pairs(getmetatable(pair[1]).__index) do
+			if type(method) == "function" then
+				count += 1
+				for _, argument in ipairs({ "b", 2, { 1 } }) do
+					local ok, err = pcall(method, argument)
+					expect(ok):to_be(false)
+					expect(tostring(err)):to_contain(name .. " is called with a dot")
+					expect(tostring(err)):to_contain(pair[2] .. name)
+				end
+				local ok, err = pcall(method)
+				expect(ok):to_be(false)
+				expect(tostring(err)):to_contain(name .. " is called with a dot")
+			end
+		end
+	end
+	expect(count > 50):to_be(true)
+end)
+
+test("what holds no value has none to have, under never as well", function()
+	local page = test.open({ calls = {} })
+	local ok, err = pcall(function() expect(page:get_by_role("button", { name = "Add" })):to_have_value("x") end)
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain("it has no value")
+	local ok, err = pcall(function() expect(page:get_by_role("button", { name = "Add" })).never:to_have_value("x") end)
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain("has no value")
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
 }

@@ -321,7 +321,7 @@ local function describe_locator(loc)
 			text ..= string.format(" named %q", args.name)
 		end
 	elseif loc.kind == "field" then
-		text = string.format("field %q", args.words)
+		text = string.format("%s %q", args.label and "label" or "field", args.words)
 	else
 		text = string.format("id %q", args.id)
 	end
@@ -360,16 +360,43 @@ local function resolve(loc)
 				table.insert(found, item)
 			end
 		end
+		-- A field found by its role is the field of the page the same element names.
+		for _, item in ipairs(found) do
+			if item.role == "field" and item.key ~= nil then
+				for _, field in ipairs(snapshot.fields) do
+					if field.key == item.key then
+						item.field = field
+						break
+					end
+				end
+			end
+		end
 	elseif loc.kind == "field" then
 		for _, field in ipairs(snapshot.fields) do
-			if matches(field.label, args.words, args.exact) or matches(field.hint, args.words, args.exact) then
+			if matches(field.label, args.words, args.exact) or (not args.label and matches(field.hint, args.words, args.exact)) then
 				table.insert(found, { x = field.x, y = field.y, w = field.w, h = field.h, words = field.label or field.hint or "", role = "field", field = field, reachable = true })
 			end
 		end
 	else
 		local rect = loc.page.raw:bounds(args.id)
 		if rect then
-			table.insert(found, { x = rect.x, y = rect.y, w = rect.w, h = rect.h, words = args.id, role = "id", id = args.id, reachable = loc.page.raw:reaches(args.id) })
+			local item = { x = rect.x, y = rect.y, w = rect.w, h = rect.h, words = args.id, role = "id", id = args.id, reachable = loc.page.raw:reaches(args.id) }
+			-- What the page reads of the element the name is of (what it holds or shows), and the kind of
+			-- field it is, if it is one.
+			local key = loc.page.raw:key_named(args.id)
+			for _, record in ipairs(snapshot.accessible) do
+				if record.key == key then
+					item.state = record.state
+					break
+				end
+			end
+			for _, field in ipairs(snapshot.fields) do
+				if field.key == key then
+					item.field_kind = field.kind
+					break
+				end
+			end
+			table.insert(found, item)
 		end
 	end
 	if loc.scope then
@@ -615,11 +642,16 @@ end
 
 function Locator:fill(text)
 	local item = the_one(self, "fill")
-	local id = item.id or (item.field and item.field.id)
-	if not id then
+	-- A thing found by the page's name for it is filled by that name; a field found by its words or
+	-- its role, by the key the page's snapshot gave it.
+	if item.id ~= nil then
+		return self.page.raw:fill_id(item.id, text)
+	end
+	local key = item.field and item.field.key
+	if key == nil then
 		fail("fill: " .. describe_locator(self) .. " is not a field of the page")
 	end
-	return self.page.raw:fill_id(id, text)
+	return self.page.raw:fill_key(key, text)
 end
 
 function Locator:count()
@@ -681,6 +713,10 @@ end
 
 function Locator:get_by_field(words, options)
 	return locator(self.page, "field", { words = words, exact = options and options.exact }, self)
+end
+
+function Locator:get_by_label(words, options)
+	return locator(self.page, "field", { words = words, exact = options and options.exact, label = true }, self)
 end
 
 function Locator:get_by_id(id)
@@ -790,6 +826,10 @@ end
 
 function Page:get_by_field(words, options)
 	return locator(self, "field", { words = words, exact = options and options.exact })
+end
+
+function Page:get_by_label(words, options)
+	return locator(self, "field", { words = words, exact = options and options.exact, label = true })
 end
 
 function Page:get_by_id(id)
@@ -1181,15 +1221,25 @@ local function need_locator(self, matcher)
 	return self.subject
 end
 
-local function on_locator(self, matcher, expected, test)
+-- `one` says that a locator which finds nothing, or more than one, fails under `never` as well: the
+-- expectation is of what a thing is, and a wrong locator is not a thing that is otherwise.
+local function on_locator(self, matcher, expected, test, one)
 	local loc = need_locator(self, matcher)
 	local ok, detail = eventually(self, function()
 		local found = resolve(loc)
 		if #found == 0 then
-			return false, "nothing on the page matches " .. describe_locator(loc) .. "\n" .. describe_page(loc.page)
+			local why = "nothing on the page matches " .. describe_locator(loc) .. "\n" .. describe_page(loc.page)
+			if one and self.negated then
+				fail(matcher .. ": " .. why)
+			end
+			return false, why
 		end
 		if #found > 1 then
-			return false, tostring(#found) .. " things match " .. describe_locator(loc)
+			local why = tostring(#found) .. " things match " .. describe_locator(loc)
+			if one and self.negated then
+				fail(matcher .. ": " .. why)
+			end
+			return false, why
 		end
 		return test(found[1])
 	end)
@@ -1231,11 +1281,40 @@ function Expect:to_be_disabled()
 	end)
 end
 
+-- What a thing holds, as Playwright's `toHaveValue` reads it: the text of a field (what the person
+-- typed or the page filled it with; a field not written in holds ""), else the value the thing shows
+-- (a progress, a slider), else nil.
+local function value_of(loc, item)
+	if item.field ~= nil then
+		return item.field.text
+	end
+	if item.role == "id" then
+		local text = loc.page.raw:field_text(item.id)
+		if text ~= nil then
+			return text
+		end
+	end
+	return item.state and item.state.value
+end
+
 function Expect:to_have_value(value)
-	return on_locator(self, "to_have_value", "expected %s to have the value " .. inspect(value), function(item)
-		local actual = item.state and item.state.value
-		return actual == value, "its value is " .. inspect(actual)
-	end)
+	local loc = need_locator(self, "to_have_value")
+	-- The value is no part of the format.
+	local said = inspect(value):gsub("%%", "%%%%")
+	return on_locator(self, "to_have_value", "expected %s to have the value " .. said, function(item)
+		local actual = value_of(loc, item)
+		if actual == nil then
+			-- Under `never` a thing that holds no value would otherwise pass for not holding this one.
+			if self.negated then
+				fail("to_have_value: " .. describe_locator(loc) .. " has no value (a field, a progress and a slider have)")
+			end
+			return false, "it has no value"
+		end
+		-- The test may compare a secret field's text, but the report of it says no more than the page's
+		-- reading does.
+		local secret = (item.field and item.field.kind or item.field_kind) == "secret"
+		return actual == value, "its value is " .. (secret and "a secret" or inspect(actual))
+	end, true)
 end
 
 function Expect:to_be_reachable()
@@ -1243,6 +1322,33 @@ function Expect:to_be_reachable()
 		return item.reachable == true
 	end)
 end
+
+-- What is asked of a page, a locator or an expectation is said with a colon, `expect(x):to_equal(y)`.
+-- Said with a dot, `expect(x).to_equal(y)`, the method is given `y` as the thing it is called on, looks
+-- at nothing and passes, or fails somewhere else with no word of the dot. So each method says what the
+-- mistake is and fails, whatever its line is: one wrap over all of a class, which a method added later
+-- is in. `shape` is how the call is written, with the method's name in it.
+local function colon_only(class, shape)
+	local names = {}
+	for name, method in pairs(class) do
+		if type(method) == "function" then
+			table.insert(names, name)
+		end
+	end
+	for _, name in ipairs(names) do
+		local method = class[name]
+		class[name] = function(self, ...)
+			if getmetatable(self) ~= class then
+				fail(string.format("%s is called with a dot: write %s, with a colon", name, string.format(shape, name)))
+			end
+			return method(self, ...)
+		end
+	end
+end
+
+colon_only(Expect, "expect(x):%s(y)")
+colon_only(Locator, "locator:%s(...)")
+colon_only(Page, "page:%s(...)")
 
 -- ---- running the tests of the file --------------------------------------------------------------
 

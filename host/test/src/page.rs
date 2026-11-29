@@ -7,7 +7,9 @@ use std::rc::Rc;
 
 use pencere_cli::mlua::{self, Lua, Table, UserData, UserDataMethods, Value};
 use pencere_cli::{from_json, to_json};
+use pencere_drive::Field;
 use pencere_drive::headless::{Error, Focus, Headless};
+use pencere_drive::reading::full;
 use pencere_drive::shot::{Fonts, Palette};
 use pencere_view::edit::EditCommand;
 use pencere_view::{AccessibleRole, FieldKind, Id, Payload, Point, Rect};
@@ -272,6 +274,32 @@ fn kind_name(kind: FieldKind) -> &'static str {
     }
 }
 
+/// What a test carries about an element to name it again: the whole id (`pencere_drive::reading::full`:
+/// 16 hexadecimal digits), as text, since a number of Lua's holds 53 bits of an id's 64.
+fn key_of(id: Id) -> String {
+    full(id)
+}
+
+/// The id a key names ([`key_of`]).
+fn id_of(key: &str) -> Option<Id> {
+    u64::from_str_radix(key, 16).ok().map(Id::new)
+}
+
+/// A field of the host as a test reads it, written here and nowhere else (the page's snapshot and its
+/// outline both say it): its box, its kind, the words that say what it is, its place among the
+/// fields, the `key` it is filled by, and the `text` it holds (what the person typed, or the page
+/// filled it with: a secret field's too, as the test is its page's author's; `reading` is what masks it).
+fn field_table(lua: &Lua, index: usize, field: &Field, text: &str) -> mlua::Result<Table> {
+    let table = rect_table(lua, field.rect)?;
+    table.set("kind", kind_name(field.kind))?;
+    table.set("hint", field.hint.as_deref())?;
+    table.set("label", field.label.as_deref())?;
+    table.set("index", index + 1)?;
+    table.set("key", key_of(field.id))?;
+    table.set("text", text)?;
+    Ok(table)
+}
+
 /// What the page has on it now, for the locators of the test (they look for things in Lua): what
 /// a screen reader is told of it, its fields, and the words drawn with where they start.
 fn snapshot(lua: &Lua, page: &Headless<Any>) -> mlua::Result<Table> {
@@ -304,18 +332,18 @@ fn snapshot(lua: &Lua, page: &Headless<Any>) -> mlua::Result<Table> {
             _ => true,
         };
         table.set("reachable", reachable)?;
+        // The element it is of, where it has a name: how a field read by its role is the field.
+        if let Some(id) = item.id {
+            table.set("key", key_of(id))?;
+        }
         count += 1;
         accessible.raw_set(count, table)?;
     }
     out.set("accessible", accessible)?;
     let fields = lua.create_table()?;
     for (index, field) in page.outline().fields.iter().enumerate() {
-        let table = rect_table(lua, field.rect)?;
-        table.set("kind", kind_name(field.kind))?;
-        table.set("hint", field.hint.as_deref())?;
-        table.set("label", field.label.as_deref())?;
-        table.set("index", index + 1)?;
-        fields.raw_set(index + 1, table)?;
+        let text = page.field_of(field.id).unwrap_or_default();
+        fields.raw_set(index + 1, field_table(lua, index, field, text)?)?;
     }
     out.set("fields", fields)?;
     let runs = lua.create_table()?;
@@ -855,6 +883,16 @@ impl UserData for Handle {
         methods.add_method("fill_id", |_, this, (name, text): (String, String)| {
             this.act(|page| page.fill(&name, &text))
         });
+        // The field a `key` of the page's snapshot names (`field_table`): a field, and no other
+        // element, so that what is not one is said so and not typed into.
+        methods.add_method("fill_key", |_, this, (key, text): (String, String)| {
+            this.act(|page| {
+                let id = id_of(&key)
+                    .filter(|id| page.outline().fields.iter().any(|field| field.id == *id))
+                    .ok_or_else(|| Error::NoSuch("the field".to_owned()))?;
+                page.fill_field(id, &text)
+            })
+        });
         methods.add_method("fill_field", |_, this, (index, text): (f64, String)| {
             this.act(|page| {
                 let id = page
@@ -1098,22 +1136,43 @@ impl UserData for Handle {
         methods.add_method("field", |_, this, name: String| {
             this.look(|page| page.field(&name).map(str::to_owned))
         });
+        // The key a test carries of the element the page names `name`.
+        methods.add_method("key_named", |_, _, name: String| {
+            Ok(key_of(Id::named(&name)))
+        });
+        // What the field the page names `name` holds (empty where it was not written in), and nil
+        // where the page has no such field: unlike `field`, which is nil for both.
+        methods.add_method("field_text", |_, this, name: String| {
+            this.look(|page| {
+                let id = Id::named(&name);
+                page.outline()
+                    .fields
+                    .iter()
+                    .any(|field| field.id == id)
+                    .then(|| page.field_of(id).unwrap_or_default().to_owned())
+            })
+        });
         methods.add_method("outline", |lua, this, ()| {
             let (fields, tips, commands) = this.look(|page| {
+                let fields: Vec<(Field, String)> = page
+                    .outline()
+                    .fields
+                    .iter()
+                    .map(|field| {
+                        let text = page.field_of(field.id).unwrap_or_default().to_owned();
+                        (field.clone(), text)
+                    })
+                    .collect();
                 (
-                    page.outline().fields.clone(),
+                    fields,
                     page.outline().tips.clone(),
                     page.outline().commands.clone(),
                 )
             })?;
             let out = lua.create_table()?;
             let list = lua.create_table()?;
-            for (index, field) in fields.iter().enumerate() {
-                let table = rect_table(lua, field.rect)?;
-                table.set("kind", kind_name(field.kind))?;
-                table.set("hint", field.hint.as_deref())?;
-                table.set("label", field.label.as_deref())?;
-                list.raw_set(index + 1, table)?;
+            for (index, (field, text)) in fields.iter().enumerate() {
+                list.raw_set(index + 1, field_table(lua, index, field, text)?)?;
             }
             out.set("fields", list)?;
             let list = lua.create_table()?;

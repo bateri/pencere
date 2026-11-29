@@ -15,6 +15,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Added
 
+- **`grow()` with nothing is `grow(1)`**, as a style sheet's `grow` is. Ask `pencere.has("layout.grow_bare")`.
 - **Text fields take their element's font**, inherited like any other text, and `u:input` takes a `text_size`. Ask `pencere.has("layout.field_font")` and `pencere.has("ui.input.text_size")`.
 - **`outline(width, color, offset)`** draws a ring around a box that takes no room; a negative offset draws it inside. Ask `pencere.has("element.outline")`.
 - **`items_baseline()`** lines up the text of a row's children on one baseline. Ask `pencere.has("element.items_baseline")`.

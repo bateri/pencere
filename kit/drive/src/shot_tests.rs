@@ -375,6 +375,37 @@ fn a_page_with_no_screen_is_pictured_as_its_last_frame_drew_it() -> Result<(), E
     Ok(())
 }
 
+/// A host's field is in the picture of the page with what it holds: a test that fills one and looks
+/// at the picture sees the words (drawn with no font as the boxes a failure's picture has).
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_field_that_was_filled_is_pictured_with_what_it_holds() -> Result<(), Error> {
+    let mut page = Headless::script(
+        r#"return { render = function()
+    return pencere.div():p(8):child(pencere.div():text_field("name"):w(200):h(28):px(6))
+end }"#,
+    )
+    .size(300.0, 80.0)
+    .open()?;
+    // The marks in the field's room: what is not the page's ground.
+    let marks = |page: &Headless<_>| {
+        let drawn = page.shot(&Fonts::none()).expect("a picture");
+        let pixmap = Pixmap::decode_png(&drawn).expect("a PNG");
+        let ground = pixmap.pixel(1, 1);
+        (8..208)
+            .flat_map(|x| (8..36).map(move |y| (x, y)))
+            .filter(|&(x, y)| pixmap.pixel(x, y) != ground)
+            .count()
+    };
+    assert_eq!(marks(&page), 0, "an empty field with no hint shows nothing");
+    page.fill("name", "Filled text")?;
+    assert!(
+        marks(&page) > 50,
+        "the words of a filled field are in the picture"
+    );
+    Ok(())
+}
+
 /// The example editor's page, pictured: its lines, coloured, the same picture twice.
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]

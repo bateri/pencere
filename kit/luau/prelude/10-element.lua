@@ -1210,6 +1210,8 @@ local HAS = {
 	-- the boxes around it), as a style sheet's `font: inherit` has it, and not in the terminal's face at
 	-- the kit's size whatever the page says.
 	["layout.field_font"] = true,
+	-- `grow()` with nothing is `grow(1)`: a kit without this does nothing for it.
+	["layout.grow_bare"] = true,
 	-- Boxes that scroll together: `scroll_link(name, axis)`.
 	["element.scroll_link"] = true,
 	-- Children of a row on one baseline: `items_baseline()`.
@@ -1675,7 +1677,25 @@ function Element:gap_y(points) self.style.gap_y = points return self end
 
 -- --- Layout: the element in its parent --------------------------------------------------------
 
-function Element:grow(share) self.style.grow = share return self end
+-- How much of the room left in its parent the element takes, as a style sheet's `flex-grow`: with
+-- nothing, 1 (`grow()`, as `grow` is `flex-grow: 1`), and nil takes it back. A share is a number of 0
+-- or more; anything else is raised at the line of the script, not later in the host.
+function Element:grow(...)
+	local share = 1
+	if select("#", ...) > 0 then
+		share = (...)
+		if share ~= nil then
+			local kind = type(share)
+			if kind ~= "number" then
+				refuse("grow is a share, a number of 0 or more (nothing is 1), not " .. kind)
+			elseif share ~= share or share < 0 then
+				refuse("grow is a share, a number of 0 or more (nothing is 1), not " .. tostring(share))
+			end
+		end
+	end
+	self.style.grow = share
+	return self
+end
 function Element:no_shrink(...)
 	local style = self.style
 	if told(...) then

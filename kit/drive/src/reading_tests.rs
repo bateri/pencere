@@ -1429,6 +1429,7 @@ return {{
             .. " inputsize=" .. tostring(pencere.has("ui.input.text_size"))
             .. " splithaptic=" .. tostring(pencere.has("ui.split.haptic"))
             .. " gridhaptic=" .. tostring(pencere.has("ui.grid.haptic"))
+            .. " growbare=" .. tostring(pencere.has("layout.grow_bare"))
             .. " nolayout=" .. tostring(pencere.has("layout.nope"))))
     end,
 }}
@@ -1449,7 +1450,7 @@ return {{
     );
     assert!(
         text.contains(
-            "fieldrows=true nofieldrows=false borderbox=true inputrows=true fieldfont=true inputsize=true splithaptic=true gridhaptic=true nolayout=false"
+            "fieldrows=true nofieldrows=false borderbox=true inputrows=true fieldfont=true inputsize=true splithaptic=true gridhaptic=true growbare=true nolayout=false"
         ),
         "{text}"
     );

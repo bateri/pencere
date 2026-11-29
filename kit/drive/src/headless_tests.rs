@@ -784,6 +784,36 @@ return {
     Ok(())
 }
 
+/// `grow()` with nothing is `grow(1)`, as a style sheet's `grow` utility (`flex-grow: 1`) is:
+/// the room a row has left is shared by the shares of its children, and one that says nil takes it back.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_grow_with_nothing_is_a_share_of_one() -> Result<(), Error> {
+    let page = Headless::script(
+        r#"
+return {
+    render = function()
+        return pencere.div():child(pencere.div():row():w(300):h(20)
+            :child(pencere.div():id("bare"):grow())
+            :child(pencere.div():id("one"):grow(1))
+            :child(pencere.div():id("two"):grow(2))
+            :child(pencere.div():id("fixed"):w(10))
+            :child(pencere.div():id("taken"):grow(1):grow(nil):w(10)))
+    end,
+}
+"#,
+    )
+    .open()?;
+    let wide = |name: &str| page.bounds(name).map(|room| room.w);
+    // 300 less the two that keep their width is 280, shared as 1, 1 and 2.
+    assert_eq!(wide("bare"), Some(70.0));
+    assert_eq!(wide("one"), Some(70.0));
+    assert_eq!(wide("two"), Some(140.0));
+    assert_eq!(wide("fixed"), Some(10.0));
+    assert_eq!(wide("taken"), Some(10.0));
+    Ok(())
+}
+
 /// A page says how many lines a field of lines is as tall as and the host's line, the padding and the
 /// border make its height; the field's text stands inside them.
 #[test]

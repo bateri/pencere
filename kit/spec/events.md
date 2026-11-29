@@ -216,13 +216,20 @@ The page reads the word at its own caret by the same rule (`pencere.layout.word_
 
 ## What a reply may ask
 
-A reply is one of:
+What `handle`, `message` and `room` return is the page's reply, and so is what the `done`, `progress`, `on_value` and `on_error` of a request return ([What a call is given](program.md#what-a-call-is-given)). A reply is one of:
 
 - `nil` (nothing changed);
-- `true` or `false` (a frame is worth drawing or not);
+- `true` or `false` (a frame is worth drawing or not: the same as `{ redraw = true }` and `{ redraw = false }`);
 - a table.
 
-A table may have `redraw` and `close`, and the members below.
+Anything else (a number, a string, an id) is a mistake of the script. Where it is the whole reply, the page ends with `a reply is nothing, true, false or a table`; where the page says something else in the same turn (a call it sent, a wake), it is dropped without a word: a page returns neither. A handler does not return what a call gave it as it is: [What a Ui keeps](layout.md#what-a-ui-keeps) says what each call of `Ui` gives.
+
+A table may have `redraw` and `close`, and the members below:
+
+- `redraw`: `true` where a frame is worth drawing, as a reply of `true` says; `false` or left out where it is not;
+- `close`: `true` where the page asks to be closed; `false` or left out where it does not.
+
+Both are read as truth: any value but `false` and `nil` is `true`.
 
 ### Copy
 
