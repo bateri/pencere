@@ -50,7 +50,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
 ### Fixed
 
 - **A field found by its label or role can be filled** in `pencere test`, not only one found by its id.
-- **`to_have_value` reads a field's text**, as Playwright's `toHaveValue` does; a thing that holds no value fails, under `never` too.
+- **`to_have_value` reads a field's text**, as Playwright's `toHaveValue` does.
 - **Calling an expectation with a dot fails** and says to use a colon: `expect(x):to_equal(y)`. So does a page's or a locator's.
 - **`pencere dist` works on a Linux machine with the GNU library**: it asks the app what it needs by
   starting the app's Linux file for the machine's architecture, which runs there too, instead of

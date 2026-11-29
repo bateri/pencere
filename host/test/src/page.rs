@@ -1136,6 +1136,10 @@ impl UserData for Handle {
         methods.add_method("field", |_, this, name: String| {
             this.look(|page| page.field(&name).map(str::to_owned))
         });
+        // The key a test carries of the element the page names `name`.
+        methods.add_method("key_named", |_, _, name: String| {
+            Ok(key_of(Id::named(&name)))
+        });
         // What the field the page names `name` holds (empty where it was not written in), and nil
         // where the page has no such field: unlike `field`, which is nil for both.
         methods.add_method("field_text", |_, this, name: String| {

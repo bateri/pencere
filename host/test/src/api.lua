@@ -380,7 +380,23 @@ local function resolve(loc)
 	else
 		local rect = loc.page.raw:bounds(args.id)
 		if rect then
-			table.insert(found, { x = rect.x, y = rect.y, w = rect.w, h = rect.h, words = args.id, role = "id", id = args.id, reachable = loc.page.raw:reaches(args.id) })
+			local item = { x = rect.x, y = rect.y, w = rect.w, h = rect.h, words = args.id, role = "id", id = args.id, reachable = loc.page.raw:reaches(args.id) }
+			-- What the page reads of the element the name is of (what it holds or shows), and the kind of
+			-- field it is, if it is one.
+			local key = loc.page.raw:key_named(args.id)
+			for _, record in ipairs(snapshot.accessible) do
+				if record.key == key then
+					item.state = record.state
+					break
+				end
+			end
+			for _, field in ipairs(snapshot.fields) do
+				if field.key == key then
+					item.field_kind = field.kind
+					break
+				end
+			end
+			table.insert(found, item)
 		end
 	end
 	if loc.scope then
@@ -1205,15 +1221,25 @@ local function need_locator(self, matcher)
 	return self.subject
 end
 
-local function on_locator(self, matcher, expected, test)
+-- `one` says that a locator which finds nothing, or more than one, fails under `never` as well: the
+-- expectation is of what a thing is, and a wrong locator is not a thing that is otherwise.
+local function on_locator(self, matcher, expected, test, one)
 	local loc = need_locator(self, matcher)
 	local ok, detail = eventually(self, function()
 		local found = resolve(loc)
 		if #found == 0 then
-			return false, "nothing on the page matches " .. describe_locator(loc) .. "\n" .. describe_page(loc.page)
+			local why = "nothing on the page matches " .. describe_locator(loc) .. "\n" .. describe_page(loc.page)
+			if one and self.negated then
+				fail(matcher .. ": " .. why)
+			end
+			return false, why
 		end
 		if #found > 1 then
-			return false, tostring(#found) .. " things match " .. describe_locator(loc)
+			local why = tostring(#found) .. " things match " .. describe_locator(loc)
+			if one and self.negated then
+				fail(matcher .. ": " .. why)
+			end
+			return false, why
 		end
 		return test(found[1])
 	end)
@@ -1273,7 +1299,9 @@ end
 
 function Expect:to_have_value(value)
 	local loc = need_locator(self, "to_have_value")
-	return on_locator(self, "to_have_value", "expected %s to have the value " .. inspect(value), function(item)
+	-- The value is no part of the format.
+	local said = inspect(value):gsub("%%", "%%%%")
+	return on_locator(self, "to_have_value", "expected %s to have the value " .. said, function(item)
 		local actual = value_of(loc, item)
 		if actual == nil then
 			-- Under `never` a thing that holds no value would otherwise pass for not holding this one.
@@ -1282,8 +1310,11 @@ function Expect:to_have_value(value)
 			end
 			return false, "it has no value"
 		end
-		return actual == value, "its value is " .. inspect(actual)
-	end)
+		-- The test may compare a secret field's text, but the report of it says no more than the page's
+		-- reading does.
+		local secret = (item.field and item.field.kind or item.field_kind) == "secret"
+		return actual == value, "its value is " .. (secret and "a secret" or inspect(actual))
+	end, true)
 end
 
 function Expect:to_be_reachable()

@@ -296,12 +296,13 @@ A page reads what its `Ui` keeps as fields:
 
 It changes them through the methods:
 
-- `point(layout, at)`: the pointer moved, or left with `at` nil;
-- `press` and `release`: a button went down and came up. `release` gives the element clicked;
-- `focus_on(id)`;
-- `focus_step(layout, back)`: to the next element that takes the keyboard, or the one before.
+- `point(layout, at)`: the pointer moved, or left with `at` nil. It gives `true` where something the `Ui` keeps changed (the element the pointer is over, or a drag), `false` where nothing did, so that a page draws a frame only for what it sees;
+- `press(layout, at)`: a button went down. It gives the element it went down on, `nil` where there is none;
+- `release(layout, at)`: the button came up. It gives the element clicked, `nil` where it was no click (a drag ended, or the button came up off the element it went down on);
+- `focus_on(id)`: puts the keyboard on `id`. It gives `true` where the keyboard moved;
+- `focus_step(layout, back)`: to the next element that takes the keyboard, or the one before. It gives the element the keyboard is on now.
 
-Each that takes the pointer says whether anything it keeps changed, so a page draws a frame only for what it sees.
+What `point` and `focus_on` give, `true` or `false`, is a reply a handler may return (a frame is worth drawing or not). An element's id is not: what `press`, `release` and `focus_step` give is a mistake of the script if `handle` returns it ([What a reply may ask](events.md#what-a-reply-may-ask)). A page says what it asks of the host itself, `return { redraw = true }`.
 
 `key_path(layout)` is where a key goes, the focused element and the named ones around it.
 
