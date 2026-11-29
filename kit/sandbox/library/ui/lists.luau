@@ -189,7 +189,9 @@ local function reveal(u, id, props, index)
 	local to = rows:reveal(index, offset, extent.view)
 	if to ~= offset then
 		layout.scroll_to(id, { y = to })
+		return true
 	end
+	return false
 end
 
 local MOVES = { up = true, down = true, home = true, ["end"] = true, page_up = true, page_down = true }
@@ -213,8 +215,9 @@ local function onward(props, count, to, step, wrap)
 end
 
 -- Moves the cursor of the list in `mount` as `name` says ("up", "down", "home", "end", "page_up",
--- "page_down"), scrolls it into view and says what came of it: the reply and the `select` action, or
--- false where it stayed.
+-- "page_down"), scrolls it into view and says what came of it: the reply and the `select` action; false where
+-- there was nothing to do (the cursor is where the key would take it, and in view); nil where it could not go on
+-- yet (the row is one the page has not read) or only showed the row it was on again.
 local function move(u, mount, name)
 	local props, state, id = mount.props, mount.state, mount.id
 	local count = count_of(props)
@@ -252,11 +255,14 @@ local function move(u, mount, name)
 	end
 	local item = props.items[to]
 	if item == nil then
-		return false
+		return nil
 	end
 	local key = key_of(props, item)
-	reveal(u, id, props, to)
+	local shown = reveal(u, id, props, to)
 	if key == state.cursor then
+		if shown then
+			return nil
+		end
 		return false
 	end
 	state.cursor = key
@@ -291,8 +297,10 @@ lists.move = move
 -- does not map is the page's), opens with enter (`open { how = "key", with = "enter" }`: `with` is
 -- the key that opened it, as the page wrote it in `key_map` where it mapped it to `"open"`, so that
 -- the page tells opening from opening and going on: `{ space = "open" }` gives the space bar this) and marks with the space bar,
--- which opens nothing unless the page says so. `focusable = false` leaves the keyboard where it is (a palette's
--- field). `active` says it has the keyboard when it has not (the palette's field has it), and
+-- which opens nothing unless the page says so. A key that would move the cursor and has nowhere to move it (up from
+-- the first row, down from the last, any key of a list with no rows) is not the list's: the page has it, and may move
+-- the keyboard on. A row not read yet (`count`) is not an end, and the key stays the list's.
+-- `focusable = false` leaves the keyboard where it is (a palette's field). `active` says it has the keyboard when it has not (the palette's field has it), and
 -- `hover_selects` has the cursor follow the pointer. Rows the page has not read yet (`count` past
 -- the rows of `items`, which hold a place with nil) say `need { first, last }` as they come into view.
 -- An item's `checked` (true or false) is said to a screen reader of a row whose `role` is a checkbox.
@@ -523,7 +531,13 @@ local List = core.component("list", {
 			return nil
 		end
 		if MOVES[name] then
-			return move(u, u.mounts[id], name)
+			local moved, action = move(u, u.mounts[id], name)
+			-- Left to the page: a key that is no use to the list is not its. What the list did without moving
+			-- the cursor (it showed the row again, or the row is one not read yet) is the list's.
+			if moved == false then
+				return nil
+			end
+			return moved or false, action
 		end
 		local count = count_of(props)
 		local at = index_of(props, count, state.cursor)
@@ -739,7 +753,10 @@ end
 -- it finds them (another `version` of its items, or another `filter`). `scrollbar` is `"auto"` (the system's) or `"none"`: a palette with no bar. `row(item, index, look)`
 -- makes what is in a row as a list's does (`item` is the page's, `look.positions` where the query is in
 -- its title: `fuzzy.spans` draws them), `current` is the key of the item that is the page's current and
--- `key_map` the keys of its own, written as a list's: `{ ["ctrl+n"] = "down", ["ctrl+p"] = "up" }`.
+-- `key_map` the keys of its own, written as a list's: `{ ["ctrl+n"] = "down", ["ctrl+p"] = "up" }`. Its
+-- field takes what `u:input` says of its own: `lead` (an element before the words, a mode's chip),
+-- `trail` (elements after them), `description` and `text_size`. The rows keep to where the words of a
+-- field with no `lead` start; a `lead` moves the words of the field and not the rows.
 local Palette = core.component("palette", {
 	state = function()
 		return { query = "", cursor = nil, field = { value = "" } }
@@ -777,12 +794,12 @@ local Palette = core.component("palette", {
 		state.opened = true
 		local body = pencere.div():gap(0)
 		body:child(
-			pencere.div():p(8):child(u:input(u:part(id, "input"), {
+			pencere.div():p(8):child(u:input(u:part(id, "input"), core.field_options(props, {
 				state = state.field,
 				hint = props.hint,
 				label = props.label,
 				select = select_first,
-			}))
+			})))
 		)
 		local cells = glyphs.in_cells()
 		-- A rule is a row of its own on the cells of a terminal: the padding of the field and the ground of
@@ -1031,7 +1048,8 @@ end
 -- (280), `rows` (how many rows it shows at the most, 8), `height` (how tall a row is: the theme's row
 -- and 4) and `inset` (the points around the rows, 4; none on the cells of a terminal) size it.
 -- `scrollbar` is `"auto"` (the system's) or `"none"`: a picker with no bar. Its items, `row`, `current`
--- and `key_map` are those of a palette's.
+-- and `key_map`, and its field's `lead`, `trail`, `description` and `text_size` (a picker with `search = false`
+-- has no field), are those of a palette's.
 local Picker = core.component("picker", {
 	state = function()
 		return { query = "", cursor = nil, field = { value = "" } }
@@ -1068,11 +1086,11 @@ local Picker = core.component("picker", {
 		u:layer(id, { initial = search and field or list })
 		local body = pencere.div():gap(0)
 		if search then
-			body:child(pencere.div():p(6):child(u:input(u:part(id, "input"), {
+			body:child(pencere.div():p(6):child(u:input(u:part(id, "input"), core.field_options(props, {
 				state = state.field,
 				hint = props.hint,
 				label = props.label,
-			})))
+			}))))
 			if not cells then
 				body:child(u:rule("x"))
 			end
@@ -1185,7 +1203,7 @@ local Picker = core.component("picker", {
 		local name = key_name(props, event)
 		if name == "enter" or name == "open" or (name == " " and props.search == false) then
 			return choose(props, at_cursor(state))
-		elseif MOVES[name] and name ~= "home" and name ~= "end" then
+		elseif MOVES[name] and (props.search == false or (name ~= "home" and name ~= "end")) then
 			local list = u.mounts[u:name(id, "list")]
 			if list == nil then
 				return false

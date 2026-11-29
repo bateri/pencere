@@ -1410,8 +1410,9 @@ for _, name in {{ "ui.list.current", "ui.list.selectable", "ui.list.tip", "ui.li
     "ui.tree.inset", "ui.tree.radius", "ui.palette.slots", "ui.picker.slots", "ui.status.shrink",
     "ui.status.group", "ui.find_bar.source", "ui.find_bar.options", "ui.dialog.keys",
     "ui.input.description", "ui.toasts.inset", "ui.split.drawer_width", "ui.spinner", "ui.progress",
-    "ui.list.nope" }} do
-    family = family .. tostring(pencere.has(name)) .. ","
+    "ui.list.releases_edge", "ui.tree.releases_edge", "ui.palette.input_options", "ui.picker.input_options",
+    "ui.dialog.input_options", "ui.find_bar.input_options", "ui.list.nope" }} do
+    family = family .. (pencere.has(name) and "t" or "f")
 end
 return {{
     render = function()
@@ -1470,7 +1471,7 @@ return {{
         "{text}"
     );
     assert!(
-        text.contains("family=true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,false,"),
+        text.contains("family=tttttttttttttttttttttttttttttttttttttttttttf"),
         "the family of lists names what it took: {text}"
     );
     Ok(())

@@ -99,7 +99,10 @@ end
 -- found, as the editor does: `found = { count, current, more }`, and `invalid` for a pattern that is none.
 -- `options` is a list of "case", "word" and "regex": the options the search has, as many toggles as it
 -- names (all three unless it says). The bar asks the page nothing until the person types or toggles: a
--- page that opens it with a query in it does that search itself, and a bar keeps its source.
+-- page that opens it with a query in it does that search itself, and a bar keeps its source. The find
+-- field takes what `u:input` says of its own: `lead` (an element before the words: the words of the replace
+-- field do not move with it), `trail` (elements after the toggles) and `description`; `text_size` is the size
+-- of the words of both fields.
 local Bar = core.component("find_bar", {
 	state = function()
 		return {
@@ -157,15 +160,20 @@ local Bar = core.component("find_bar", {
 			local option = OPTIONS[name]
 			table.insert(toggles, u:toggle(u:part(id, name), { on = state[name], glyph = option.glyph, label = option.label, keys = option.keys }))
 		end
-		local query = u:input(u:part(id, "query"), {
+		-- The page's `trail` stands after the toggles.
+		for _, element in props.trail or {} do
+			table.insert(toggles, element)
+		end
+		local options = core.field_options(props, {
 			state = state.fields.query,
 			hint = "Find",
 			label = "Find",
 			escape = true,
 			tone = invalid and "bad" or nil,
 			select = true,
-			trail = toggles,
 		})
+		options.trail = toggles
+		local query = u:input(u:part(id, "query"), options)
 		-- The bar's rows are one grid, so that what is in one stands over what is in the other: the toggle
 		-- of the replace row in the first column, the fields in the second (as wide as the bar lets them
 		-- be) and the buttons in the third, which start where the count and the arrows of the first row do:
@@ -211,6 +219,7 @@ local Bar = core.component("find_bar", {
 				hint = "Replace",
 				label = "Replace with",
 				escape = true,
+				text_size = props.text_size,
 			})))
 			grid:child(
 				buttons()

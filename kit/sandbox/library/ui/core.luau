@@ -814,6 +814,17 @@ function core.words_check(value, what)
 	return nil
 end
 
+-- What a component with a field of text of its own hands to the field (`u:input`) of what the page said of
+-- it: the field's own `lead`, `trail`, `description` and `text_size`, taken from `from` and put in `into`
+-- (what the component asks of the field besides), which it returns.
+function core.field_options(from, into)
+	into.lead = from.lead
+	into.trail = from.trail
+	into.description = from.description
+	into.text_size = from.text_size
+	return into
+end
+
 -- Why the `scrollbar` of a component that holds a box that scrolls is none of the two words (`"auto"` and
 -- `"none"`, as `Element:scrollbar_width` takes them), or nil.
 function core.scrollbar_check(props, what)

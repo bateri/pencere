@@ -8,6 +8,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Changed
 
+- **A list lets a key it cannot use reach the page**, so a page can move the keyboard on from its first row.
 - **A status bar measures what it drew** and is laid out again where the words were wider than it guessed.
 - **A drawer is a modal dialog**: the keyboard stays in it and a screen reader reads it by name.
 - **A toast goes as it comes**, and the ones that stay slide into the room it leaves.
@@ -23,6 +24,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Added
 
+- **A palette, a picker, a dialog and a find bar hand their field the page's `lead`, `trail`, `description` and `text_size`**, so a palette can show the chip of its mode.
 - **An element can have a description without a tip** (`description`), read by a screen reader as `aria-description` is.
 - **`u:spinner` and `u:progress`**: a ring that goes round for what is waited for, and a bar of how far something has come.
 - **A status item can shrink or belong to a group** (`shrink`, `group`).

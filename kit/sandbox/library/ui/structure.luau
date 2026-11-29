@@ -54,13 +54,16 @@ end
 -- `children(key)` the keys under one (nil for what has none; an empty list for a node whose children
 -- the page has not read yet, which it reads when it hears `expand`), `item(key)` what to show of it:
 -- `{ title, icon, tone, badge, hint }` and what a list's item has (`enabled`, `selectable`, `tip`, `carry`). `state` is `{ expanded, cursor }`: a set of the keys open and the
--- key chosen, the page's, so that what is open outlives the tree being drawn. A long tree is built as it
--- is scrolled, as a list is.
+-- key chosen, the page's, so that what is open outlives the tree being drawn. A long tree builds the rows in
+-- view as it is scrolled, as a list does; but at each frame it goes through every row it has (the top level,
+-- and what is under each folder that is open), built or not, and asks `children` and `item` of each, for the
+-- list reads an item's `selectable` and `enabled` where the cursor moves and places are counted.
 --
 -- The pointer chooses a row (`select`) and opens a folder with a press on it, on the one that is chosen already too, or on its arrow
 -- (`expand { key, open }`), and opens what has no children with a second press (`open { key, how }`); the
 -- right button asks for a menu (`context { key, at }`). With the keyboard (`key_map` maps others, as a list's):
--- the arrow keys, home, end and page up and down move, right opens a folder and goes into it, left
+-- the arrow keys, home, end and page up and down move (and where they move nowhere they are the page's, as a
+-- list's), right opens a folder and goes into it, left
 -- closes it and goes out of it, enter opens a file or toggles a folder. A folder that is `enabled = false` is neither
 -- opened nor closed. `guides` (the default) draws a line down each level of depth.
 -- `row(item, index, look)` makes what is in a row as a list's does, in place of the arrow, the guides and

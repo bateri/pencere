@@ -19,7 +19,8 @@ local options, view, on_action, on_event, finish = nil, nil, nil, nil, nil
 local S = {}
 "#;
 
-/// What every test page ends with: the context, the log of actions, and the page.
+/// What every test page ends with: the context, the log of actions, and the page. `on_event` hears every
+/// event, and whether the library took it (`taken`) as its third word.
 const TAIL: &str = r#"
 local u = ui.new(options)
 local log = {}
@@ -57,7 +58,7 @@ return {
         return u:settle()
     end,
     handle = function(event)
-        local reply, actions = u:handle(event)
+        local reply, actions, taken = u:handle(event)
         for _, act in actions do
             table.insert(log, describe(act))
             if on_action then
@@ -66,7 +67,7 @@ return {
             reply = pencere.merge(reply, true)
         end
         if on_event then
-            reply = pencere.merge(reply, on_event(event, u))
+            reply = pencere.merge(reply, on_event(event, u, taken))
         end
         return reply
     end,
@@ -5643,6 +5644,377 @@ fn the_lists_that_stand_on_the_list_are_those_the_family_test_knows() {
         "a component of the library that makes a list of `u:list` takes what the list's contract says: \
          add it to `family()`, which the contract test above goes through"
     );
+}
+
+/// A page that writes down the keys (and the commands) the library did not take, to be read with [`left`]:
+/// what the library leaves to the page is what the page does with, as moving the keyboard on from the
+/// first row of a list to the field above it.
+const LEFT_KEYS: &str = r#"
+S.left = {}
+on_event = function(event, _, taken)
+    if (event.type == "key" or event.type == "command") and not taken then
+        table.insert(S.left, tostring(event.key or event.id))
+        return true
+    end
+end
+finish = function(_, root)
+    root:child(pencere.text(table.concat(S.left, ",")):id("left"))
+end
+"#;
+
+/// The keys the library left to the page, as the page wrote them down ([`LEFT_KEYS`]).
+fn left(page: &Headless) -> String {
+    page.words_in("left").join("")
+}
+
+/// A key that is the list's to use but moves its cursor nowhere (up from the first row, down from the
+/// last) is not the list's: it goes on to the page, which moves the keyboard to the field above. The
+/// tree, which has a list inside, does as the list does; a palette, a picker and completions have a
+/// field or an editor above their list, and keep what their list does not use: the keys are theirs
+/// (the completions' are commands while they are there) and the caret of the editor stays.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_and_a_tree_leave_to_the_page_the_key_that_moves_their_cursor_nowhere_and_the_rest_keep_it()
+-> Result<(), Error> {
+    let mut cases: Vec<(&str, Headless, bool)> = Vec::new();
+    for Listed {
+        name,
+        view,
+        give_keys,
+        ..
+    } in family()
+    {
+        let mut page = open(&format!("{FAMILY_ITEMS}{LEFT_KEYS}{view}"))?;
+        give_keys(&mut page)?;
+        cases.push((name, page, matches!(name, "list" | "tree")));
+    }
+    // A picker with no field of its own: its list has the keyboard, and a key the list leaves goes up to
+    // the picker, which keeps it.
+    let mut bare = open(&format!(
+        "{FAMILY_ITEMS}{LEFT_KEYS}{}",
+        family()
+            .into_iter()
+            .find(|listed| listed.name == "picker")
+            .expect("the picker")
+            .view
+            .replace("label = \"Items\"", "label = \"Items\", search = false")
+    ))?;
+    bare.advance(0.3)?;
+    assert!(bare.bounds("w/input").is_none(), "no field of its own");
+    if keys_at(&bare) != "keys at w/list in page" {
+        bare.press("tab")?;
+    }
+    assert_eq!(keys_at(&bare), "keys at w/list in page");
+    cases.push(("picker with no field", bare, false));
+    for (name, mut page, leaves) in cases {
+        let editing = page.editor("doc").is_some();
+        if editing {
+            page.insert_text("one\ntwo")?;
+        }
+        let caret = format!("{:?}", page.editor("doc").map(|buffer| buffer.selection()));
+        assert!(said(&page, "R Alpha chosen"), "{name}: {:?}", page.words());
+        // Up from the first row that is not a heading.
+        page.press("up")?;
+        assert!(said(&page, "R Alpha chosen"), "{name}: {:?}", page.words());
+        assert_eq!(left(&page), if leaves { "up" } else { "" }, "{name}");
+        // Keys that move the cursor are the list's.
+        page.press("down")?;
+        page.press("down")?;
+        assert!(said(&page, "R Gamma chosen"), "{name}: {:?}", page.words());
+        assert_eq!(left(&page), if leaves { "up" } else { "" }, "{name}");
+        // Down from the last row.
+        page.press("down")?;
+        assert!(said(&page, "R Gamma chosen"), "{name}: {:?}", page.words());
+        assert_eq!(left(&page), if leaves { "up,down" } else { "" }, "{name}");
+        assert_eq!(
+            format!("{:?}", page.editor("doc").map(|buffer| buffer.selection())),
+            caret,
+            "{name}: the editor's caret stays where it was"
+        );
+        // A picker with no field has the keys of home and end for its list as well.
+        if name == "picker with no field" {
+            for key in ["end", "home", "home"] {
+                page.press(key)?;
+            }
+            assert!(said(&page, "R Alpha chosen"), "{name}: {:?}", page.words());
+            assert_eq!(left(&page), "", "{name}");
+        }
+    }
+    Ok(())
+}
+
+/// What a list uses no key of: it is the page's whether the key is one of the list's own or one the page
+/// mapped to it (`k`), and whether the list has rows to move on or not.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_leaves_to_the_page_each_key_that_goes_nowhere_and_keeps_each_that_goes()
+-> Result<(), Error> {
+    let page_of_rows = |rows: &str, count: &str, cursor: &str| {
+        format!(
+            r#"{LEFT_KEYS}
+S.items = {{ {rows} }}
+S.state = {{ cursor = "{cursor}", marks = {{}} }}
+view = function(u)
+    return pencere.div():size_full():gap(4)
+        :child(u:button("before", {{ title = "Before" }}))
+        :child(u:list("l", {{ items = S.items, state = S.state, height = 24, key_map = {{ k = "up" }}, count = {count} }}))
+end
+"#
+        )
+    };
+    let rows = r#"{ key = "head", title = "Group", selectable = false },
+    { key = "a", title = "Alpha" }, { key = "b", title = "Beta" }, { key = "c", title = "Gamma" }"#;
+    let mut page = open(&page_of_rows(rows, "nil", "a"))?;
+    page.press("tab")?;
+    page.press("tab")?;
+    assert_eq!(keys_at(&page), "keys at l in page");
+    for key in ["up", "home", "page_up", "k"] {
+        page.press(key)?;
+    }
+    assert_eq!(left(&page), "up,home,page_up,k");
+    assert!(log(&page).is_empty(), "{:?}", log(&page));
+    // The cursor goes to the last row by `end`, and no further by what goes down.
+    page.press("end")?;
+    assert_eq!(log(&page), ["l select how=key key=c"]);
+    for key in ["down", "end", "page_down"] {
+        page.press(key)?;
+    }
+    assert_eq!(left(&page), "up,home,page_up,k,down,end,page_down");
+    // A key that goes somewhere is the list's: it is not left, and says where it went.
+    page.press("k")?;
+    page.press("page_up")?;
+    assert_eq!(
+        log(&page),
+        [
+            "l select how=key key=c",
+            "l select how=key key=b",
+            "l select how=key key=a"
+        ]
+    );
+    assert_eq!(left(&page), "up,home,page_up,k,down,end,page_down");
+    // A list with no rows has no cursor to move: every key is the page's.
+    let mut empty = open(&page_of_rows("", "nil", "a"))?;
+    empty.press("tab")?;
+    empty.press("tab")?;
+    empty.press("down")?;
+    empty.press("up")?;
+    assert_eq!(left(&empty), "down,up");
+    // A list whose rows are not all read is not at its end where the rows read end: the cursor cannot go
+    // to a row the page has not read, and the key stays the list's.
+    let mut lazy = open(&page_of_rows(rows, "1000", "a"))?;
+    lazy.press("tab")?;
+    lazy.press("tab")?;
+    lazy.press("end")?;
+    for _ in 0..3 {
+        lazy.press("down")?;
+    }
+    assert_eq!(left(&lazy), "");
+    assert_eq!(
+        log(&lazy),
+        ["l select how=key key=b", "l select how=key key=c"]
+    );
+    // A key that shows again the row the cursor is on, which had been scrolled out of view, did something
+    // for the list: it is the list's, and the page does not have it as well.
+    let many = (1..=200)
+        .map(|n| format!(r#"{{ key = "k{n}", title = "Item {n}" }}"#))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut scrolled = open(&page_of_rows(&many, "nil", "k1"))?;
+    scrolled.press("tab")?;
+    scrolled.press("tab")?;
+    scrolled.scroll_to("l", 2000.0)?;
+    assert!(scrolled.bounds("l/row/k1").is_none());
+    scrolled.press("up")?;
+    scrolled.settle()?;
+    assert!(
+        scrolled.bounds("l/row/k1").is_some(),
+        "the row is shown again"
+    );
+    assert_eq!(left(&scrolled), "");
+    scrolled.press("up")?;
+    assert_eq!(left(&scrolled), "up", "and at once more, it is the end");
+    Ok(())
+}
+
+/// What a page says of the field of a component that has one: an element before the words, one after,
+/// what the field is for, and the size of its words.
+const FIELD_OPTIONS: &str = r#"lead = pencere.text("LEAD"), trail = { pencere.text("TRAIL"):id("trail") }, description = "What it is for.", text_size = 20"#;
+
+/// A component of the library with a field of text of its own: the page that draws it with
+/// [`FIELD_OPTIONS`] (a dialog's are in its `input`), the name of the field that takes all four, and the
+/// names of its other fields, which take the size of the words.
+struct Fielded {
+    name: &'static str,
+    view: String,
+    field: &'static str,
+    others: &'static [&'static str],
+}
+
+fn fielded() -> Vec<Fielded> {
+    let items = r#"S.items = { { key = "a", title = "Alpha" } }
+S.state = { query = "" }
+"#;
+    vec![
+        Fielded {
+            name: "palette",
+            view: format!(
+                r#"{items}view = function(u)
+    return pencere.div():size_full():child(u:palette("w", {{ items = S.items, state = S.state, label = "Items", {FIELD_OPTIONS} }}))
+end"#
+            ),
+            field: "w/input/field",
+            others: &[],
+        },
+        Fielded {
+            name: "picker",
+            view: format!(
+                r#"{items}view = function(u)
+    return pencere.div():size_full():p(20):child(u:button("anchor", {{ title = "Anchor" }}))
+        :child(u:picker("w", {{ anchor = "anchor", items = S.items, state = S.state, label = "Items", {FIELD_OPTIONS} }}))
+end"#
+            ),
+            field: "w/input/field",
+            others: &[],
+        },
+        Fielded {
+            name: "dialog",
+            view: format!(
+                r#"view = function(u)
+    return pencere.div():size_full():child(u:dialog("w", {{ title = "Name it", input = {{ label = "Name", {FIELD_OPTIONS} }},
+        actions = {{ {{ key = "ok", title = "OK" }} }} }}))
+end"#
+            ),
+            field: "w/input/field",
+            others: &[],
+        },
+        Fielded {
+            name: "find_bar",
+            view: format!(
+                r#"S.find = {{ query = "", replacement = "", replacing = true }}
+view = function(u)
+    return pencere.div():size_full():child(u:find_bar("w", {{ editor = "doc", state = S.find, {FIELD_OPTIONS} }}))
+        :child(pencere.editor("doc", {{}}):label("Notes"):w_full():h(80))
+end"#
+            ),
+            field: "w/query/field",
+            others: &["w/replace/field"],
+        },
+    ]
+}
+
+/// A component with a field of its own hands the field what its page says of it. A component of the
+/// library that has one the test does not know is one that has to say so here: its page gives the
+/// field's `lead`, `trail`, `description` and `text_size`, and the field has them.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_component_with_a_field_gives_the_field_the_slots_and_options_the_page_says_of_it()
+-> Result<(), Error> {
+    for Fielded {
+        name,
+        view,
+        field,
+        others,
+    } in fielded()
+    {
+        let mut page = open(&view)?;
+        page.advance(0.3)?;
+        assert!(said(&page, "LEAD"), "{name}: {:?}", page.words());
+        assert!(said(&page, "TRAIL"), "{name}: {:?}", page.words());
+        assert_eq!(
+            accessible(&page, field).detail.description.as_deref(),
+            Some("What it is for."),
+            "{name}"
+        );
+        for field in std::iter::once(&field).chain(others) {
+            let size = page
+                .outline()
+                .fields
+                .iter()
+                .find(|item| item.id == pencere_view::Id::named(field))
+                .unwrap_or_else(|| panic!("{name}: no field {field}"))
+                .font
+                .size;
+            assert_eq!(size, 20.0, "{name}: the size of the words of {field}");
+        }
+        assert_eq!(
+            page.audit(),
+            [],
+            "{name}: {}",
+            crate::audit::report(&page.audit())
+        );
+    }
+    // The bar's own toggles stay in the field, and the page's `trail` stands after them.
+    let mut bar = open(
+        &fielded()
+            .into_iter()
+            .find(|fielded| fielded.name == "find_bar")
+            .expect("the bar")
+            .view,
+    )?;
+    bar.advance(0.3)?;
+    let regex = bar.bounds("w/regex").expect("the bar's toggles stay");
+    let trail = bar.bounds("trail").expect("the page's trail");
+    assert!(trail.x >= regex.x + regex.w, "{trail:?} after {regex:?}");
+    Ok(())
+}
+
+/// The library's components that have a field of text of their own: `u:input` is made in the modules of
+/// the library (every one of `@pencere/ui`) as many times as the fields `fielded()` knows, so that a component that has one and is not
+/// in it fails here, as one that is not a list made of `u:list` does in the test of the lists.
+#[test]
+fn the_components_that_have_a_field_are_those_the_field_test_knows() {
+    let made: usize = pencere_sandbox::library::MODULES
+        .iter()
+        .filter(|(path, _)| path.starts_with("@pencere/ui/"))
+        .flat_map(|(_, source)| source.lines())
+        .filter(|line| !line.trim_start().starts_with("--"))
+        .map(|line| line.matches("u:input(").count())
+        .sum();
+    assert_eq!(
+        made,
+        fielded()
+            .iter()
+            .map(|fielded| 1 + fielded.others.len())
+            .sum::<usize>(),
+        "a component of the library with a field of its own hands the field the page's `lead`, `trail`, \
+         `description` and `text_size`: add it to `fielded()`, which the test above goes through"
+    );
+}
+
+/// What the source of the tree says of a long one: its rows in view are built as it is scrolled, and
+/// `item` is asked of every row it has, built or not.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_long_tree_builds_the_rows_in_view_and_asks_for_the_item_of_every_row_it_has()
+-> Result<(), Error> {
+    let page = open(
+        r#"
+S.roots = {}
+for index = 1, 300 do
+    table.insert(S.roots, "n" .. index)
+end
+S.state = { expanded = {} }
+view = function(u)
+    S.asked = 0
+    return pencere.div():size_full():child(u:tree("w", { roots = S.roots, state = S.state, height = 24,
+        children = function() return nil end,
+        item = function(key)
+            S.asked += 1
+            return { title = key }
+        end }))
+end
+finish = function(_, root)
+    root:child(pencere.text("asked " .. S.asked):id("asked"))
+end
+"#,
+    )?;
+    assert_eq!(page.words_in("asked"), ["asked 300"]);
+    assert!(page.bounds("w/list/row/n1").is_some());
+    assert!(
+        page.bounds("w/list/row/n250").is_none(),
+        "only the rows near what is in view are built"
+    );
+    Ok(())
 }
 
 #[test]

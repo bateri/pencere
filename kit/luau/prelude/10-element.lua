@@ -1275,6 +1275,12 @@ local HAS = {
 	["ui.spinner"] = true, ["ui.progress"] = true,
 	-- The `rows` of an input of lines, and the size of the text of an input.
 	["ui.input.rows"] = true, ["ui.input.text_size"] = true,
+	-- A list and a tree that leave to the page a key that moves their cursor nowhere (`releases_edge`), and the
+	-- components with a field of text of their own that hand it what the page says of it (`input_options`:
+	-- `lead`, `trail`, `description` and `text_size`).
+	["ui.list.releases_edge"] = true, ["ui.tree.releases_edge"] = true,
+	["ui.palette.input_options"] = true, ["ui.picker.input_options"] = true,
+	["ui.dialog.input_options"] = true, ["ui.find_bar.input_options"] = true,
 	-- The modules of the library that a page asks for before it requires them.
 	["library.query"] = true,
 	-- What the motion of an element took after the first kit, as `element.<method>` and

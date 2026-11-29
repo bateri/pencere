@@ -137,8 +137,8 @@ end
 
 -- A question the page asks and the person answers: `title`, `message`, an `input` (`{ value, hint,
 -- label, description }`: the answer is typed; `description` is said under the field, and read as its
--- description) and `actions` (`{ key, title, primary, danger, tip, keys }`, the last drawn last). Enter
--- does the button that has the keyboard, and the `primary` one (the first, where none is) from the card
+-- description; `lead`, `trail` and `text_size` are the field's own, as `u:input` says them) and `actions`
+-- (`{ key, title, primary, danger, tip, keys }`, the last drawn last). Enter does the button that has the keyboard, and the `primary` one (the first, where none is) from the card
 -- or the field; escape and a click on the scrim give up. The `keys` of an action (`"d"`, `"cmd+d"`) do
 -- it from wherever the keyboard is in the dialog, and are said in its tip (a letter alone is typed, and
 -- not an answer, where a field has the keyboard). The answer is `{ kind = "answer", key = <the action's>, value = <the text> }`, with no `key` for
@@ -178,14 +178,13 @@ local Dialog = core.component("dialog", {
 		end
 		local initial = u:part(id, "action", primary.key)
 		if props.input ~= nil then
-			local field = u:input(u:part(id, "input"), {
+			local field = u:input(u:part(id, "input"), core.field_options(props.input, {
 				label = props.input.label or props.title,
 				hint = props.input.hint,
 				kind = props.input.kind,
 				state = state,
 				select = props.input.select,
-				description = props.input.description,
-			})
+			}))
 			body:child(field)
 			if props.input.description ~= nil then
 				body:child(pencere.text(props.input.description):color(t.ink_dim):text_size(t.text.small):wrap())
