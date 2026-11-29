@@ -1,0 +1,47 @@
+// The test API (`require("pencere.test")`), as host/test/src/api.lua describes it where each function
+// is defined: `-- ## A group` names the group the descriptions after it are in, and a description
+// opens with how the function is called, then `): ` and what it does (`-- page:press(keys): …`), on
+// as many comment lines as it takes. The runner's own test holds every function to a description
+// (host/test/src/described.rs); the site shows them, grouped, and fails where one is not of that form.
+import { read } from "./repo.js";
+
+export const API = "host/test/src/api.lua";
+
+// How a description opens: the module, `test(…)` or `test.name(…)`, a locator's or the page's
+// function, or a matcher of `expect(…)`.
+const OPENS = /^(?:test(?:\.[a-z_]+)?|locator:[a-z_]+|page:[a-z_]+|expect\([^)]*\):[a-z_]+)\(/;
+
+/** The groups of the test API, in the order the file first names them: [{ name, entries: [{ call, says }] }]. */
+export function testApi() {
+  const groups = [];
+  const lines = read(API).split("\n");
+  let group = null;
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at].trim();
+    if (line.startsWith("-- ## ")) {
+      const name = line.slice(6).trim();
+      group = groups.find((each) => each.name === name);
+      if (!group) groups.push((group = { name, entries: [] }));
+      continue;
+    }
+    if (!line.startsWith("-- ") || !OPENS.test(line.slice(3))) continue;
+    // The description and the comment lines that go on with it.
+    let text = line.slice(3);
+    while (at + 1 < lines.length) {
+      const next = lines[at + 1].trim();
+      if (!next.startsWith("-- ") || next.startsWith("-- ## ") || OPENS.test(next.slice(3))) break;
+      text += ` ${next.slice(3)}`;
+      at += 1;
+    }
+    const cut = text.indexOf("): ");
+    if (cut < 0)
+      throw new Error(
+        `${API}:${at + 1}: "${text.slice(0, 60)}…" says how it is called but not, after "): ", what it does.`,
+      );
+    if (!group) throw new Error(`${API}:${at + 1}: a description before any "-- ## " group.`);
+    group.entries.push({ call: text.slice(0, cut + 1), says: text.slice(cut + 3).trim() });
+  }
+  if (groups.every((each) => each.entries.length === 0))
+    throw new Error(`${API}: no function is described.`);
+  return groups.filter((each) => each.entries.length > 0);
+}

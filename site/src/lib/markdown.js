@@ -5,6 +5,7 @@
 // where the page's links go (src/lib/documents.js), to the Markdown of the page where there is one.
 import { PAGES, elementPath } from "../docs.js";
 import catalog from "../data/catalog.json";
+import { API, testApi } from "./testapi.js";
 import { REPO } from "./code.js";
 import { linker } from "./documents.js";
 import { read } from "./repo.js";
@@ -158,6 +159,27 @@ export const CATALOGUE = [
           "",
         ].join("\n"),
     })),
+  // The test API, as api.lua describes each function where it is defined.
+  {
+    path: "kit/test-api",
+    words: "The test API",
+    group: "The program",
+    description:
+      "Every function a test of a pencere app can call, each as it is described where it is defined.",
+    markdown: (site) =>
+      [
+        "# The test API",
+        "",
+        `What a test file can call once it has \`require("pencere.test")\`, as ${API} describes each where it is defined. How a test is written is in ${new URL("/kit/command.md#testing-an-app", site).href}.`,
+        ...testApi().flatMap((group) => [
+          "",
+          `## ${group.name}`,
+          "",
+          ...group.entries.map((entry) => `- \`${entry.call}\`: ${entry.says}`),
+        ]),
+        "",
+      ].join("\n"),
+  },
   ...catalog.components.map((component) => ({
     path: `kit/components/${component.name}`,
     words: component.name,

@@ -170,9 +170,17 @@ local function hook(list)
 	end
 end
 
+-- ## Writing tests
+
+-- test.before_each(fn): runs fn before each test of the group it is written in, and of the groups
+-- inside it, the outermost group's first.
 M.before_each = hook("before")
+-- test.after_each(fn): runs fn after each test of its group, the innermost group's first, whether the
+-- test passed or failed; a failure of fn fails a test that had passed.
 M.after_each = hook("after")
 
+-- test.describe(name, fn): a group of the tests fn registers: each is named "name › its name", and
+-- takes the group's before_each and after_each.
 function M.describe(name, fn)
 	if type(name) ~= "string" or type(fn) ~= "function" then
 		fail("a group is test.describe(name, fn)")
@@ -185,21 +193,27 @@ function M.describe(name, fn)
 	end
 end
 
+-- test.only(name, fn), test.only(name, options, fn): a test that runs, with the others written so,
+-- in place of every test of the file; a run refuses it when CI is set, so that a gate looks at
+-- every test.
 function M.only(name, a, b)
 	register(name, a, b, "only")
 end
 
+-- test.skip(name, fn), test.skip(name, options, fn): a test that is listed as skipped and not run.
 function M.skip(name, a, b)
 	register(name, a, b, "skip")
 end
 
--- Defaults for the options of every `open` of this file.
+-- test.defaults(options): the options every test.open of this file starts from; an open's own
+-- options are put over them.
 function M.defaults(options)
 	for key, value in pairs(options) do
 		defaults[key] = value
 	end
 end
 
+-- test.temp_dir(): the path of a new, empty folder, removed when the test ends.
 function M.temp_dir()
 	return native.temp_dir()
 end
@@ -482,6 +496,8 @@ local function by_point(name, raw_at, raw_id)
 	end
 end
 
+-- ## Doing things to what is found
+
 by_point("click", "click_at", "click_id")
 by_point("double_click", "double_click_at", "double_click_id")
 by_point("right_click", "right_click_at", "right_click_id")
@@ -507,6 +523,8 @@ local function browser_of(loc, what)
 	end
 	return loc.args.id
 end
+
+-- ## A browser on the page
 
 -- locator:navigations(): what the page asked of this browser, oldest first, each { go = "https://…" },
 -- { zoom = 1.5 } (held to 0.25 to 5) or { command = name }: "back", "forward", "reload" (`cache = false`
@@ -538,6 +556,8 @@ end
 function Locator:unused_key(keys)
 	return self.page.raw:browser_unused(browser_of(self, "unused_key"), keys)
 end
+
+-- ## Doing things to what is found
 
 function Locator:wheel(dx, dy)
 	local item, x, y = reach(self, "wheel")
@@ -654,6 +674,8 @@ function Locator:fill(text)
 	return self.page.raw:fill_key(key, text)
 end
 
+-- ## Narrowing and reading what is found
+
 function Locator:count()
 	return #resolve(self)
 end
@@ -703,6 +725,8 @@ function Locator:state()
 end
 
 -- Locators inside this one's rectangle.
+-- ## Finding things
+
 function Locator:get_by_text(words, options)
 	return locator(self.page, "text", { words = words, exact = options and options.exact }, self)
 end
@@ -746,36 +770,145 @@ end
 local Page = {}
 Page.__index = Page
 
--- What a page does, passed on to the page of the runner as it is.
+-- What a page does, passed on to the page of the runner as it is, one function a line under its
+-- description.
 for _, name in ipairs({
-	"press", "insert", "paste", "compose", "unmark", "move_to", "leave", "drag_between", "wheel_at",
-	"trackpad_at", "magnify_at", "swipe",
-	"click_at", "double_click_at", "right_click_at", "focus_editor", "select", "caret_to", "edit",
-	"command", "command_on", "reveal", "pick", "resize", "zoom", "set_active", "set_terminal_look", "refresh", "advance", "step", "idle", "hide",
-	"now", "asks_at", "settle", "tell", "words", "says", "words_in", "tree_words", "bounds", "spills",
-	"editor", "editor_text", "browsers", "browser_asks", "browser_keys", "browser_state", "browser_window", "browser_unused",
-	"measure", "inspect", "inspect_text", "inspect_at",
-	"has_browser", "focus", "field", "outline", "reading", "audit", "cursor", "pasteboard", "links", "haptics", "sounds", "text_size", "menu",
-	"closed", "diagnostics", "ended", "sent", "received", "push", "answer", "fail", "lent",
-	"give_back", "log", "fill", "scroll_to", "wheel", "drop_files", "click_gutter", "hover_gutter",
-	"gutter_cell", "zone", "anchor_rect", "dwell", "hold", "release", "click_holding",
-	"give_files", "drop_link", "drag_files_over", "drag_files_away", "panel", "choose_files", "choose_place",
-	"attach", "carries", "finish_carry",
+	-- ## Time and the view
+	"advance",
+	"step",
+	"idle",
+	"now",
+	"asks_at",
+	"hide",
+	"resize",
+	"zoom",
+	"set_active",
+	"set_terminal_look",
+	"refresh",
+	"settle",
+
+	-- ## Keys and the pasteboard
+	"press",
+	"insert",
+	"paste",
+	"compose",
+	"unmark",
+	"pasteboard",
+
+	-- ## The pointer
+	"click_at",
+	"double_click_at",
+	"right_click_at",
+	"move_to",
+	"leave",
+	"drag_between",
+	"wheel_at",
+	"trackpad_at",
+	"magnify_at",
+	"swipe",
+	"dwell",
+	"hold",
+	"release",
+	"click_holding",
+	"scroll_to",
+
+	-- ## Fields, focus and editors
+	"focus",
+	"field",
+	"focus_editor",
+	"select",
+	"caret_to",
+	"edit",
+	"editor",
+	"editor_text",
+	"click_gutter",
+	"hover_gutter",
+	"gutter_cell",
+	"zone",
+	"anchor_rect",
+
+	-- ## Commands and menus
+	"command",
+	"command_on",
+	"reveal",
+	"menu",
+	"pick",
+
+	-- ## Files, links and drags
+	"drop_files",
+	"drop_link",
+	"give_files",
+	"drag_files_over",
+	"drag_files_away",
+	"panel",
+	"choose_files",
+	"choose_place",
+	"attach",
+	"carries",
+	"finish_carry",
+	"links",
+
+	-- ## The program
+	"tell",
+	"push",
+	"answer",
+	"fail",
+	"sent",
+	"received",
+	"lent",
+	"give_back",
+	"log",
+	"ended",
+	"closed",
+	"diagnostics",
+
+	-- ## Reading the page
+	"says",
+	"words",
+	"words_in",
+	"tree_words",
+	"bounds",
+	"spills",
+	"outline",
+	"cursor",
+	"text_size",
+	"haptics",
+	"sounds",
+	"has_browser",
+	"browsers",
+	"browser_asks",
+	"browser_keys",
+	"browser_state",
+	"browser_window",
+	"browser_unused",
+	"reading",
+	"audit",
+	"measure",
+	"inspect",
+	"inspect_text",
+	"inspect_at",
 }) do
 	Page[name] = function(self, ...)
 		return self.raw[name](self.raw, ...)
 	end
 end
 
+-- ## Keys and the pasteboard
+
 -- page:type(text): characters, one key each.
 Page["type"] = function(self, text)
 	return self.raw:type_text(text)
 end
 
--- page:click_at(x, y), … by id.
+-- ## The pointer
+
+-- page:click_id(name): the person clicks the middle of the element named `name`; an element there is
+-- not, or one a click there does not reach, fails the test.
 function Page:click_id(id)
 	return self.raw:click_id(id)
 end
+
+-- ## The program
 
 function Page:calls(method)
 	local all = self.raw:calls()
@@ -816,6 +949,8 @@ function Page:subscriptions(topic)
 	return some
 end
 
+-- ## Finding things
+
 function Page:get_by_text(words, options)
 	return locator(self, "text", { words = words, exact = options and options.exact })
 end
@@ -835,6 +970,8 @@ end
 function Page:get_by_id(id)
 	return locator(self, "id", { id = id })
 end
+
+-- ## Time and the view
 
 -- Waits, at most `within` seconds, for `fn()` to be true, giving the page and its program the time
 -- between looks. The page's view being over (its program closed it, showed another, lent the
@@ -861,6 +998,8 @@ end
 function Page:reopen()
 	return self.raw:reopen()
 end
+
+-- ## Reading the page
 
 function Page:shot(name, options)
 	return self.raw:shot(name or "shot", options and options.theme or "dark")
@@ -899,6 +1038,13 @@ local function guarded(raw)
 	})
 end
 
+-- ## Opening a page
+
+-- test.open(options): the app's page opened under a host with no screen, and the page to do things
+-- to. `options` say the page's program (`calls`, a stand-in of handlers, or the app's own: the
+-- command's README, "Testing an app") and how the page is shown (`size`, `scale`, `terminal_look`,
+-- `reduce_motion`, `host` …). A handler of `calls` that raises a table `{ code =, message = }`
+-- answers its call with that failure.
 function M.open(options)
 	options = options or {}
 	local merged = {}
@@ -990,6 +1136,10 @@ local function expectation(self, ok, detail, expected)
 	return self
 end
 
+-- ## Expectations
+
+-- test.expect(subject): the subject (a value, the page or a locator) held to what the matchers below
+-- say; `.never` turns each of them round.
 function M.expect(subject)
 	local object = setmetatable({ subject = subject, negated = false }, Expect)
 	object.never = setmetatable({ subject = subject, negated = true }, Expect)
@@ -1102,6 +1252,8 @@ end
 
 -- ---- what is expected of a page ----------------------------------------------------------------
 
+-- ## Expectations of the page
+
 local function need_page(self, matcher)
 	if kind_of(self.subject) ~= "page" then
 		fail(matcher .. " looks at a page: expect(page)")
@@ -1213,6 +1365,8 @@ function Expect:to_be_closed()
 end
 
 -- ---- what is expected of a locator --------------------------------------------------------------
+
+-- ## Expectations of a locator
 
 local function need_locator(self, matcher)
 	if kind_of(self.subject) ~= "locator" then
@@ -1431,6 +1585,11 @@ function M.__run()
 	end
 end
 
+-- ## Writing tests
+
+-- test(name, fn), test(name, { timeout = seconds }, fn): registers a test. The tests of a file run
+-- once it has loaded, in the order they are written; a test that runs past its timeout (the run's,
+-- 30 seconds unless `--timeout` says) is cut off and fails.
 setmetatable(M, {
 	__call = function(_, name, a, b)
 		register(name, a, b, nil)

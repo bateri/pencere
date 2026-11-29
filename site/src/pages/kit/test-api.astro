@@ -1,0 +1,77 @@
+---
+// The test API: every function a test file can call, grouped, each as host/test/src/api.lua describes
+// it where it is defined (src/lib/testapi.js). The page writes nothing of a function itself.
+import Kit from "../../layouts/Kit.astro";
+import { testApi } from "../../lib/testapi.js";
+import { inline } from "../../lib/repo.js";
+
+const groups = testApi();
+const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+---
+<Kit
+  title="The test API: pencere"
+  description="Every function a test of a pencere app can call: writing tests, opening the page, finding things and doing things to them, the page's own functions and what a test expects."
+  path="kit/test-api"
+>
+  <header>
+    <h1>The test API</h1>
+    <p class="lead">
+      What a test file can call once it has <code>require("pencere.test")</code>, each function as it is described where it
+      is defined. How a test is written, and what a failure leaves, is in <a href="/kit/command#testing-an-app">Testing an app</a>.
+    </p>
+  </header>
+
+  {
+    groups.map((group) => (
+      <section class="api">
+        <h2 id={slug(group.name)}>{group.name}</h2>
+        <dl>
+          {group.entries.map((entry) => (
+            <div>
+              <dt>
+                <code>{entry.call}</code>
+              </dt>
+              <dd set:html={inline(entry.says)} />
+            </div>
+          ))}
+        </dl>
+      </section>
+    ))
+  }
+</Kit>
+
+<style>
+  .api h2 {
+    margin: 48px 0 12px;
+  }
+  .api dl {
+    margin: 0;
+    border-top: 1px solid var(--line);
+  }
+  .api dl > div {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.6fr);
+    gap: 6px 28px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .api dt code {
+    font-size: 13px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .api dd {
+    margin: 0;
+    color: var(--soft);
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  .api dd :global(code) {
+    font-size: 0.9em;
+  }
+  @media (max-width: 760px) {
+    .api dl > div {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

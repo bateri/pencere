@@ -10,6 +10,8 @@
 //! One process runs the files of the app's `test/` on workers, processes of this same program
 //! (`--worker`), so that a test stuck in a call or ended by a crash costs its file and not the run.
 
+#[cfg(test)]
+mod described;
 mod file;
 mod look;
 mod page;
