@@ -499,8 +499,17 @@ end
 -- ## Doing things to what is found
 
 by_point("click", "click_at", "click_id")
+-- locator:double_click(): the person clicks the thing twice, as a double click, at its middle
+-- (words found as text: 1 point in from their start, half way down). None or two things, or one
+-- found by id or role that a press there does not reach, fail the test.
 by_point("double_click", "double_click_at", "double_click_id")
+-- locator:right_click(): the person clicks the thing with the right button at its middle (words
+-- found as text: 1 point in from their start, half way down). None or two things, or one found by
+-- id or role that a press there does not reach, fail the test.
 by_point("right_click", "right_click_at", "right_click_id")
+-- locator:hover(): the pointer moves to the thing's middle (words found as text: 1 point in from
+-- their start, half way down), with page:hold()'s modifiers. None or two things, or one found by
+-- id or role that a press there does not reach, fail the test.
 by_point("hover", "move_to", "hover_id")
 
 -- locator:click({ x =, y = }): the point is that far from the top-left corner of the thing.
@@ -559,6 +568,9 @@ end
 
 -- ## Doing things to what is found
 
+-- locator:wheel(dx, dy): the wheel turns over the thing's middle (as locator:hover finds it) by
+-- `dx`, `dy` points, 0 where not given (positive moves the content left and up): a box there
+-- scrolls, else the page is told. None or two, or one by id or role out of reach, fail the test.
 function Locator:wheel(dx, dy)
 	local item, x, y = reach(self, "wheel")
 	if item.role == "id" then
@@ -574,9 +586,21 @@ end
 -- first, "back"). The modifiers are those of page:hold(). A double tap that zooms a box goes
 -- over a moment, as a scroll that is animated does: page:idle() moves the clock through it.
 by_point("pinch", "pinch_at", "pinch_id")
+-- locator:smart_magnify(): a double tap with two fingers over the thing's middle (as locator:hover
+-- finds it). A box that zooms changes its zoom over a moment, which page:idle() moves the clock
+-- through. None or two things, or one by id or role a press does not reach, fail the test.
 by_point("smart_magnify", "smart_magnify_at", "smart_magnify_id")
+-- locator:rotate(degrees): the fingers of a trackpad come over the thing's middle (as locator:hover
+-- finds it), turn by `degrees` (counter-clockwise positive) and leave, with page:hold()'s
+-- modifiers. None or two things, or one by id or role a press does not reach, fail the test.
 by_point("rotate", "rotate_at", "rotate_id")
+-- locator:force(stage, pressure): the force of a press on a trackpad over the thing's middle (as
+-- locator:hover finds it): `stage` 0, 1 or 2 (others held to that and cut to a whole), `pressure`
+-- 0 to 1. None or two things, or one by id or role a press does not reach, fail the test.
 by_point("force", "force_at", "force_id")
+-- locator:click_extra(button): the person clicks the thing's middle (as locator:hover finds it)
+-- with mouse button `button`, a whole number from 4 (the first past the third, "back") to 255.
+-- Another number, none or two things, or one by id or role a press does not reach, fail the test.
 by_point("click_extra", "click_extra_at", "click_extra_id")
 
 -- locator:zoom_of(): how many times the size the page gave it the content of the box (found by its
@@ -603,6 +627,9 @@ function Locator:drag_out(x, y)
 	return self.page.raw:drag_out_id(item.id, x, y)
 end
 
+-- locator:scroll_to(y): the wheel over its middle scrolls the box (found by its id) down to `y`,
+-- the page's points from the top of its content, as far as it goes. Not by id, no such box, one
+-- that does not scroll, or one a press at its middle does not reach, fails the test.
 function Locator:scroll_to(y)
 	local item = the_one(self, "scroll_to")
 	if item.role ~= "id" then
@@ -611,6 +638,9 @@ function Locator:scroll_to(y)
 	return self.page.raw:scroll_to(item.id, y)
 end
 
+-- locator:drop_files(paths): files are dropped on the middle of the element (found by its id): the
+-- page is told their `paths`, a list of strings, and nothing more of them. Not by id, no such
+-- element, or one a press at its middle does not reach, fails the test.
 function Locator:drop_files(paths)
 	local item = the_one(self, "drop_files")
 	if item.role ~= "id" then
@@ -619,7 +649,9 @@ function Locator:drop_files(paths)
 	return self.page.raw:drop_files(item.id, paths)
 end
 
--- An address the person drops on this element (`link_dropped` event of the page).
+-- locator:drop_link(url): the person drops the address `url` on the middle of the element (found by
+-- its id): the page's `link_dropped` event, with the text as given (it is not checked). Not by id,
+-- no such element, or one a press at its middle does not reach, fails the test.
 function Locator:drop_link(url)
 	local item = the_one(self, "drop_link")
 	if item.role ~= "id" then
@@ -628,8 +660,9 @@ function Locator:drop_link(url)
 	return self.page.raw:drop_link(item.id, url)
 end
 
--- Files the person gives the page on this element: `{ { name =, data = }, ... }`, dropped (the
--- default) or pasted (`{ source = "paste" }`). The handles the host made, in order.
+-- locator:give_files(files[, { source = }]): the person gives the page `files`, each `{ name =,
+-- data = }` (strings), on the element's middle (found by its id), by `source` "drop" (default) or
+-- "paste"; gives back the handles made, in order. Not by id, out of reach or another source fails.
 function Locator:give_files(files, options)
 	local item = the_one(self, "give_files")
 	if item.role ~= "id" then
@@ -638,7 +671,9 @@ function Locator:give_files(files, options)
 	return self.page.raw:give_files(item.id, files, options and options.source)
 end
 
--- Files dragged from outside the page are over this element.
+-- locator:drag_files_over([count]): `count` files (1 if not given) dragged from outside the page
+-- are over the middle of the element (found by its id); page:drag_files_away() takes them off.
+-- Not by id, no such element, or one a press at its middle does not reach, fails the test.
 function Locator:drag_files_over(count)
 	local item = the_one(self, "drag_files_over")
 	if item.role ~= "id" then
@@ -647,6 +682,9 @@ function Locator:drag_files_over(count)
 	return self.page.raw:drag_files_over(item.id, count or 1)
 end
 
+-- locator:drag_to(other): the person drags from this thing's middle to that of the locator `other`
+-- (words found as text: 1 point in from their start), the button held. None or two things for
+-- either fail the test, as does one by role out of reach, or this one where both are by id.
 function Locator:drag_to(other)
 	local from, x1, y1 = reach(self, "drag_to")
 	local to, x2, y2 = reach(other, "drag_to")
@@ -660,6 +698,9 @@ function Locator:drag_to(other)
 	return self.page.raw:drag_between(x1, y1, x2, y2)
 end
 
+-- locator:fill(text): the field it names holds `text` in place of what it held and has the
+-- keyboard; the page is told it as when a person types it. None or two things, or one that is not a
+-- field (by id: no host field of that name), fail the test; it need not be in reach.
 function Locator:fill(text)
 	local item = the_one(self, "fill")
 	-- A thing found by the page's name for it is filled by that name; a field found by its words or
@@ -676,14 +717,21 @@ end
 
 -- ## Narrowing and reading what is found
 
+-- locator:count(): how many things it names on the page as it is now, 0 where none. It fails only
+-- where its scope (the locator it was found inside) names two or more things.
 function Locator:count()
 	return #resolve(self)
 end
 
+-- locator:exists(): whether it names anything on the page as it is now (`count() > 0`), at once,
+-- with no wait. It fails only where its scope (the locator it was found inside) names two or more.
 function Locator:exists()
 	return #resolve(self) > 0
 end
 
+-- locator:all(): a list of locators, one for each thing it names now, in the page's order (its
+-- `:nth(1)`, `:nth(2)` …), each looking again when it is used. It fails only where its scope (the
+-- locator it was found inside) names two or more things.
 function Locator:all()
 	local all = {}
 	for index = 1, #resolve(self) do
@@ -692,33 +740,50 @@ function Locator:all()
 	return all
 end
 
+-- locator:nth(index): a locator of the `index`th (from 1) of what this one names, in the page's
+-- order, naming nothing where there are fewer. It takes the place of an earlier nth, first or last,
+-- and looks again each time it is used.
 function Locator:nth(index)
 	local copy = locator(self.page, self.kind, self.args, self.scope)
 	copy.pick = index
 	return copy
 end
 
+-- locator:first(): a locator of the first of what this one names, in the page's order, naming
+-- nothing where this names nothing. It takes the place of an earlier nth, first or last, and looks
+-- again each time it is used.
 function Locator:first()
 	local copy = locator(self.page, self.kind, self.args, self.scope)
 	copy.pick = "first"
 	return copy
 end
 
+-- locator:last(): a locator of the last of what this one names, in the page's order, naming
+-- nothing where this names nothing. It takes the place of an earlier nth, first or last, and looks
+-- again each time it is used.
 function Locator:last()
 	local copy = locator(self.page, self.kind, self.args, self.scope)
 	copy.pick = "last"
 	return copy
 end
 
+-- locator:words(): the words of the one thing it names: the run of text, what a screen reader calls
+-- it, a field's label (else its hint), or, found by id, the id itself. None or two fail the test.
 function Locator:words()
 	return the_one(self, "words").words
 end
 
+-- locator:bounds(): `{ x =, y =, w =, h = }`, the box of the one thing it names in the last frame,
+-- in the host's points (words found as text: in the draw list's pixels, the same at the default
+-- `scale` of 1); none or two things fail the test.
 function Locator:bounds()
 	local item = the_one(self, "bounds")
 	return { x = item.x, y = item.y, w = item.w, h = item.h }
 end
 
+-- locator:state(): what a screen reader is told of the one thing it names, `{ checked =, mixed =,
+-- selected =, expanded =, disabled =, value = }`; `{}` for words found as text, fields found by
+-- words or label, and an id it is not told of. None or two things fail the test.
 function Locator:state()
 	local item = the_one(self, "state")
 	return item.state or {}
@@ -727,22 +792,37 @@ end
 -- Locators inside this one's rectangle.
 -- ## Finding things
 
+-- locator:get_by_text(words[, { exact = }]): the runs of words the last frame drew inside this
+-- one's box (their start, 1 point in) that have `words`, a part in either case (`exact`: the whole,
+-- as written). Used while this names two or more things, it fails the test; none, it finds nothing.
 function Locator:get_by_text(words, options)
 	return locator(self.page, "text", { words = words, exact = options and options.exact }, self)
 end
 
+-- locator:get_by_role(role[, options]): what a screen reader is told is a `role` inside this one's
+-- box (top-left, 1 point in), narrowed by `options`: `name` (a part, either case; `exact`: whole),
+-- `level`, `checked`, `selected`, `disabled`, `expanded`. An unknown role fails the test at once.
 function Locator:get_by_role(role, options)
 	return M.__role(self.page, role, options, self)
 end
 
+-- locator:get_by_field(words[, { exact = }]): the host's fields inside this one's box (top-left
+-- corner, 1 point in) whose label or hint has `words`, a part in either case (`exact`: the whole,
+-- as written). Used while this names two or more things, it fails the test; none, it finds nothing.
 function Locator:get_by_field(words, options)
 	return locator(self.page, "field", { words = words, exact = options and options.exact }, self)
 end
 
+-- locator:get_by_label(words[, { exact = }]): the host's fields inside this one's box (top-left
+-- corner, 1 point in) whose label has `words`, a part in either case (`exact`: the whole, as
+-- written). Used while this names two or more things, it fails the test; none, it finds nothing.
 function Locator:get_by_label(words, options)
 	return locator(self.page, "field", { words = words, exact = options and options.exact, label = true }, self)
 end
 
+-- locator:get_by_id(id): the element the page names `id`, where its top-left corner (1 point in) is
+-- inside this one's box, as of the last frame. Used while this names two or more things, it fails
+-- the test; while this names none, it finds nothing.
 function Locator:get_by_id(id)
 	return locator(self.page, "id", { id = id }, self)
 end
@@ -774,78 +854,227 @@ Page.__index = Page
 -- description.
 for _, name in ipairs({
 	-- ## Time and the view
+	-- page:advance(seconds): moves the host's clock `seconds` on, drawing every frame the page wants on
+	-- the way (sixty a second while it moves, its wakes, the caret's blink) and one at the end. Seconds
+	-- that are negative or not finite fail the test.
 	"advance",
+	-- page:step(): moves the clock to the next time the page asked for (a wake, a time to be drawn, the
+	-- next frame of what moves; a frame, 1/60 s, on at the soonest) and draws that frame; whether there
+	-- was one (false: the clock stays). The caret's blink and the scroll bars are not one.
 	"step",
+	-- page:idle(): moves the clock on, drawing a frame at each time the page asks for, until it asks
+	-- for nothing more; how many frames that took. The caret's blink, the scroll bars and what spins
+	-- without end do not keep it; a page that still asks after 10000 frames fails the test.
 	"idle",
+	-- page:now(): the time on the host's clock, seconds: 0 when the page opened unless test.open's `at`
+	-- said another, and moved only by the test.
 	"now",
+	-- page:asks_at(): the earliest time, seconds on the host's clock, the page asked to be woken or
+	-- drawn at; nil when it asked for none. The caret's blink and the scroll bars are not counted.
 	"asks_at",
+	-- page:hide(seconds): the view is out of sight for `seconds` of the host's clock: no frame is
+	-- drawn, the page is woken when it asked, a second after the last wake at the soonest, and what it
+	-- says is done. Seconds that are negative or not finite fail the test.
 	"hide",
+	-- page:resize(w, h): the view is `w` by `h` points from now on.
 	"resize",
+	-- page:zoom(z): the page is drawn `z` times as large as its own points from now on.
 	"zoom",
+	-- page:set_active(on): whether the keyboard is in the page, in the person's window: the page draws
+	-- a caret only while it is.
 	"set_active",
+	-- page:set_terminal_look(look): the terminal draws its cursor and selection as `look` says from
+	-- now on, a table as test.open's `terminal_look` (`caret`, `selection`); what it leaves out is
+	-- unsaid. The page is told only if it changed. A word none of the choices fails the test.
 	"set_terminal_look",
+	-- page:refresh(): the page is asked for itself again now, as a host asks a view shown anew: it
+	-- shows what changed in it with no reply that asked for a frame (a count a timer keeps).
 	"refresh",
+	-- page:settle(): drives the page, the clock standing, until it has nothing more to say, as every
+	-- page method does before it returns. The page ended, its view closed or the page not coming to
+	-- rest fails the test, here and in each of them.
 	"settle",
 
 	-- ## Keys and the pasteboard
+	-- page:press(keys): the person presses the keys `keys` say, as a page writes a command's ("cmd+f",
+	-- "f5", "page_down", "escape", "a"; "mod+s" for the system's main modifier). Keys that are none, or
+	-- an open menu (escape closes it), fail the test.
 	"press",
+	-- page:insert(text): `text` given in one piece to the field or editor that has the keyboard, as an
+	-- input method commits it; no key is pressed. Neither having the keyboard fails the test.
 	"insert",
+	-- page:paste(text): `text` put on the host's pasteboard and cmd+v pressed; an open menu fails the
+	-- test.
 	"paste",
+	-- page:compose(text, start, length[, replace]): an input method composes `text` in the editor that
+	-- has the keyboard (none fails the test), the part of it selected `start` (from 0) and `length`
+	-- long, in UTF-16; `replace` is { start, length } of the document, else what it composed before.
 	"compose",
+	-- page:unmark(): the input method is done: what it composed stays, as typed. With no editor having
+	-- the keyboard it does nothing.
 	"unmark",
+	-- page:pasteboard(): what is on the host's pasteboard, a string: what was copied or cut in the
+	-- page, or what the test pasted; nil when nothing was.
 	"pasteboard",
 
 	-- ## The pointer
+	-- page:click_at(x, y): the person clicks at `x`, `y`, the host's points: the left button pressed
+	-- and let go there with no modifiers (any held are let go). Nothing has to be there.
 	"click_at",
+	-- page:double_click_at(x, y): the person double-clicks at `x`, `y`, the host's points: two presses
+	-- and releases of the left button there, the second counted as the second click, no modifiers held.
 	"double_click_at",
+	-- page:right_click_at(x, y): the person clicks at `x`, `y`, the host's points, with the right
+	-- button, no modifiers held.
 	"right_click_at",
+	-- page:move_to(x, y): the pointer moves to `x`, `y`, the host's points, with the modifiers held.
 	"move_to",
+	-- page:leave(): the pointer leaves the page.
 	"leave",
+	-- page:drag_between(x1, y1, x2, y2): the person drags from `x1`, `y1` to `x2`, `y2`, the host's
+	-- points: the left button pressed at the first, moved to the second in eight steps, let go there.
 	"drag_between",
+	-- page:wheel_at(x, y, dx, dy): the wheel turns over `x`, `y`, the host's points, by `dx` and `dy`
+	-- points, positive moving the content left and up: the box under it scrolls, else the page is told.
 	"wheel_at",
+	-- page:trackpad_at(x, y, dx, dy, phase): the fingers of a trackpad move over `x`, `y`, the host's
+	-- points, by `dx` and `dy` points as page:wheel_at turns. `phase` is "begin", "move", "end" or
+	-- "coast"; another word fails the test.
 	"trackpad_at",
+	-- page:magnify_at(x, y, by, phase): one event of a pinch over `x`, `y`, the host's points: the
+	-- content `1 + by` times as large as at the last. `phase` is "begin", "move" or "end"; another
+	-- word fails the test.
 	"magnify_at",
+	-- page:swipe(dx, dy): a swipe of three fingers, one step: only the sign of `dx` and `dy` counts
+	-- (-1, 0 or 1).
 	"swipe",
+	-- page:dwell(name, x, y): the pointer moves to `x`, `y` points from the top-left corner of the
+	-- element named `name` and rests: the clock moves on until an editor there tells the page of the
+	-- rest, if one does. No element of that name fails the test.
 	"dwell",
+	-- page:hold(mods): the person holds the modifiers `mods` down, no others ("cmd+shift", "" for none;
+	-- cmd, ctrl, alt, shift). Moves, wheels and gestures after it have them; page:release(), a key or a
+	-- click lets them go. A word that is no modifier fails the test.
 	"hold",
+	-- page:release(): the person lets every modifier go.
 	"release",
+	-- page:click_holding(x, y, mods): the person clicks at `x`, `y`, the host's points, with the
+	-- modifiers `mods` held ("cmd+shift", as page:hold takes them); they are still held after it. A
+	-- word that is no modifier fails the test.
 	"click_holding",
+	-- page:scroll_to(name, y): the box named `name` scrolled to `y` of the page's points down, by the
+	-- wheel over its middle. No such box, one that does not scroll, or one a click at its middle does
+	-- not reach, fails the test.
 	"scroll_to",
 
 	-- ## Fields, focus and editors
+	-- page:focus(): where the keyboard is, { kind = "page" | "field" | "editor" | "browser" }; it does
+	-- not say which field, editor or browser.
 	"focus",
+	-- page:field(name): what the host's field named `name` holds, as the person typed it or the page
+	-- filled it; nil both where nothing was written in it and where there is no such field.
 	"field",
+	-- page:focus_editor(name): the keyboard goes into the editor named `name` some way other than a
+	-- click (the tab key, a screen reader), its caret where it was; no such editor fails the test.
 	"focus_editor",
+	-- page:select(name, a, b): the person selects from `a` to `b` (bytes of the text, from 1) of the
+	-- editor named `name`, which takes the keyboard; no such editor, or a place under 1, not whole or
+	-- inside a character, fails the test.
 	"select",
+	-- page:caret_to(name, at): the caret of the editor named `name` goes to `at` (bytes of its text,
+	-- from 1) and the editor takes the keyboard; no such editor, or a place under 1, not whole or
+	-- inside a character, fails the test.
 	"caret_to",
+	-- page:edit(name[, text]): the editor with the keyboard does the command `name` ("undo",
+	-- "select_all", "fold" …); "insert", "find", "replace" and "replace_all" take `text`. An unknown
+	-- command, a missing `text`, or no editor with the keyboard fails the test.
 	"edit",
+	-- page:editor(name): the document of the editor named `name`, { text =, version =, selections =
+	-- { { anchor =, head = }, ... } }, places in bytes of the text from 1 and `version` a count of its
+	-- changes from 0; nil where there is no such editor.
 	"editor",
+	-- page:editor_text(name): the text of the editor named `name`; nil where there is no such editor.
 	"editor_text",
+	-- page:click_gutter(editor, column, line[, button]): the person presses the cell of column `column`
+	-- at line `line` (from 0) of the editor named `editor` at its middle and lets go, button "left"
+	-- (the default), "right" or "middle". No such column, a line not in view, or another button fails.
 	"click_gutter",
+	-- page:hover_gutter(editor, column, line): the pointer moves to the middle of the cell of column
+	-- `column` at line `line` (from 0) of the editor named `editor`; no such column, or a line not in
+	-- view, fails the test.
 	"hover_gutter",
+	-- page:gutter_cell(editor, column, line): the box { x, y, w, h } (host's points, last frame) of the
+	-- cell of column `column` at line `line` (from 0) of the editor named `editor`; nil where the
+	-- editor has no such column or the line is not in view.
 	"gutter_cell",
+	-- page:zone(editor, zone): the box { x, y, w, h } (host's points, last frame) of the gap the editor
+	-- named `editor` keeps open for the zone named `zone`; nil where there is none.
 	"zone",
+	-- page:anchor_rect(editor, name): the box { x, y, w, h } (host's points, last frame) of the range
+	-- the page named `name` in the editor named `editor`; nil where there is no such range or it is not
+	-- on a line that shows.
 	"anchor_rect",
 
 	-- ## Commands and menus
+	-- page:command(name): the person asks for the page's command named `name` from the host's list of
+	-- what the page can be told now; one it does not list, or lists as of no use, fails the test.
 	"command",
+	-- page:command_on(target, name): a screen reader or agent asks for the action `name` the element
+	-- named `target` lists; no such element in what is read, no such action, or one of no use now,
+	-- fails the test.
 	"command_on",
+	-- page:reveal(target[, index]): `target` is to be shown, as a screen reader's move to it or an
+	-- agent's request says: the element named so, or with `index` (from 1) that row of the list, table
+	-- or tree of that name.
 	"reveal",
+	-- page:menu(): the menu the page asked for while it is open, { x =, y =, entries = } (host's
+	-- points); an entry is { title =, keys = (Rust's debug text, or nil), enabled = }, { title =,
+	-- enabled =, paste = } or { separator = true }. nil where no menu is open.
 	"menu",
+	-- page:pick(entry): the person picks an entry of the open menu by its number (from 1, separators
+	-- counted) or its title; no menu open, no entry there, or a separator or one of no use, fails.
 	"pick",
 
 	-- ## Files, links and drags
+	-- page:drop_files(name, paths): files are dropped on the middle of the element named `name`, the
+	-- page told their `paths` (a list of strings); an element there is not, or one a press there does
+	-- not reach, fails the test.
 	"drop_files",
+	-- page:drop_link(name, url): the person drops the address `url` on the middle of the element named
+	-- `name` (the page's `link_dropped`); an element there is not, or one a press there does not
+	-- reach, fails the test.
 	"drop_link",
+	-- page:give_files(name, given[, source]): the person gives the page files, { { name =, data = } },
+	-- on the middle of the element named `name`, `source` "drop" (the default) or "paste"; gives the
+	-- handles made, in order. No such element, one not reached, or another source fails the test.
 	"give_files",
+	-- page:drag_files_over(name, count): `count` files are dragged from outside over the middle of the
+	-- element named `name` (`count` is needed: only the locator's form defaults to 1); an element there
+	-- is not, or one a press there does not reach, fails the test.
 	"drag_files_over",
+	-- page:drag_files_away(): the files dragged over the page go away from it without being dropped.
 	"drag_files_away",
+	-- page:panel(): the panel the page asked for, while it is up: { kind = "pick", multiple = } or
+	-- { kind = "save", name =, type = }; nil where none is up.
 	"panel",
+	-- page:choose_files(given): the person chooses files { { name =, data = }, ... } in the Open panel
+	-- that is up (an empty list turns it away); gives the handles made, in order. No Open panel up
+	-- fails the test.
 	"choose_files",
+	-- page:choose_place([name]): the person chooses a place named `name` in the Save panel that is up
+	-- (nil turns it away); gives its handle, or nil. No Save panel up fails the test.
 	"choose_place",
+	-- page:attach(data): the app's program attaches the bytes `data` (a string) to the page; gives the
+	-- name the page draws them by, "sha256:" and their digest. The page is not told.
 	"attach",
+	-- page:carries(): every drag out of the view handed to the system, oldest first, each { text = |
+	-- path =, url =, x =, y =, rect = }: what it carries, where the pointer was (host's points) and
+	-- the box { x, y, w, h } of the element.
 	"carries",
+	-- page:finish_carry([done]): the system's drag out of the view ends, `done` (true where left out)
+	-- where something took what it carried; the page is told and hears the pointer again.
 	"finish_carry",
+	-- page:links(): the addresses the page asked to open, in order, each one the sandbox let through.
 	"links",
 
 	-- ## The program
@@ -951,33 +1180,45 @@ end
 
 -- ## Finding things
 
+-- page:get_by_text(words[, options]): a locator of the runs of text drawn on the page that have
+-- `words` in them, in either case, or are `words` with `{ exact = true }`. It looks when used; an
+-- act on it fails where it finds none, or more than one.
 function Page:get_by_text(words, options)
 	return locator(self, "text", { words = words, exact = options and options.exact })
 end
 
+-- page:get_by_role(role[, options]): a locator of what is read with role `role` ("button", "field",
+-- "link" …), narrowed by `name` (matched as get_by_text's words), `exact`, `level`, `checked`,
+-- `selected`, `disabled`, `expanded`. An unknown role fails here; an act on none or several fails.
 function Page:get_by_role(role, options)
 	return M.__role(self, role, options, nil)
 end
 
+-- page:get_by_field(words[, options]): a locator of the fields whose label or hint has `words` in
+-- it, in either case, or is `words` with `{ exact = true }`. It looks when used; an act on it fails
+-- where it finds none, or more than one.
 function Page:get_by_field(words, options)
 	return locator(self, "field", { words = words, exact = options and options.exact })
 end
 
+-- page:get_by_label(words[, options]): a locator of the fields whose label (not hint) has `words`
+-- in it, in either case, or is `words` with `{ exact = true }`. It looks when used; an act on it
+-- fails where it finds none, or more than one.
 function Page:get_by_label(words, options)
 	return locator(self, "field", { words = words, exact = options and options.exact, label = true })
 end
 
+-- page:get_by_id(id): a locator of the element the page names `id`, found where it has a box in the
+-- last frame. It looks when used; an act on it fails where there is no such element.
 function Page:get_by_id(id)
 	return locator(self, "id", { id = id })
 end
 
 -- ## Time and the view
 
--- Waits, at most `within` seconds, for `fn()` to be true, giving the page and its program the time
--- between looks. The page's view being over (its program closed it, showed another, lent the
--- terminal) does not end the wait: what the program does next is what `fn` may be waiting for, and a
--- program goes on after its `serve` on its own time. If it never comes, the failure says the view
--- is over.
+-- page:wait_for(fn[, options]): calls `fn` until it gives true, between looks moving the clock a
+-- frame and giving the program up to 20 ms; at most `options.within` seconds of the machine's time
+-- (test.open's `within`, 5 unless said), then fails the test. A view that is over does not end it.
 function Page:wait_for(fn, options)
 	local within = options and options.within or self.within
 	local deadline = native.clock() + within
@@ -995,6 +1236,9 @@ function Page:wait_for(fn, options)
 	end
 end
 
+-- page:reopen(): the page is put away and opened again with the same options and its program, still
+-- running, as a terminal opens a view again for its program. A program on a pty (`command`, a Cargo
+-- package) fails the test: open the page again with test.open.
 function Page:reopen()
 	return self.raw:reopen()
 end
@@ -1160,6 +1404,8 @@ local function need_value(self, matcher)
 	end
 end
 
+-- expect(value):to_be(expected): the value is `expected` itself (`rawequal`), so two tables with
+-- the same contents are not the same. Looked at once; a failure says the value received.
 function Expect:to_be(expected)
 	need_value(self, "to_be")
 	local detail
@@ -1169,22 +1415,30 @@ function Expect:to_be(expected)
 	return value_check(self, rawequal(self.subject, expected), "expected " .. inspect(self.subject) .. " to be " .. inspect(expected), detail)
 end
 
+-- expect(value):to_equal(expected): the value equals `expected`, a table key by key at every depth
+-- and anything else as by `to_be`. Looked at once; a failure says the path to the first difference
+-- (`value["b"][2] is 3, expected 4`) and both values.
 function Expect:to_equal(expected)
 	need_value(self, "to_equal")
 	local found = difference(self.subject, expected)
 	return value_check(self, found == nil, "expected values to be equal", found and ("difference: " .. found .. "\nreceived " .. inspect(self.subject) .. "\nexpected " .. inspect(expected)))
 end
 
+-- expect(value):to_be_truthy(): the value is neither nil nor false (0 and "" pass). Looked at once.
 function Expect:to_be_truthy()
 	need_value(self, "to_be_truthy")
 	return value_check(self, self.subject and true or false, "expected " .. inspect(self.subject) .. " to be truthy")
 end
 
+-- expect(value):to_be_nil(): the value is nil (`false` is not). Looked at once.
 function Expect:to_be_nil()
 	need_value(self, "to_be_nil")
 	return value_check(self, self.subject == nil, "expected " .. inspect(self.subject) .. " to be nil")
 end
 
+-- expect(value):to_contain(item): the string has `item` in it as plain text, case kept, or the list
+-- has an element that does (a string) or that equals `item` by `to_equal`. Looked at once; another
+-- kind of value fails, under `.never` too.
 function Expect:to_contain(item)
 	need_value(self, "to_contain")
 	local subject = self.subject
@@ -1209,12 +1463,16 @@ function Expect:to_contain(item)
 	return value_check(self, has, "expected " .. inspect(subject) .. " to contain " .. inspect(item))
 end
 
+-- expect(value):to_match(pattern): `tostring` of the value has a match of Lua's `pattern` anywhere
+-- in it (`^` and `$` anchor it). Looked at once.
 function Expect:to_match(pattern)
 	need_value(self, "to_match")
 	local text = tostring(self.subject)
 	return value_check(self, string.find(text, pattern) ~= nil, "expected " .. inspect(self.subject) .. " to match the pattern " .. inspect(pattern))
 end
 
+-- expect(value):to_have_length(length): `#` of the string (its bytes) or of the list is `length`.
+-- Looked at once; another kind of value fails, under `.never` too.
 function Expect:to_have_length(length)
 	need_value(self, "to_have_length")
 	local subject = self.subject
@@ -1225,6 +1483,9 @@ function Expect:to_have_length(length)
 	return value_check(self, actual == length, string.format("expected a length of %d, received %d", length, actual or -1))
 end
 
+-- expect(value):to_be_close_to(number, digits): the value is a number within 0.5 * 10^-digits of
+-- `number` (`digits` is 2 if not given). Looked at once; under `.never` a value that is no number
+-- passes.
 function Expect:to_be_close_to(number, digits)
 	need_value(self, "to_be_close_to")
 	digits = digits or 2
@@ -1233,6 +1494,9 @@ function Expect:to_be_close_to(number, digits)
 	return value_check(self, ok, string.format("expected %s to be within %g of %s", inspect(self.subject), tolerance, inspect(number)))
 end
 
+-- expect(value):to_throw(words): the function, called once with no arguments, raises an error, and
+-- `tostring` of it has `words` in it as plain text if they are given. Looked at once; a value that
+-- is no function fails, under `.never` too; a failure says what it returned or threw.
 function Expect:to_throw(words)
 	need_value(self, "to_throw")
 	if type(self.subject) ~= "function" then
@@ -1269,6 +1533,9 @@ local function says(page, words, across)
 	return page.raw:says(words)
 end
 
+-- expect(page):to_say(words, options): a run drawn in the last frame has `words` in it, plain, case
+-- kept; `{ across = true }` joins runs with spaces. Of a locator, a thing found has them (one of
+-- `get_by_id`, in its name). Looked at again for `within` seconds if the page has its own program.
 function Expect:to_say(words, options)
 	local kind = kind_of(self.subject)
 	if kind == "locator" then
@@ -1295,6 +1562,9 @@ function Expect:to_say(words, options)
 	return expectation(self, ok, (not ok) and detail or nil, string.format("expected the page to say %q", words))
 end
 
+-- expect(page):to_have_called(method, params): the page has sent a call of `method`, if `params`
+-- are given one with params equal by `to_equal` (`print` is no call). Looked at again for `within`
+-- seconds if the page has its own program; `.never` passes at the first look that finds none.
 function Expect:to_have_called(method, params)
 	local page = need_page(self, "to_have_called")
 	local ok, detail = eventually(self, function()
@@ -1327,6 +1597,9 @@ function Expect:to_have_called(method, params)
 	return expectation(self, ok, (not ok) and detail or nil, string.format("expected the page to have called %q", method))
 end
 
+-- expect(page):to_have_subscribed(topic): the page has subscribed to `topic`, even if it has
+-- cancelled it since. Looked at again for `within` seconds if the page has its own program; a
+-- failure says no more.
 function Expect:to_have_subscribed(topic)
 	local page = need_page(self, "to_have_subscribed")
 	local ok = eventually(self, function()
@@ -1335,6 +1608,9 @@ function Expect:to_have_subscribed(topic)
 	return expectation(self, ok, nil, string.format("expected the page to have subscribed to %q", topic))
 end
 
+-- expect(page):to_have_link(url): the page has asked to open `url`, exactly as written, and the
+-- sandbox let it through. Looked at again for `within` seconds if the page has its own program; a
+-- failure lists the links it opened.
 function Expect:to_have_link(url)
 	local page = need_page(self, "to_have_link")
 	local ok, detail = eventually(self, function()
@@ -1348,6 +1624,9 @@ function Expect:to_have_link(url)
 	return expectation(self, ok, (not ok) and detail or nil, string.format("expected the page to have opened the link %q", url))
 end
 
+-- expect(page):to_have_focus(name): the keyboard is in the field, editor or browser named `name`,
+-- or, for "page", in none of them. Looked at again for `within` seconds if the page has its own
+-- program; a failure says only the kind of thing the keyboard is in.
 function Expect:to_have_focus(id)
 	local page = need_page(self, "to_have_focus")
 	local ok, detail = eventually(self, function()
@@ -1356,6 +1635,8 @@ function Expect:to_have_focus(id)
 	return expectation(self, ok, (not ok) and detail or nil, string.format("expected the keyboard to be at %s", inspect(id)))
 end
 
+-- expect(page):to_be_closed(): the page has asked to be closed. Looked at again for `within`
+-- seconds if the page has its own program; a failure says no more.
 function Expect:to_be_closed()
 	local page = need_page(self, "to_be_closed")
 	local ok = eventually(self, function()
@@ -1400,6 +1681,9 @@ local function on_locator(self, matcher, expected, test, one)
 	return expectation(self, ok, (not ok) and detail or nil, string.format(expected, describe_locator(loc)))
 end
 
+-- expect(locator):to_exist(): the locator finds one thing or more on the page as it is now. Looked
+-- at again for `within` seconds if the page has its own program; a failure says what the page has
+-- and says.
 function Expect:to_exist()
 	local loc = need_locator(self, "to_exist")
 	local ok, detail = eventually(self, function()
@@ -1408,6 +1692,8 @@ function Expect:to_exist()
 	return expectation(self, ok, (not ok) and detail or nil, "expected " .. describe_locator(loc) .. " to exist")
 end
 
+-- expect(locator):to_have_count(count): the locator finds exactly `count` things. Looked at again
+-- for `within` seconds if the page has its own program; a failure says how many it found.
 function Expect:to_have_count(count)
 	local loc = need_locator(self, "to_have_count")
 	local ok, detail = eventually(self, function()
@@ -1417,18 +1703,27 @@ function Expect:to_have_count(count)
 	return expectation(self, ok, (not ok) and detail or nil, string.format("expected %s to match %d things", describe_locator(loc), count))
 end
 
+-- expect(locator):to_be_checked(): the one thing found is checked, as a screen reader is told (a
+-- mixed checkbox is not). Looked at again for `within` seconds if the page has its own program;
+-- under `.never`, none or several found passes.
 function Expect:to_be_checked()
 	return on_locator(self, "to_be_checked", "expected %s to be checked", function(item)
 		return item.state ~= nil and item.state.checked == true
 	end)
 end
 
+-- expect(locator):to_be_selected(): the one thing found is selected (the tab in front, the row
+-- picked), as a screen reader is told. Looked at again for `within` seconds if the page has its own
+-- program; under `.never`, none or several found passes.
 function Expect:to_be_selected()
 	return on_locator(self, "to_be_selected", "expected %s to be selected", function(item)
 		return item.state ~= nil and item.state.selected == true
 	end)
 end
 
+-- expect(locator):to_be_disabled(): the one thing found is disabled, as a screen reader is told;
+-- what `get_by_text`, `get_by_field` or `get_by_label` finds never is. Looked at again for `within`
+-- seconds if the page has its own program; under `.never`, none or several found passes.
 function Expect:to_be_disabled()
 	return on_locator(self, "to_be_disabled", "expected %s to be disabled", function(item)
 		return item.state ~= nil and item.state.disabled == true
@@ -1451,6 +1746,9 @@ local function value_of(loc, item)
 	return item.state and item.state.value
 end
 
+-- expect(locator):to_have_value(value): the one thing found holds `value` (`==`): a field's text
+-- ("" if not written in), else what a progress or slider shows ("40%"); waits as `to_exist` does.
+-- Finding none or several, or a thing with no value, fails under `.never` too.
 function Expect:to_have_value(value)
 	local loc = need_locator(self, "to_have_value")
 	-- The value is no part of the format.
@@ -1471,6 +1769,9 @@ function Expect:to_have_value(value)
 	end, true)
 end
 
+-- expect(locator):to_be_reachable(): a press at the middle of the one thing found reaches it, not
+-- what covers it; one of `get_by_text`, `get_by_field`, `get_by_label` or with no name always is.
+-- Waits as `to_exist` does; under `.never`, none or several found passes.
 function Expect:to_be_reachable()
 	return on_locator(self, "to_be_reachable", "expected %s to be reachable by a press", function(item)
 		return item.reachable == true
