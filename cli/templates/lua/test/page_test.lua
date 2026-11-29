@@ -27,8 +27,8 @@ test("the clock shows what the program pushes", function()
 end)
 
 test("the app's own program answers the page", function()
-	-- With no `calls`, the page speaks to the app's own program (src/program/app.lua), which runs in
-	-- this process, with its own time.
+	-- With no `calls`, the page speaks to the app's own program, with its own time: one in Lua runs in
+	-- this process, and one in Rust is built once and run as a terminal runs it.
 	local page = test.open()
 	page:get_by_role("button", { name = "Greet" }):click()
 	expect(page):to_say("Hello, pencere!")

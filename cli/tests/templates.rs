@@ -66,6 +66,20 @@ fn the_lua_projects_are_made_with_the_layout_and_build_into_dist_and_run() {
     }
 }
 
+/// A Rust project of `pencere new`, built against this checkout: the registry does not have the
+/// versions of the crates the checkout is at.
+fn patched(project: &Path) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let manifest = project.join("Cargo.toml");
+    let mut text = fs::read_to_string(&manifest).expect("a manifest");
+    text.push_str(&format!(
+        "\n[patch.crates-io]\npencere = {{ path = {:?} }}\npencere-wire = {{ path = {:?} }}\n",
+        root.join("program"),
+        root.join("wire")
+    ));
+    fs::write(&manifest, text).expect("a manifest is written");
+}
+
 /// `pencere test` in `directory`, with the runner of tests the workspace builds beside the command.
 fn tested(directory: &Path) -> (bool, String) {
     let runner = Path::new(env!("CARGO_BIN_EXE_pencere")).with_file_name("pencere-test");
@@ -77,6 +91,9 @@ fn tested(directory: &Path) -> (bool, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_pencere"))
         .args(["test", "--reporter", "tap"])
         .env("PENCERE_TEST", &runner)
+        // A Cargo package is built by the run, from what cargo already has: the gate does not go
+        // out to the network.
+        .env("CARGO_NET_OFFLINE", "true")
         .current_dir(directory)
         .stdin(Stdio::null())
         .output()
@@ -101,10 +118,14 @@ fn the_tests_a_project_comes_with_pass_under_pencere_test() {
             vec!["new", "hello", "--lang", "ts", "--page", "lua"],
             2,
         ),
+        ("rust", vec!["new", "hello", "--lang", "rust"], 3),
     ] {
         let directory = fresh(name);
         let (made, said) = pencere(&directory, &arguments);
         assert!(made, "{name}: {said}");
+        if name == "rust" {
+            patched(&directory.join("hello"));
+        }
         let (passed, said) = tested(&directory.join("hello"));
         assert!(passed, "{name}: {said}");
         assert!(said.contains(&format!("1..{count}")), "{name}: {said}");
