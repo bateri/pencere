@@ -12,6 +12,7 @@
 local core = require("./core")
 local theme = require("./theme")
 local fuzzy = require("@pencere/fuzzy")
+local keys = require("@pencere/keys")
 local layers = require("./layers")
 local glyphs = require("./look")
 
@@ -48,6 +49,56 @@ local function count_of(props)
 	return props.count or #props.items
 end
 
+-- Whether the cursor may be on `item`: a heading (`selectable = false`) is no row the cursor stops on, the
+-- keys go past it and a press on it chooses nothing. A row the page has not read yet is one.
+local function selectable(item)
+	return item == nil or item.selectable ~= false
+end
+
+-- Whether `item` may be opened or marked: one that is `enabled = false` holds the cursor, as a listbox's
+-- option that is turned off can be reached and cannot be chosen, and is neither.
+local function enabled(item)
+	return item == nil or item.enabled ~= false
+end
+
+-- The key of the first of `items` that the cursor may be on (each has a `key`), nil where none is.
+local function first_selectable(items)
+	for _, item in items do
+		if selectable(item) then
+			return item.key
+		end
+	end
+	return nil
+end
+lists.first_selectable = first_selectable
+
+-- What a key event is to a list, by the page's `key_map` (`{ j = "down", space = "open", ["ctrl+n"] =
+-- "down" }`: a key's name or keys written as a shortcut is, and what it does): the name the key goes by
+-- (a move: "up", "down", "home", "end", "page_up" or "page_down"; "open", "enter" or the key's own name where nothing maps it), and the
+-- key as the page wrote it, which `open` says it was opened with. nil where the list does not take it:
+-- a key held with command, control or alt is the page's unless it is a shortcut of the `key_map`.
+local function key_name(props, event)
+	local map = props.key_map
+	if map ~= nil then
+		for words, name in map do
+			if string.find(words, "+", 2, true) ~= nil and keys.matches(event, words) then
+				return name, words
+			end
+		end
+	end
+	local mods = event.mods or {}
+	if mods.command or mods.control or mods.alt then
+		return nil
+	end
+	local words = event.key == " " and "space" or event.key
+	local name = map ~= nil and (map[event.key] or (event.key == " " and map.space or nil)) or nil
+	if name ~= nil then
+		return name, words
+	end
+	return event.key, words
+end
+lists.key_name = key_name
+
 -- The rows of a list as the page draws them: all of one height, with `inset` points around them.
 local function rows_of(u, props)
 	local height = props.height or u.theme.size.row
@@ -74,6 +125,12 @@ local FIELD_TEXT = 8
 local function aligned_pad(around, inset)
 	return math.max(around + FIELD_TEXT - inset, 0)
 end
+
+-- What a row that is a heading says where the page's `row` does not: its title, quiet and small.
+local function heading_words(t, item)
+	return pencere.text(item.title or tostring(item.key)):text_size(t.text.small):color(t.ink_quiet):truncate():grow(1):min_w(0)
+end
+lists.heading_words = heading_words
 
 -- Why the `icon` of an item is none (`look.check`), or nil: the rows the library draws put it before the title.
 local function icons_check(items)
@@ -104,6 +161,24 @@ end
 
 local MOVES = { up = true, down = true, home = true, ["end"] = true, page_up = true, page_down = true }
 
+-- The place from `to` on, going the way `step` says (1 or -1), that the cursor may be on: round the ends
+-- of the list where `wrap`, nil where there is none.
+local function onward(props, count, to, step, wrap)
+	local at = to
+	for _ = 1, count do
+		if selectable(props.items[at]) then
+			return at
+		end
+		at = at + step
+		if wrap then
+			at = (at - 1) % count + 1
+		elseif at < 1 or at > count then
+			return nil
+		end
+	end
+	return nil
+end
+
 -- Moves the cursor of the list in `mount` as `name` says ("up", "down", "home", "end", "page_up",
 -- "page_down"), scrolls it into view and says what came of it: the reply and the `select` action, or
 -- false where it stayed.
@@ -131,10 +206,17 @@ local function move(u, mount, name)
 	else
 		to = at and at - page or count
 	end
-	if props.wrap and (name == "down" or name == "up") then
+	local wrap = props.wrap and (name == "down" or name == "up")
+	if wrap then
 		to = (to - 1) % count + 1
 	end
 	to = math.min(math.max(to, 1), count)
+	-- A heading is passed by: on to the next row that the cursor may be on, and back where there is none.
+	local step = (name == "up" or name == "page_up" or name == "end") and -1 or 1
+	to = onward(props, count, to, step, wrap) or (not wrap and onward(props, count, to, -step, false)) or nil
+	if to == nil then
+		return false
+	end
 	local item = props.items[to]
 	if item == nil then
 		return false
@@ -156,19 +238,28 @@ lists.move = move
 -- each side of every row's ground, which has round corners (`radius`, the theme's `chip` by default)
 -- where there is an inset; a list with none is as wide as it is and its rows are square). `items` are the rows' data, each with a
 -- stable `key` (or `props.key(item)` says it); `row(item, index, look)` makes what is in a row, where
--- `look` is `{ selected, hovered, marked, focused }` (the list draws the ground of the row, the
--- host-friendly role and the pointer's answers), and with no `row` a row says the item's `icon` (a
--- glyph's name), `title`, `detail` and `hint`. `state.cursor` is the key of the row chosen and `state.marks` a set of the keys marked
+-- `look` is `{ selected, hovered, marked, focused, current, index, level, expanded }` (the list draws the ground of the row, the
+-- host-friendly role and the pointer's answers; `current` is whether the row is the page's `current`,
+-- the key of the item it calls the one it has open, which is not the one the cursor is on; `level` and
+-- `expanded` are the item's, where it has them), and with no `row` a row says the item's `icon` (a
+-- glyph's name), `title`, `detail` and `hint`. An item's `tip` is what its row says while the pointer
+-- rests on it and its `carry` what a drag of it out of the view hands to the system, as a tab's. An item
+-- with `selectable = false` is a heading: the cursor and the keys go past it, a press on it chooses
+-- nothing, and a screen reader hears a group named for it. One with `enabled = false` is dim and holds the cursor,
+-- and is neither opened nor marked. `state.cursor` is the key of the row chosen and `state.marks` a set of the keys marked
 -- (with `multi`): both are the page's where it gives `state`.
 --
--- The pointer chooses a row as it goes down on it (`select`), a second press opens it (`open`) and
+-- The pointer chooses a row as it goes down on it (`select`, on the row chosen already too), a second press opens it (`open`) and
 -- the right button asks for its menu (`context { key, at }`); the command or control key held marks or
 -- unmarks it. A list that has the keyboard goes with the arrow keys, page up and down, home and end
--- (`props.key_map` maps others: `{ j = "down", k = "up" }`), opens with enter (`open { how = "key" }`)
--- and marks with the space bar. `focusable = false` leaves the keyboard where it is (a palette's
+-- (`props.key_map` maps others: `{ j = "down", k = "up" }`, and keys held with a modifier, written as a
+-- shortcut: `{ ["ctrl+n"] = "down", ["ctrl+p"] = "up" }`; a key held with command, control or alt that it
+-- does not map is the page's), opens with enter (`open { how = "key", with = "enter" }`: `with` is
+-- the key that opened it, as the page wrote it in `key_map` where it mapped it to `"open"`, so that
+-- the page tells opening from opening and going on: `{ space = "open" }` gives the space bar this) and marks with the space bar,
+-- which opens nothing unless the page says so. `focusable = false` leaves the keyboard where it is (a palette's
 -- field). `active` says it has the keyboard when it has not (the palette's field has it), and
--- `hover_selects` has the cursor follow the pointer, and then every press says `select`, on the row
--- chosen already too. Rows the page has not read yet (`count` past
+-- `hover_selects` has the cursor follow the pointer. Rows the page has not read yet (`count` past
 -- the rows of `items`, which hold a place with nil) say `need { first, last }` as they come into view.
 -- An item's `checked` (true or false) is said to a screen reader of a row whose `role` is a checkbox.
 -- `scrollbar` is `"auto"` (the system's) or `"none"`: a list with no bar.
@@ -186,6 +277,22 @@ local List = core.component("list", {
 		local bad = core.scrollbar_check(props, "a list")
 		if bad then
 			return bad
+		end
+		if props.key_map ~= nil then
+			if type(props.key_map) ~= "table" then
+				return "a list's key_map is a table of keys and what they do: { j = \"down\", [\"ctrl+n\"] = \"down\" }"
+			end
+			for words in props.key_map do
+				if type(words) ~= "string" then
+					return "a list's key_map names its keys in words: { j = \"down\", [\"ctrl+n\"] = \"down\" }"
+				end
+				if string.find(words, "+", 2, true) ~= nil then
+					local parsed, why = keys.parse(words)
+					if parsed == nil then
+						return "a list's key_map has keys that are not keys: " .. words .. " (" .. tostring(why) .. ")"
+					end
+				end
+			end
 		end
 		if props.row == nil then
 			return icons_check(props.items)
@@ -211,12 +318,24 @@ local List = core.component("list", {
 			end
 			local key = key_of(props, item)
 			local part = u:part(id, "row", key)
-			local selected = key == state.cursor
-			local over = u:hovered(part)
-			local look = { selected = selected, hovered = over, marked = state.marks[key] == true, focused = has_keys, index = index }
+			local heading = item.selectable == false
+			local selected = not heading and key == state.cursor
+			local over = not heading and u:hovered(part)
+			local look = {
+				selected = selected,
+				hovered = over,
+				marked = state.marks[key] == true,
+				focused = has_keys,
+				current = props.current ~= nil and key == props.current,
+				index = index,
+				level = item.level,
+				expanded = item.expanded,
+			}
 			local content
 			if props.row ~= nil then
 				content = props.row(item, index, look)
+			elseif heading then
+				content = heading_words(t, item)
 			else
 				content = pencere.div():row():items_center():gap(8):w_full()
 				if item.icon ~= nil then
@@ -239,9 +358,6 @@ local List = core.component("list", {
 				ground = t.hover
 			end
 			local row = pencere.div()
-				:press(part)
-				:role(props.role or "option")
-				:selected(selected)
 				:label(item.label or item.title or tostring(key))
 				:h(height)
 				:no_shrink()
@@ -250,6 +366,12 @@ local List = core.component("list", {
 				:items_center()
 				:bg(ground)
 				:child(content)
+			if heading then
+				-- A heading answers no press: a screen reader hears it as a group of the name it has.
+				row:id(part):role("group")
+			else
+				row:press(part):role(props.role or "option"):selected(selected)
+			end
 			-- The ground of a row stands inside the inset on its sides too, as the rows do above and below,
 			-- and its corners are round (the theme's `chip`'s unless `radius` says): a row chosen is a
 			-- pill in the list, and in a card with round corners it stays inside them. A list with no
@@ -265,7 +387,7 @@ local List = core.component("list", {
 			if radius ~= nil then
 				row:rounded(radius)
 			end
-			if props.positions ~= false then
+			if not heading and props.positions ~= false then
 				row:position(index, count_of(props))
 			end
 			if item.level ~= nil then
@@ -280,6 +402,10 @@ local List = core.component("list", {
 			if item.enabled == false then
 				row:opacity(0.5)
 			end
+			if item.carry ~= nil then
+				row:carry(item.carry)
+			end
+			u:tip(row, item.tip)
 			return row
 		end)
 	end,
@@ -288,13 +414,15 @@ local List = core.component("list", {
 			return nil
 		end
 		local mods = event.mods or {}
+		local at = index_of(props, count_of(props), key)
+		local item = at and props.items[at]
 		if event.button == "right" then
 			state.cursor = key
 			return true, { kind = "context", key = key, at = { x = event.x, y = event.y } }
 		elseif event.button ~= "left" then
 			return false
 		end
-		if (mods.command or mods.control) and props.multi then
+		if (mods.command or mods.control) and props.multi and enabled(item) then
 			state.marks[key] = (not state.marks[key]) or nil
 			local marked = {}
 			for marked_key in state.marks do
@@ -302,18 +430,14 @@ local List = core.component("list", {
 			end
 			return true, { kind = "mark", marked = marked }
 		end
-		local changed = state.cursor ~= key
 		state.cursor = key
-		if event.count == 2 then
+		if event.count == 2 and enabled(item) then
 			return true, { kind = "open", key = key, how = "pointer" }
 		end
-		-- Where the cursor follows the pointer, the row is chosen before the press comes (and the
-		-- first is chosen with none at all): the press is still the choice, or a palette would pick
-		-- only at a second press.
-		if changed or props.hover_selects then
-			return true, { kind = "select", key = key, how = "pointer" }
-		end
-		return true
+		-- The press is the choice, on the row chosen already too (where the cursor follows the pointer,
+		-- the row is chosen before the press comes, and a palette would pick only at a second press
+		-- otherwise).
+		return true, { kind = "select", key = key, how = "pointer" }
 	end,
 	reveal = function(u, id, props, state, part, key, event)
 		-- The row `index` (from 1) of this list, as the whole list numbers them: scrolled into view, so
@@ -330,7 +454,7 @@ local List = core.component("list", {
 		end
 		reveal(u, id, props, index)
 		local item = props.items[index]
-		if item == nil then
+		if item == nil or not selectable(item) then
 			return true
 		end
 		state.cursor = key_of(props, item)
@@ -348,19 +472,24 @@ local List = core.component("list", {
 		return nil
 	end,
 	key = function(u, id, props, state, event, part)
-		local mods = event.mods or {}
-		if mods.command or mods.control or mods.alt then
+		local name, with = key_name(props, event)
+		if name == nil then
 			return nil
 		end
-		local name = (props.key_map and props.key_map[event.key]) or event.key
 		if MOVES[name] then
 			return move(u, u.mounts[id], name)
 		end
 		local count = count_of(props)
 		local at = index_of(props, count, state.cursor)
-		if name == "enter" and at then
-			return true, { kind = "open", key = state.cursor, how = "key" }
-		elseif event.key == " " and props.multi and at then
+		if (name == "enter" or name == "open") and at then
+			if not enabled(props.items[at]) then
+				return false
+			end
+			return true, { kind = "open", key = state.cursor, how = "key", with = with }
+		elseif name == " " and props.multi and at then
+			if not enabled(props.items[at]) then
+				return false
+			end
 			state.marks[state.cursor] = (not state.marks[state.cursor]) or nil
 			local marked = {}
 			for marked_key in state.marks do
@@ -414,6 +543,20 @@ lists.list = List
 -- Past this many items a search is made a step at a time, as the person types, and not at once.
 local ALL_AT_ONCE = 3000
 
+-- The row of the list that a palette or a picker stands on, for `item` of the page's: what the list reads
+-- of an item (its `selectable`, `tip` and `carry`), and the item itself as `source`.
+local function list_row(item, positions)
+	return {
+		key = item.key,
+		label = item.title,
+		source = item,
+		positions = positions,
+		selectable = item.selectable,
+		tip = item.tip,
+		carry = item.carry,
+	}
+end
+
 -- The items of the palette that its query is in, best first: `{ key, source = item, positions }`.
 -- Kept for as long as the query and the items stay as they are.
 local function found(u, id, props, state)
@@ -427,16 +570,16 @@ local function found(u, id, props, state)
 	local items = props.items
 	if type(props.filter) == "function" then
 		for _, item in props.filter(query, items) do
-			table.insert(rows, { key = item.key, label = item.title, source = item })
+			table.insert(rows, list_row(item))
 		end
 	elseif query == "" then
 		for index = 1, math.min(#items, props.limit or 200) do
 			local item = items[index]
-			table.insert(rows, { key = item.key, label = item.title, source = item })
+			table.insert(rows, list_row(item))
 		end
 	elseif #items <= ALL_AT_ONCE then
 		for _, match in fuzzy.filter(query, items, { text = "title", limit = props.limit or 200 }) do
-			table.insert(rows, { key = match.item.key, label = match.item.title, source = match.item, positions = match.positions })
+			table.insert(rows, list_row(match.item, match.positions))
 		end
 	else
 		if kept ~= nil and kept.search ~= nil then
@@ -448,7 +591,7 @@ local function found(u, id, props, state)
 		local function collect()
 			table.clear(rows)
 			for _, match in search:results() do
-				table.insert(rows, { key = match.item.key, label = match.item.title, source = match.item, positions = match.positions })
+				table.insert(rows, list_row(match.item, match.positions))
 			end
 			return true
 		end
@@ -464,8 +607,8 @@ end
 
 -- A palette: a field and under it the items that its query is in (fuzzily: `@pencere/fuzzy`; with
 -- `filter`, a function (query, items) → items, the page's own way: its modes, its prefixes), the
--- best first, the first one chosen. `items` are `{ key, title, hint, keys, enabled, icon }` (commands,
--- files …): pass the same table while they are the same (or `version`), or the search is made again
+-- best first, the first one chosen. `items` are `{ key, title, hint, keys, enabled, icon, selectable, tip, carry }`
+-- (commands, files …; a list's items, a heading among them: its `selectable = false`): pass the same table while they are the same (or `version`), or the search is made again
 -- at every frame. Over a few thousand items the search goes on a step to a frame while the person
 -- types. `state` is `{ query, cursor }`: the page keeps it (a palette opened again has its query
 -- selected, so that typing replaces it) and puts the query in it to make one open on a word. The
@@ -477,7 +620,10 @@ end
 -- points around the rows (4). On the cells of a terminal (`pencere.draws().cells`) a row is the theme's
 -- row, which is one, and there is no inset, unless the page says: a row of 32 points is two rows of
 -- cells, and four points are none.
--- `scrollbar` is `"auto"` (the system's) or `"none"`: a palette with no bar.
+-- `scrollbar` is `"auto"` (the system's) or `"none"`: a palette with no bar. `row(item, index, look)`
+-- makes what is in a row as a list's does (`item` is the page's, `look.positions` where the query is in
+-- its title: `fuzzy.spans` draws them), `current` is the key of the item that is the page's current and
+-- `key_map` the keys of its own, written as a list's: `{ ["ctrl+n"] = "down", ["ctrl+p"] = "up" }`.
 local Palette = core.component("palette", {
 	state = function()
 		return { query = "", cursor = nil, field = { value = "" } }
@@ -504,7 +650,7 @@ local Palette = core.component("palette", {
 			end
 		end
 		if at == nil then
-			state.cursor = rows[1] and rows[1].key or nil
+			state.cursor = first_selectable(rows)
 		end
 		local select_first = not state.opened
 		state.opened = true
@@ -554,8 +700,16 @@ local Palette = core.component("palette", {
 				pad = cells and 10 or aligned_pad(8, inset),
 				label = props.label,
 				scrollbar = props.scrollbar,
-				row = function(item, _, look)
+				current = props.current,
+				key_map = props.key_map,
+				row = function(item, index, look)
 					local source = item.source
+					look.positions = item.positions
+					if props.row ~= nil then
+						return props.row(source, index, look)
+					elseif source.selectable == false then
+						return heading_words(t, source)
+					end
 					local title = pencere.text(source.title):truncate():grow(1):min_w(0)
 					if item.positions ~= nil then
 						title = pencere.rich(fuzzy.spans(source.title, item.positions, { color = "accent", weight = 700 }))
@@ -605,9 +759,9 @@ local Palette = core.component("palette", {
 		return true, { kind = "dismiss" }
 	end,
 	key = function(u, id, props, state, event)
-		local mods = event.mods or {}
+		local name = key_name(props, event)
 		local list = u.mounts[u:name(id, "list")]
-		if event.key == "enter" and not mods.command and not mods.control and not mods.alt then
+		if name == "enter" or name == "open" then
 			for _, row in state.found and state.found.rows or {} do
 				if row.key == state.cursor then
 					if row.source.enabled == false then
@@ -617,11 +771,11 @@ local Palette = core.component("palette", {
 				end
 			end
 			return false
-		elseif MOVES[event.key] and not (mods.command or mods.control or mods.alt) and event.key ~= "home" and event.key ~= "end" then
+		elseif MOVES[name] and name ~= "home" and name ~= "end" then
 			if list == nil then
 				return false
 			end
-			local reply = move(u, list, event.key)
+			local reply = move(u, list, name)
 			return reply or false
 		elseif event.key == "backspace" and (state.query or "") == "" then
 			return true, { kind = "back" }
@@ -712,6 +866,20 @@ local function check_box(t, on, size)
 	return box:border(1, alpha("foreground", 0.3))
 end
 
+-- How tall a card may be that stands by the element `anchor`, on `side`, `gap` points from it: the room
+-- above it or below it, whichever has more (it goes where it has the room), or the page less its edges
+-- where it stands beside it or the anchor is not laid out yet.
+local function room_by(u, anchor, side, gap)
+	local page = math.max(u.size.h - 2 * 8, 120)
+	local at = layout.bounds(anchor)
+	if at == nil or side == "left" or side == "right" then
+		return page
+	end
+	local below = u.size.h - (at.y + at.h) - gap - 8
+	local above = at.y - gap - 8
+	return math.max(math.min(math.max(below, above), page), 120)
+end
+
 -- A picker: a card that stands by the control that opened it (`anchor`, the name of an element), with
 -- a field that narrows its `items` as the person types (fuzzily, or by `filter` as a palette's) and the
 -- items under it, to choose one, or several with `multi`. `items` are `{ key, title, hint, icon, on,
@@ -731,7 +899,8 @@ end
 -- is found ("No results"). `side` ("below"), `gap` (4) and `align` place it as a popover; `width`
 -- (280), `rows` (how many rows it shows at the most, 8), `height` (how tall a row is: the theme's row
 -- and 4) and `inset` (the points around the rows, 4; none on the cells of a terminal) size it.
--- `scrollbar` is `"auto"` (the system's) or `"none"`: a picker with no bar.
+-- `scrollbar` is `"auto"` (the system's) or `"none"`: a picker with no bar. Its items, `row`, `current`
+-- and `key_map` are those of a palette's.
 local Picker = core.component("picker", {
 	state = function()
 		return { query = "", cursor = nil, field = { value = "" } }
@@ -758,7 +927,7 @@ local Picker = core.component("picker", {
 		state.field.value = state.query or ""
 		local rows = found(u, id, props, state)
 		if at_cursor(state) == nil then
-			state.cursor = rows[1] and rows[1].key or nil
+			state.cursor = first_selectable(rows)
 		end
 		local cells = glyphs.in_cells()
 		local field = u:name(u:part(id, "input"), "field")
@@ -789,7 +958,7 @@ local Picker = core.component("picker", {
 			-- The rows a screen reader hears as boxes that are checked or not, where several are chosen.
 			local shown = {}
 			for index, row in rows do
-				shown[index] = { key = row.key, label = row.label, source = row.source, positions = row.positions }
+				shown[index] = list_row(row.source, row.positions)
 				if props.multi then
 					shown[index].checked = row.source.on == true
 				end
@@ -807,8 +976,16 @@ local Picker = core.component("picker", {
 				role = props.multi and "checkbox" or nil,
 				label = props.label,
 				scrollbar = props.scrollbar,
-				row = function(item)
+				current = props.current,
+				key_map = props.key_map,
+				row = function(item, index, look)
 					local source = item.source
+					look.positions = item.positions
+					if props.row ~= nil then
+						return props.row(source, index, look)
+					elseif source.selectable == false then
+						return heading_words(t, source)
+					end
 					local ink = source.enabled == false and t.ink_quiet or t.ink
 					local row = pencere.div():row():items_center():gap(8):w_full()
 					if props.multi then
@@ -846,11 +1023,14 @@ local Picker = core.component("picker", {
 			end
 			body:child(made)
 		end
+		-- No taller than the room it has: what is in it that scrolls has what the rest leaves.
+		body:min_h(0)
 		local card = pencere.div()
 			:anchor(props.anchor, props.side or "below", { gap = props.gap or 4, align = props.align })
 			:id(id)
 			:layer(false)
 			:w(math.min(props.width or 280, math.max(u.size.w - 2 * 8, 120)))
+			:max_h(room_by(u, props.anchor, props.side or "below", props.gap or 4))
 			:bg(t.popup)
 			:rounded(t.radius.card)
 			:border(1, t.line)
@@ -869,18 +1049,15 @@ local Picker = core.component("picker", {
 		return true, { kind = "dismiss" }
 	end,
 	key = function(u, id, props, state, event)
-		local mods = event.mods or {}
-		if mods.command or mods.control or mods.alt then
-			return nil
-		end
-		if event.key == "enter" or (event.key == " " and props.search == false) then
+		local name = key_name(props, event)
+		if name == "enter" or name == "open" or (name == " " and props.search == false) then
 			return choose(props, at_cursor(state))
-		elseif MOVES[event.key] and event.key ~= "home" and event.key ~= "end" then
+		elseif MOVES[name] and name ~= "home" and name ~= "end" then
 			local list = u.mounts[u:name(id, "list")]
 			if list == nil then
 				return false
 			end
-			local reply = move(u, list, event.key)
+			local reply = move(u, list, name)
 			return reply or false
 		end
 		return nil
@@ -930,7 +1107,9 @@ lists.picker = Picker
 -- card is there: up and down move the cursor, enter and tab `pick { item }` it, escape `dismiss`es.
 -- The page says what to complete with (it reads the editor's text at the caret) and what picking does.
 -- `state` is `{ cursor }`.
--- `scrollbar` is `"auto"` (the system's) or `"none"`: the card with no bar.
+-- `scrollbar` is `"auto"` (the system's) or `"none"`: the card with no bar. `row`, `current` and the
+-- headings are a list's; `key_map` (a list's, written as shortcuts, for the editor has the keys that
+-- type) says which keys move the cursor and which accept: `{ ["ctrl+n"] = "down", ["ctrl+p"] = "up" }`.
 local Completions = core.component("completions", {
 	state = function()
 		return { cursor = nil, marks = {} }
@@ -957,7 +1136,7 @@ local Completions = core.component("completions", {
 			end
 		end
 		if at == nil then
-			state.cursor = props.items[1].key
+			state.cursor = first_selectable(props.items)
 		end
 		local height = props.height or t.size.row
 		local shown = math.min(#props.items, props.rows or 8)
@@ -966,6 +1145,13 @@ local Completions = core.component("completions", {
 		u:root_command(u:part(id, "pick"), "Accept completion", "enter")
 		u:root_command(u:part(id, "tab"), "Accept completion", "tab")
 		u:root_command(u:part(id, "dismiss"), "Close completions", "escape")
+		for words, name in props.key_map or {} do
+			if name == "down" or name == "up" or name == "page_down" or name == "page_up" then
+				u:root_command(u:part(id, "move", words), "Move in completions", words)
+			elseif name == "enter" or name == "open" then
+				u:root_command(u:part(id, "pick", words), "Accept completion", words)
+			end
+		end
 		local card = pencere.div()
 			:anchor(pencere.caret_of(props.editor), "below", { gap = 4 })
 			:id(id)
@@ -985,19 +1171,20 @@ local Completions = core.component("completions", {
 				inset = 3,
 				radius = concentric(t, 3),
 				row = props.row,
+				current = props.current,
 				scrollbar = props.scrollbar,
 			}):h(shown * height + 6):grow(0))
 		return card
 	end,
-	command = function(u, id, props, state, part)
+	command = function(u, id, props, state, part, key)
 		local list = u.mounts[u:name(id, "list")]
 		if part == "dismiss" then
 			return true, { kind = "dismiss" }
-		elseif part == "next" or part == "previous" then
+		elseif part == "next" or part == "previous" or part == "move" then
 			if list == nil then
 				return false
 			end
-			local reply = move(u, list, part == "next" and "down" or "up")
+			local reply = move(u, list, part == "move" and props.key_map[key] or part == "next" and "down" or "up")
 			return reply or false
 		elseif part == "pick" or part == "tab" then
 			for _, item in props.items do

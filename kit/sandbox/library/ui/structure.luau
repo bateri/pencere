@@ -52,16 +52,19 @@ end
 -- A tree of what has children (files, symbols, a schema): `roots` are the keys of its top level,
 -- `children(key)` the keys under one (nil for what has none; an empty list for a node whose children
 -- the page has not read yet, which it reads when it hears `expand`), `item(key)` what to show of it:
--- `{ title, icon, tone, badge, hint }`. `state` is `{ expanded, cursor }`: a set of the keys open and the
+-- `{ title, icon, tone, badge, hint }` and what a list's item has (`enabled`, `selectable`, `tip`, `carry`). `state` is `{ expanded, cursor }`: a set of the keys open and the
 -- key chosen, the page's, so that what is open outlives the tree being drawn. A long tree is built as it
 -- is scrolled, as a list is.
 --
--- The pointer chooses a row (`select`), opens a folder with a press on it or on its arrow
+-- The pointer chooses a row (`select`) and opens a folder with a press on it, on the one that is chosen already too, or on its arrow
 -- (`expand { key, open }`), and opens what has no children with a second press (`open { key, how }`); the
 -- right button asks for a menu (`context { key, at }`). With the keyboard (`key_map` maps others, as a list's):
 -- the arrow keys, home, end and page up and down move, right opens a folder and goes into it, left
--- closes it and goes out of it, enter opens a file or toggles a folder. `guides` (the default) draws a
--- line down each level of depth.
+-- closes it and goes out of it, enter opens a file or toggles a folder. A folder that is `enabled = false` is neither
+-- opened nor closed. `guides` (the default) draws a line down each level of depth.
+-- `row(item, index, look)` makes what is in a row as a list's does, in place of the arrow, the guides and
+-- the words the tree draws (`item` is what `item(key)` said, with its `key`; `look` has `level` and
+-- `expanded` too), and `current` is the key of the item that is the page's current.
 -- `scrollbar` is `"auto"` (the system's) or `"none"`: a tree with no bar.
 local Tree = core.component("tree", {
 	state = function()
@@ -86,6 +89,12 @@ local Tree = core.component("tree", {
 			row.label = shown.title or tostring(row.key)
 			row.expanded = row.open
 			row.level = row.depth + 1
+			row.enabled, row.selectable, row.tip, row.carry = shown.enabled, shown.selectable, shown.tip, shown.carry
+			if props.row ~= nil then
+				-- What the page's row is given of the item: the item, and its key where it does not say it.
+				row.item = table.clone(shown)
+				row.item.key = row.item.key or row.key
+			end
 		end
 		state.flat = flat
 		local guides = props.guides ~= false
@@ -98,8 +107,14 @@ local Tree = core.component("tree", {
 			container_role = "tree",
 			container_name = "Tree",
 			scrollbar = props.scrollbar,
+			current = props.current,
 			positions = false,
-			row = function(row, _, look_of)
+			row = function(row, index, look_of)
+				if props.row ~= nil then
+					return props.row(row.item, index, look_of)
+				elseif row.selectable == false then
+					return lists.heading_words(t, { key = row.key, title = row.label })
+				end
 				local shown = row.shown
 				local line = pencere.div():row():items_center():w_full():h_full()
 				for _ = 1, row.depth do
@@ -113,9 +128,11 @@ local Tree = core.component("tree", {
 				end
 				local chevron = pencere.div():size(ARROW, ARROW):no_shrink():items_center():justify_center()
 				if row.open ~= nil then
-					chevron:press(u:part(id, "chevron", row.key))
-						:role("button")
-						:label((row.open and "Collapse " or "Expand ") .. row.label)
+					if row.enabled ~= false then
+						chevron:press(u:part(id, "chevron", row.key))
+							:role("button")
+							:label((row.open and "Collapse " or "Expand ") .. row.label)
+					end
 					chevron:child(look.glyph(row.open and "chevron_down" or "chevron_right", 12, t.ink_dim))
 				end
 				line:child(chevron)
@@ -144,11 +161,7 @@ local Tree = core.component("tree", {
 		return true, { kind = "expand", key = key, open = open }
 	end,
 	key = function(u, id, props, state, event)
-		local mods = event.mods or {}
-		if mods.command or mods.control or mods.alt then
-			return nil
-		end
-		local name = (props.key_map and props.key_map[event.key]) or event.key
+		local name = lists.key_name(props, event)
 		local flat = state.flat or {}
 		local at = nil
 		for index, row in flat do
@@ -162,7 +175,7 @@ local Tree = core.component("tree", {
 		local row = flat[at]
 		local list = u.mounts[u:name(id, "list")]
 		if name == "right" then
-			if row.open == false then
+			if row.open == false and row.enabled ~= false then
 				state.expanded[row.key] = true
 				return true, { kind = "expand", key = row.key, open = true }
 			elseif row.open and flat[at + 1] and flat[at + 1].parent == row.key then
@@ -171,7 +184,7 @@ local Tree = core.component("tree", {
 			end
 			return false
 		end
-		if row.open then
+		if row.open and row.enabled ~= false then
 			state.expanded[row.key] = nil
 			return true, { kind = "expand", key = row.key, open = false }
 		elseif row.parent ~= nil then
@@ -192,8 +205,8 @@ local Tree = core.component("tree", {
 			end
 		end
 		if act.kind == "select" then
-			if act.how == "pointer" and row ~= nil and row.open ~= nil then
-				-- A press on a folder opens or closes it.
+			if act.how == "pointer" and row ~= nil and row.open ~= nil and row.enabled ~= false then
+				-- A press on a folder opens or closes it, the one that is chosen already as well.
 				local open = not (state.expanded[row.key] == true)
 				state.expanded[row.key] = open or nil
 				return true, { kind = "expand", key = row.key, open = open }
@@ -207,7 +220,7 @@ local Tree = core.component("tree", {
 			elseif row ~= nil and row.open ~= nil then
 				return true
 			end
-			return true, { kind = "open", key = act.key, how = act.how }
+			return true, { kind = "open", key = act.key, how = act.how, with = act.with }
 		elseif act.kind == "context" then
 			return true, { kind = "context", key = act.key, at = act.at }
 		end

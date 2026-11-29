@@ -1742,7 +1742,7 @@ fn a_list_with_the_keyboard_goes_by_the_arrow_keys_and_keeps_the_row_in_view() -
     page.press("enter")?;
     assert_eq!(
         log(&page).last().map(String::as_str),
-        Some("results open how=key key=k2")
+        Some("results open how=key key=k2 with=enter")
     );
     page.press("end")?;
     page.settle()?;
@@ -4993,4 +4993,532 @@ fn the_tab_in_front_is_brought_into_view_clear_of_the_edge_that_thins_out() -> R
         "no fade: at the edge, as it was: {right}"
     );
     Ok(())
+}
+
+// --- The family of lists ------------------------------------------------------------------------------
+
+/// A list with a heading at each end and a row that is turned off: what the keys and the pointer do to
+/// each of the three.
+const KEYED_LIST: &str = r#"
+S.items = {
+    { key = "head", title = "Group", selectable = false },
+    { key = "a", title = "Alpha" },
+    { key = "off", title = "Beta", enabled = false },
+    { key = "c", title = "Gamma" },
+    { key = "tail", title = "More", selectable = false },
+}
+S.state = { cursor = nil, marks = {} }
+view = function(u)
+    return pencere.div():size_full():gap(4)
+        :child(u:list("results", { items = S.items, state = S.state, height = 24, multi = true, key_map = S.map }))
+end
+"#;
+
+fn lines_that_start(page: &Headless, start: &str) -> usize {
+    log(page)
+        .iter()
+        .filter(|line| line.starts_with(start))
+        .count()
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_row_that_is_turned_off_holds_the_cursor_and_is_neither_opened_nor_marked() -> Result<(), Error>
+{
+    let mut page = open(KEYED_LIST)?;
+    page.press("tab")?;
+    page.press("down")?;
+    page.press("down")?;
+    assert_eq!(
+        log(&page),
+        [
+            "results select how=key key=a",
+            "results select how=key key=off"
+        ],
+        "the cursor goes to the row that is turned off"
+    );
+    page.press("enter")?;
+    page.press("space")?;
+    page.double_click("results/row/off")?;
+    let off = page.bounds("results/row/off").expect("the row");
+    let (x, y) = middle(off);
+    page.click_holding(
+        pencere_view::Point::new(x, y),
+        Mods {
+            control: true,
+            ..Mods::default()
+        },
+    )?;
+    assert_eq!(
+        lines_that_start(&page, "results open"),
+        0,
+        "{:?}",
+        log(&page)
+    );
+    assert_eq!(
+        lines_that_start(&page, "results mark"),
+        0,
+        "{:?}",
+        log(&page)
+    );
+    assert!(
+        accessible(&page, "results/row/off").state.selected,
+        "the pointer chose it"
+    );
+    // The rows next to it do both.
+    page.press("down")?;
+    page.press("enter")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("results open how=key key=c with=enter")
+    );
+    page.press("space")?;
+    assert_eq!(
+        lines_that_start(&page, "results mark"),
+        1,
+        "{:?}",
+        log(&page)
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_heading_is_passed_by_every_key_and_chosen_by_no_press() -> Result<(), Error> {
+    let mut page = open(KEYED_LIST)?;
+    page.press("tab")?;
+    page.press("up")?;
+    assert_eq!(
+        log(&page),
+        ["results select how=key key=c"],
+        "the last row is a heading: the cursor goes to the one before it"
+    );
+    page.press("down")?;
+    assert_eq!(
+        log(&page).len(),
+        1,
+        "no row past the last that can be chosen"
+    );
+    page.press("home")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("results select how=key key=a"),
+        "the first row is a heading"
+    );
+    page.press("up")?;
+    assert_eq!(log(&page).len(), 2, "nor one before the first");
+    page.press("end")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("results select how=key key=c")
+    );
+    page.click("results/row/head")?;
+    page.click("results/row/tail")?;
+    page.double_click("results/row/tail")?;
+    assert_eq!(log(&page).len(), 3, "a press on a heading says nothing");
+    for name in ["results/row/head", "results/row/tail"] {
+        let heading = accessible(&page, name);
+        assert_eq!(heading.role, AccessibleRole::Group, "{name}");
+        assert!(!heading.state.selected, "{name}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_key_that_opens_a_row_is_said_and_only_the_page_gives_the_space_bar_to_open()
+-> Result<(), Error> {
+    let mut page = open(&KEYED_LIST.replace(
+        "S.state =",
+        "S.map = { space = \"open\", [\"ctrl+o\"] = \"open\", [\"ctrl+n\"] = \"down\", [\"ctrl+p\"] = \"up\" }\nS.state =",
+    ))?;
+    page.press("tab")?;
+    page.press("ctrl+n")?;
+    assert_eq!(log(&page), ["results select how=key key=a"]);
+    page.press("enter")?;
+    page.press("space")?;
+    page.press("ctrl+o")?;
+    assert_eq!(
+        log(&page)[1..],
+        [
+            "results open how=key key=a with=enter",
+            "results open how=key key=a with=space",
+            "results open how=key key=a with=ctrl+o"
+        ],
+        "the page knows which key opened it, and the space bar opens where the page says so"
+    );
+    page.press("ctrl+p")?;
+    page.press("ctrl+x")?;
+    assert_eq!(
+        log(&page).len(),
+        4,
+        "a heading is before it, and ctrl+x is no key of the list's"
+    );
+    page.press("ctrl+n")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("results select how=key key=off")
+    );
+    // Where the page says nothing the space bar marks, as it did.
+    let mut page = open(KEYED_LIST)?;
+    page.press("tab")?;
+    page.press("down")?;
+    page.press("space")?;
+    assert_eq!(lines_that_start(&page, "results open"), 0);
+    assert_eq!(lines_that_start(&page, "results mark"), 1);
+    Ok(())
+}
+
+/// A tree whose `src/lib` is turned off.
+const TREE_OFF: &str = r#"
+S.kids = {
+    src = { "src/a.lua", "src/lib" },
+    ["src/lib"] = { "src/lib/x.lua" },
+}
+S.state = { expanded = {}, cursor = nil }
+view = function(u)
+    return pencere.div():size_full()
+        :child(u:tree("files", { roots = { "src" }, state = S.state, height = 24,
+            children = function(key) return S.kids[key] end,
+            item = function(key)
+                return { title = string.match(key, "[^/]+$"), enabled = key ~= "src/lib" and true or false }
+            end }))
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_press_on_the_folder_that_is_chosen_opens_or_closes_it_and_one_that_is_off_stays_as_it_is()
+-> Result<(), Error> {
+    let mut page = open(TREE_OFF)?;
+    page.click("files/list/row/src")?;
+    assert!(page.says("a.lua"));
+    page.click("files/list/row/src")?;
+    assert!(
+        !page.says("a.lua"),
+        "a press on the folder that is chosen closes it"
+    );
+    page.click("files/list/row/src")?;
+    assert!(page.says("a.lua"), "and opens it");
+    assert_eq!(
+        log(&page),
+        [
+            "files expand key=src open=true",
+            "files expand key=src open=false",
+            "files expand key=src open=true"
+        ]
+    );
+    page.click("files/list/row/src/lib")?;
+    assert!(
+        page.bounds("files/chevron/src/lib").is_none(),
+        "a folder that is turned off has no arrow to press"
+    );
+    page.press("right")?;
+    page.press("enter")?;
+    assert!(
+        !page.says("x.lua"),
+        "a folder that is turned off is not opened"
+    );
+    assert_eq!(
+        lines_that_start(&page, "files expand"),
+        3,
+        "{:?}",
+        log(&page)
+    );
+    Ok(())
+}
+
+/// The items every one of the five lists is given: a heading, a row that is the page's "current", a
+/// tip on each, and a carry on the first. `seen` is the page's own row.
+const FAMILY_ITEMS: &str = r#"
+S.items = {
+    { key = "head", title = "Group", selectable = false },
+    { key = "a", title = "Alpha", tip = "tip Alpha", carry = { text = "carry Alpha" } },
+    { key = "b", title = "Beta", tip = "tip Beta" },
+    { key = "c", title = "Gamma", tip = "tip Gamma" },
+}
+S.state = { cursor = "a", marks = {}, query = "", expanded = {} }
+local MAP = { ["ctrl+n"] = "down", ["ctrl+p"] = "up" }
+local function seen(item, index, look)
+    return pencere.text("R " .. item.title .. (look.current and " current" or "") .. (look.selected and " chosen" or ""))
+end
+"#;
+
+/// One of the five: what it is called, the page that draws it with what the family takes (`seen` for its
+/// rows, "b" as the current, the keys of `MAP`), the name of its rows, and what a person does to give it
+/// the keyboard.
+struct Listed {
+    name: &'static str,
+    view: String,
+    rows: &'static str,
+    give_keys: fn(&mut Headless) -> Result<(), Error>,
+}
+
+fn family() -> Vec<Listed> {
+    fn tab(page: &mut Headless) -> Result<(), Error> {
+        page.press("tab").map(drop)
+    }
+    fn nothing(page: &mut Headless) -> Result<(), Error> {
+        page.advance(0.3)
+    }
+    fn editor(page: &mut Headless) -> Result<(), Error> {
+        page.focus_editor("doc")?;
+        page.advance(0.3)
+    }
+    let own = "row = seen, current = \"b\", key_map = MAP";
+    vec![
+        Listed {
+            name: "list",
+            view: format!(
+                r#"view = function(u)
+    return pencere.div():size_full():child(u:list("w", {{ items = S.items, state = S.state, height = 24, {own} }}))
+end"#
+            ),
+            rows: "w/row",
+            give_keys: tab,
+        },
+        Listed {
+            name: "tree",
+            view: format!(
+                r#"view = function(u)
+    local by = {{}}
+    for _, item in S.items do by[item.key] = item end
+    return pencere.div():size_full():child(u:tree("w", {{ roots = {{ "head", "a", "b", "c" }}, state = S.state, height = 24,
+        children = function() return nil end, item = function(key) return by[key] end, {own} }}))
+end"#
+            ),
+            rows: "w/list/row",
+            give_keys: tab,
+        },
+        Listed {
+            name: "palette",
+            view: format!(
+                r#"view = function(u)
+    return pencere.div():size_full():child(u:palette("w", {{ items = S.items, state = S.state, label = "Items", {own} }}))
+end"#
+            ),
+            rows: "w/list/row",
+            give_keys: nothing,
+        },
+        Listed {
+            name: "picker",
+            view: format!(
+                r#"view = function(u)
+    return pencere.div():size_full():p(20):child(u:button("anchor", {{ title = "Anchor" }}))
+        :child(u:picker("w", {{ anchor = "anchor", items = S.items, state = S.state, label = "Items", {own} }}))
+end"#
+            ),
+            rows: "w/list/row",
+            give_keys: nothing,
+        },
+        Listed {
+            name: "completions",
+            view: format!(
+                r#"view = function(u)
+    return pencere.div():size_full():gap(6):child(pencere.editor("doc", {{}}):label("Notes"):w_full():h(120))
+        :child(u:completions("w", {{ editor = "doc", items = S.items, state = S.state, {own} }}))
+end"#
+            ),
+            rows: "w/list/row",
+            give_keys: editor,
+        },
+    ]
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn each_of_the_five_lists_takes_the_row_the_current_the_keys_the_tip_the_carry_and_the_heading()
+-> Result<(), Error> {
+    use pencere_view::Point;
+    for Listed {
+        name,
+        view,
+        rows,
+        give_keys,
+    } in family()
+    {
+        let mut page = open(&format!("{FAMILY_ITEMS}{view}"))?;
+        give_keys(&mut page)?;
+        // The page's row is what is drawn, with what the list knows of the row.
+        assert!(said(&page, "R Alpha chosen"), "{name}: {:?}", page.words());
+        assert!(said(&page, "R Beta current"), "{name}: {:?}", page.words());
+        assert!(
+            said(&page, "R Gamma") && !said(&page, "R Gamma chosen"),
+            "{name}: {:?}",
+            page.words()
+        );
+        // The page's keys, with a modifier, move the cursor; a heading is passed by.
+        page.press("ctrl+n")?;
+        assert!(
+            said(&page, "R Beta current chosen"),
+            "{name}: {:?}",
+            page.words()
+        );
+        page.press("ctrl+n")?;
+        assert!(said(&page, "R Gamma chosen"), "{name}: {:?}", page.words());
+        page.press("ctrl+p")?;
+        page.press("ctrl+p")?;
+        page.press("ctrl+p")?;
+        assert!(
+            said(&page, "R Alpha chosen") && !said(&page, "R Group chosen"),
+            "{name}: {:?}",
+            page.words()
+        );
+        let heading = accessible(&page, &format!("{rows}/head"));
+        assert_eq!(heading.role, AccessibleRole::Group, "{name}");
+        assert_eq!(
+            page.audit(),
+            [],
+            "{name}: {}",
+            crate::audit::report(&page.audit())
+        );
+        // The tip and the carry of an item are its row's.
+        let tips: Vec<&str> = page
+            .outline()
+            .tips
+            .iter()
+            .map(|tip| tip.words.as_str())
+            .collect();
+        assert!(
+            tips.iter().any(|tip| tip.contains("tip Beta")),
+            "{name}: {tips:?}"
+        );
+        page.drag_out(&format!("{rows}/a"), Point::new(5000.0, 400.0))?;
+        let [carry] = page.carries() else {
+            panic!("{name}: one drag out of the view: {:?}", page.carries());
+        };
+        assert_eq!(
+            carry.carry,
+            pencere_view::Carry::text("carry Alpha"),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+/// The library's lists that stand on `u:list`: a list made of a list says so here, and a fifth that
+/// does is one this test does not know until it is in `family()`.
+#[test]
+fn the_lists_that_stand_on_the_list_are_those_the_family_test_knows() {
+    let mut made = 0;
+    for file in [
+        "lists",
+        "structure",
+        "controls",
+        "grid",
+        "layers",
+        "basic",
+        "commands",
+        "find",
+        "editor_menu",
+    ] {
+        let path = format!("@pencere/ui/{file}.luau");
+        let source = pencere_sandbox::library::source(&path)
+            .unwrap_or_else(|| panic!("{path} is a module of the library"));
+        made += source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("--") && line.contains("u:list("))
+            .count();
+    }
+    assert_eq!(
+        made,
+        family().len() - 1,
+        "a component of the library that makes a list of `u:list` takes what the list's contract says: \
+         add it to `family()`, which the contract test above goes through"
+    );
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_palette_and_a_picker_in_a_short_pane_stay_inside_it_and_show_the_rows_that_fit()
+-> Result<(), Error> {
+    const HEIGHT: f32 = 220.0;
+    let items = "for index = 1, 30 do table.insert(S.items, { key = \"i\" .. index, title = \"Entry number \" .. index }) end\n";
+    let short = |body: String| -> Result<Headless, Error> {
+        Headless::script(page_of(&body)).size(800.0, HEIGHT).open()
+    };
+    let mut palette = short(PALETTE.replace(
+        "S.state = { query = \"\", cursor = nil }",
+        &format!("{items}S.state = {{ query = \"\", cursor = nil }}"),
+    ))?;
+    palette.click("open")?;
+    palette.step()?;
+    palette.advance(0.3)?;
+    let mut picker = short(format!(
+        "MULTI = false\nSEARCH = true\n{}",
+        PICKER.replace("S.state =", &format!("{items}S.state ="))
+    ))?;
+    picker.click("labels")?;
+    picker.step()?;
+    picker.advance(0.3)?;
+    for (name, page, card, list, first) in [
+        (
+            "palette",
+            &palette,
+            "palette/card",
+            "palette/list",
+            "palette/list/row/save",
+        ),
+        (
+            "picker",
+            &picker,
+            "picker",
+            "picker/list",
+            "picker/list/row/bug",
+        ),
+    ] {
+        let card = page.bounds(card).expect("the card");
+        assert!(
+            card.y >= 0.0 && card.y + card.h <= HEIGHT + 0.5,
+            "{name}: the card stands in the pane: {card:?}"
+        );
+        let list = page.bounds(list).expect("the list");
+        assert!(
+            list.y >= card.y && list.y + list.h <= card.y + card.h + 0.5,
+            "{name}: the list is in the card: {list:?} {card:?}"
+        );
+        let first = page.bounds(first).expect("the first row is shown");
+        assert!(
+            first.y >= list.y && first.y + first.h <= list.y + list.h + 0.5,
+            "{name}: the first row is in the list: {first:?} {list:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_row_of_a_tree_is_given_the_item_with_its_key_and_the_level_and_whether_it_is_open()
+-> Result<(), Error> {
+    let mut page = open(&TREE.replace(
+        "key_map =",
+        "row = function(item, index, look) return pencere.text(item.key .. \" level \" .. look.level .. \" open \" .. tostring(look.expanded) .. \" as \" .. item.title) end,\n            key_map =",
+    ))?;
+    assert!(
+        said(&page, "src level 1 open false as src"),
+        "{:?}",
+        page.words()
+    );
+    page.click("files/list/row/src")?;
+    assert!(
+        said(&page, "src level 1 open true as src")
+            && said(&page, "src/lib level 2 open false as lib")
+            && said(&page, "src/a.lua level 2 open nil as a.lua"),
+        "{:?}",
+        page.words()
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_key_map_that_names_a_key_that_is_not_one_is_a_mistake_of_the_page() {
+    let why = failing(
+        r#"
+view = function(u)
+    return u:list("l", { items = {}, key_map = { ["ctrl+"] = "down" } })
+end
+"#,
+    );
+    assert!(why.contains("key_map") && why.contains("ctrl+"), "{why}");
 }

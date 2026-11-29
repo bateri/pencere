@@ -1398,6 +1398,12 @@ end
 table.sort(unnamed)
 local roles = 0
 for _ in pencere.roles do roles = roles + 1 end
+local family = "family="
+for _, name in {{ "ui.list.current", "ui.list.selectable", "ui.list.tip", "ui.list.carry", "ui.list.open_with",
+    "ui.list.key_combos", "ui.palette.row", "ui.picker.row", "ui.tree.row", "ui.palette.key_map",
+    "ui.picker.key_map", "ui.completions.key_map", "ui.list.nope" }} do
+    family = family .. tostring(pencere.has(name)) .. ","
+end
 return {{
     render = function()
         return pencere.div():size_full():child(pencere.text(
@@ -1430,7 +1436,7 @@ return {{
             .. " splithaptic=" .. tostring(pencere.has("ui.split.haptic"))
             .. " gridhaptic=" .. tostring(pencere.has("ui.grid.haptic"))
             .. " growbare=" .. tostring(pencere.has("layout.grow_bare"))
-            .. " nolayout=" .. tostring(pencere.has("layout.nope"))))
+            .. " nolayout=" .. tostring(pencere.has("layout.nope")))):child(pencere.text(family))
     end,
 }}
 "#
@@ -1453,6 +1459,10 @@ return {{
             "fieldrows=true nofieldrows=false borderbox=true inputrows=true fieldfont=true inputsize=true splithaptic=true gridhaptic=true growbare=true nolayout=false"
         ),
         "{text}"
+    );
+    assert!(
+        text.contains("family=true,true,true,true,true,true,true,true,true,true,true,true,false,"),
+        "the family of lists names what it took: {text}"
     );
     Ok(())
 }

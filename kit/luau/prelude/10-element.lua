@@ -1241,6 +1241,13 @@ local HAS = {
 	["ui.tabs.scrollbar"] = true, ["ui.tabs.fade"] = true, ["ui.list.scrollbar"] = true,
 	["ui.grid.scrollbar"] = true, ["ui.tree.scrollbar"] = true, ["ui.palette.scrollbar"] = true,
 	["ui.picker.scrollbar"] = true, ["ui.completions.scrollbar"] = true, ["ui.popover.scrollbar"] = true,
+	-- What the lists took after the first kit: the `current` of a list (`look.current`), an item's
+	-- `selectable` (a heading), `tip` and `carry`, the key an `open` was done with (`with`) and the keys of a
+	-- `key_map` that are shortcuts, and the `row` and the `key_map` of the components that stand on a list.
+	["ui.list.current"] = true, ["ui.list.selectable"] = true, ["ui.list.tip"] = true, ["ui.list.carry"] = true,
+	["ui.list.open_with"] = true, ["ui.list.key_combos"] = true,
+	["ui.palette.row"] = true, ["ui.picker.row"] = true, ["ui.tree.row"] = true,
+	["ui.palette.key_map"] = true, ["ui.picker.key_map"] = true, ["ui.completions.key_map"] = true,
 	-- The `rows` of an input of lines, and the size of the text of an input.
 	["ui.input.rows"] = true, ["ui.input.text_size"] = true,
 	-- The modules of the library that a page asks for before it requires them.

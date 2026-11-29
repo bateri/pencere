@@ -590,7 +590,7 @@ A press of the right button on a tab, a row, a cell or a line of a tree is the a
 
 ### Keys, marks and sizes
 
-`list` and `tree` take `key_map = { j = "down" }` for keys of their own. A list with `multi` says `mark { marked }`.
+`list`, `tree`, `palette`, `picker` and `completions` take `key_map = { j = "down" }` for keys of their own, and a shortcut for keys held with a modifier (`["ctrl+n"] = "down"`). A list with `multi` says `mark { marked }`.
 
 A `list`'s `inset` is the room around its rows: above the first, below the last and on each side of the ground of every row. Its `radius` rounds the corners of that ground (the theme's `chip` by default where there is an inset). A list with no inset is as wide as it is and its rows are square, as those of a `tree` are. The `picker`, the `palette` and the `completions` keep the ground of the row chosen inside their card: their rows are inset on every side, and the corners of the ground are the card's less the inset. The words of a row of a `picker` or a `palette` start where the words of its field do. A row that a list draws on its own says its `icon` (a glyph's name), `title`, `detail` and `hint`.
 
