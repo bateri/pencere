@@ -1,10 +1,21 @@
---@ size 520 160
+--@ size 640 340
 --@ crop demo
 local page = require("../_page")
 
+-- Two pages of a PDF, each a picture of its own with `page(n)`, and a PNG that fills its box
+-- (`fit("cover")`).
+local function named(picture, name)
+	return pencere.div():gap(8)
+		:child(picture:border(1, "border"):rounded(4))
+		:child(pencere.text(name):text_size(11):color("dim"))
+end
+
+local report = "elements/assets/report.pdf"
+local picture = "elements/assets/picture.png"
+
 return page(function()
-	return pencere.div():row():items_center():gap(20)
-		:child(pencere.image("elements/assets/window.svg"):w(64):h(64):tint("accent"))
-		:child(pencere.image("elements/assets/window.svg"):w(40):h(40):tint("foreground"))
-		:child(pencere.image("elements/assets/window.svg"):w(24):h(24):tint("dim"))
+	return pencere.div():row():gap(16):items_start()
+		:child(named(pencere.image(report):page(1):w(150):h(212), "report.pdf, page 1"))
+		:child(named(pencere.image(report):page(2):w(150):h(212), "page 2"))
+		:child(named(pencere.image(picture):w(240):h(180):fit("cover"), "picture.png"))
 end)

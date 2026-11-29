@@ -9,7 +9,7 @@ An element is a plain table that a chain of builder methods fills. Lengths are p
 | `pencere.div()`                  | A box: a column of its children until told otherwise.                                                                                |
 | `pencere.text(string \| number)` | One line of text, in the font, size and colour of the boxes it is in; with `wrap`, as many lines as its box needs.                   |
 | `pencere.spark(values, color)`   | A sparkline of numbers, newest last; `:peak(value)` is its largest.                                                                  |
-| `pencere.image(path)`            | A picture: a file of the view's own bundle (protocol, Section 9.8); a page of it, for a PDF: `:page(n)`.                             |
+| `pencere.image(name)`            | A picture, or a page of a PDF: a file of the view's own bundle, one its program attached, or one the person gave.                    |
 | `pencere.rich(parts)`            | A text of many looks: its parts (`pencere.span(words)`, or a string) one after the other, as one paragraph.                          |
 | `pencere.canvas(paths)`          | A box with paths drawn in it (`pencere.path()`), in its own points. It has no size of its own.                                       |
 | `pencere.editor(id, options)`    | The room of an editor of text the host keeps, lays out and draws ([The editor](editor.md)); `div():editor(id, options)` the same.    |
@@ -35,11 +35,7 @@ The builders return the element:
 - `scroll_link(name, axis)` makes the boxes that scroll and say the same name scroll together, in the same frame ([Layout and scrolling](layout.md#boxes-that-scroll-together)). A page asks `pencere.has("element.scroll_link")` first ([Accessibility](accessibility.md#asking-whether-the-kit-has-what-a-page-needs)).
 - `zoom(…)` is a box that scrolls and lets the person zoom what it holds. The host zooms it ([Layout and scrolling](layout.md)). A page's editor or browser does not go inside one.
 - `opacity` is of the element with all inside it. Each thing it draws is that much fainter, its words too, past a host's floor of contrast.
-- `page(n)` is a whole number from 1: which page of a PDF the picture is.
-  - A file that has no pages is its only page.
-  - A page it has not leaves the box empty, with a diagnostic that says how many pages the file has.
-  - A page that asks whether the terminal draws PDFs asks whether `pencere.div().page` exists, as for any later addition.
-  - A host built with no PDF reader (`pencere-sandbox` without its `pdf` feature) leaves the box of a PDF empty and says in a diagnostic that the build has no PDF reader.
+- `fit`, `tint` and `page(n)` are of a picture ([Image](#image)).
 - A grid track is a number (points), `pencere.fr(n)`, `pencere.range(least, n)` or `"auto"`.
 
 ### On and off
@@ -172,6 +168,25 @@ The size is the element's for every part.
 Where the element `wrap`s, the parts run on from line to line as the words of one text do. A word made of two parts with nothing between them (`**bold**,`) is not broken between them.
 
 Where it does not, it is one line for each line break, cut with "…" or thinned out where it may be (`truncate`).
+
+## Image
+
+A **picture** (`pencere.image(name)`) is a file the host reads and draws in the element's box; the page names the file and never has its bytes. The name is one of:
+
+- a path of the view's own bundle, as its manifest has it: `pencere.image("icons/stop.svg")`;
+- the name the program's attaching of a file gave it, which the program hands the page: `pencere.image(name)` where a call answered `{ name = files.attach("plan.pdf") }` (in Lua, [Files with the view](../../cli/README.md#files-with-the-view); TypeScript's `attach` is in [Files](../../sdk/typescript/README.md#files), Rust's in [Files with the view](../../program/README.md#files-with-the-view));
+- `file:` and the handle of a file the person gave the page: `pencere.image("file:" .. handle)` ([The files the person gives](replies.md#the-files-the-person-gives)).
+
+A name that is none of these, or a file that cannot be read or is past a limit, leaves the box empty and gives the page's author a diagnostic that says why. The formats (PNG, JPEG, SVG and PDF), the limits, and how a picture is sized, fitted (`fit("contain" | "cover")`) and tinted (`tint(color)`) are the protocol's ([Section 9.8](../../spec/draft/pencere.md#98-kit-views), Images).
+
+### A page of a PDF
+
+`page(n)` is a whole number from 1: which page of a PDF the picture is.
+
+- A file that has no pages is its only page.
+- A page it has not leaves the box empty, with a diagnostic that says how many pages the file has.
+- A page that asks whether the terminal draws PDFs asks whether `pencere.div().page` exists, as for any later addition.
+- A host built with no PDF reader (`pencere-sandbox` without its `pdf` feature) leaves the box of a PDF empty and says in a diagnostic that the build has no PDF reader.
 
 ## Gradient
 

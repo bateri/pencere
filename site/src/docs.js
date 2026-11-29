@@ -61,10 +61,17 @@ export const PAGES = [
   // --- For those who write apps ---------------------------------------------------------------
   {
     path: "kit",
-    words: "Overview",
+    words: "How it works",
     area: "apps",
     group: "Learn",
-    reads: ["kit/SPEC.md", "kit/README.md"],
+    reads: ["README.md", "cli/README.md"],
+  },
+  {
+    path: "kit/features",
+    words: "What a view can do",
+    area: "apps",
+    group: "Learn",
+    reads: ["cli/README.md"],
   },
   {
     path: "kit/start",
@@ -135,7 +142,7 @@ export const PAGES = [
     description:
       "The elements a page of the pencere kit is made of: boxes, text, pictures, paths, sparklines and the editor of text.",
   },
-  // Two elements say more than a row of the table: their pages show the section that says it. They
+  // Three elements say more than a row of the table: their pages show the section that says it. They
   // stand in no menu (the reader is under Elements, which lists them).
   {
     path: "kit/elements/text",
@@ -145,6 +152,15 @@ export const PAGES = [
     sections: ["text"],
     opening: false,
     element: "text",
+  },
+  {
+    path: "kit/elements/image",
+    words: "image",
+    source: "kit/spec/elements.md",
+    own: true,
+    sections: ["image"],
+    opening: false,
+    element: "image",
   },
   {
     path: "kit/elements/rich",

@@ -279,7 +279,8 @@ person notices it where this table says:
 | ------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | The words                            | in part | In the faces installed on the machine the app runs on (over ssh, the server), or in the ones the app carries (JetBrains Mono and Inter) where it finds none. |
 | Pictures and PDFs                    | yes     | Drawn as in a terminal that hosts pencere.                                                                                                                   |
-| Canvas and motion                    | yes     | Drawn as in a terminal that hosts pencere.                                                                                                                   |
+| Canvas                               | yes     | Drawn as in a terminal that hosts pencere.                                                                                                                   |
+| Motion                               | no      | A change is drawn where it comes to rest, as under Reduce Motion: every frame that moved would be a picture to send.                                         |
 | The editor                           | yes     | Typing, a selection and a paste; `Ctrl+Shift+C` copies the selection.                                                                                        |
 | Keys                                 | in part | A terminal has no ⌘ key: a ⌘ shortcut with a letter is `Ctrl+Shift` and the letter, and `Ctrl+C` ends the app.                                               |
 | Commands                             | in part | Their keys work, and no list of them is shown.                                                                                                               |

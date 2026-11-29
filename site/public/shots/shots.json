@@ -194,6 +194,12 @@
   "elements/image": {
     "bleed": false,
     "diagnostics": [],
+    "height": 274.5,
+    "width": 612.0
+  },
+  "elements/image-tint": {
+    "bleed": false,
+    "diagnostics": [],
     "height": 104.0,
     "width": 208.0
   },
@@ -226,11 +232,5 @@
     "diagnostics": [],
     "height": 109.5,
     "width": 420.0
-  },
-  "kit/counter": {
-    "bleed": false,
-    "diagnostics": [],
-    "height": 99.0,
-    "width": 184.0
   }
 }

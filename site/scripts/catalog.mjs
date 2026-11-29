@@ -149,7 +149,7 @@ for (const row of table[1].trim().split("\n")) {
     .map((cell) => cell.trim().replace(/\u0000/g, "|"));
   const name = made.match(/pencere\.(\w+)/)?.[1];
   if (!name) continue;
-  const demo = picture(`elements/${name}`);
+  const demo = picture(`elements/${name}`, { says: true });
   if (!demo && !DRAWN_BY_HOST.has(name))
     wrong.push(`${name}: no page under demos/elements/ pictures it`);
   // Further pictures of the same element, as `elements/<name>-<what>.lua`, are shown after the first.
@@ -157,26 +157,10 @@ for (const row of table[1].trim().split("\n")) {
     .filter((file) => file.startsWith(`${name}-`) && file.endsWith(".lua"))
     .map((file) => ({
       name: `elements/${file.replace(/\.lua$/, "")}`,
-      ...picture(`elements/${file.replace(/\.lua$/, "")}`),
+      ...picture(`elements/${file.replace(/\.lua$/, "")}`, { says: true }),
     }))
     .filter((extra) => extra.code);
   elements.push({ name, constructor: made.replace(/`/g, ""), doc: html(words), demo, more });
-}
-
-// The whole pages the site shows as they are: a page of the kit, its code from the first line.
-const pages = {};
-for (const name of ["kit/counter"]) {
-  const file = join(demos, `${name}.lua`);
-  if (!existsSync(file) || !shots[name]) {
-    wrong.push(`${name}: no page under demos/ pictures it`);
-    continue;
-  }
-  const code = readFileSync(file, "utf8")
-    .split("\n")
-    .filter((line) => !line.startsWith("--@"))
-    .join("\n")
-    .trim();
-  pages[name] = { code, width: shots[name].width, height: shots[name].height };
 }
 
 // --- Out ------------------------------------------------------------------------------------
@@ -190,7 +174,7 @@ if (wrong.length > 0) {
 mkdirSync(join(site, "src/data"), { recursive: true });
 writeFileSync(
   join(site, "src/data/catalog.json"),
-  JSON.stringify({ groups: GROUPS, components, elements, icon, pages }, null, 2) + "\n",
+  JSON.stringify({ groups: GROUPS, components, elements, icon }, null, 2) + "\n",
 );
 console.log(`catalog: ${components.length} components, ${elements.length} elements`);
 
@@ -199,14 +183,36 @@ console.log(`catalog: ${components.length} components, ${elements.length} elemen
 // The page script `name` under demos/ and its picture: the code a reader is shown, the size of the
 // picture in points, and whether it is a whole pane, shown to its edges (`--@ bleed`). Null where there
 // is none.
-function picture(name) {
+// `says`: the comment the script opens with is the words over its picture, and is left out of its
+// code (an element's page shows them; a component's page has no place for them, and keeps the comment
+// in the code).
+function picture(name, { says: saying = false } = {}) {
   const file = join(demos, `${name}.lua`);
   if (!existsSync(file) || !shots[name]) return null;
+  const source = readFileSync(file, "utf8");
+  const { says, rest } = saying ? opening(source) : { says: "", rest: source };
   return {
-    code: shown(readFileSync(file, "utf8")),
+    says,
+    code: shown(rest),
     width: shots[name].width,
     height: shots[name].height,
     bleed: Boolean(shots[name].bleed),
+  };
+}
+
+// What a page script says of its picture: the comment it opens with, under the lines that say how it
+// is pictured and what it requires, as words to stand over the picture (HTML); and the script without
+// it, so that the code does not say it again.
+function opening(source) {
+  const lines = source.split("\n");
+  let at = 0;
+  while (at < lines.length && /^(--@|local \w+ = require\(|\s*$)/.test(lines[at])) at++;
+  const from = at;
+  while (at < lines.length && lines[at].startsWith("-- ")) at++;
+  const said = lines.slice(from, at).map((line) => line.slice(3));
+  return {
+    says: said.length > 0 ? html(said.join(" ")) : "",
+    rest: [...lines.slice(0, from), ...lines.slice(at)].join("\n"),
   };
 }
 

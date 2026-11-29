@@ -1,75 +1,169 @@
 ---
-import { library, layers } from "../../lib/project.js";
+// How pencere works, the first page for a person who writes an app: the two parts of an app in the
+// figure Start shows them in, what each part does, and what goes between them, in the README's own
+// words (src/lib/project.js). The page says where to go from each part; what a view can do is on a
+// page of its own (kit/features), a few of its pictures here.
 import Kit from "../../layouts/Kit.astro";
-import CodeBlock from "../../components/CodeBlock.astro";
 import Shot from "../../components/Shot.astro";
-import catalog from "../../data/catalog.json";
+import TwoParts from "../../components/TwoParts.astro";
+import { howItWorks, twoParts } from "../../lib/project.js";
+import { gallery } from "../../lib/gallery.js";
+import { read } from "../../lib/repo.js";
 
-const counter = catalog.pages["kit/counter"];
-// What the library is and what the kit's layers are, in the words of the kit's own documents
-// (src/lib/project.js).
-const { says } = library();
-const parts = layers();
+const how = howItWorks();
+const two = await twoParts("kit");
+const shots: Record<string, { width: number; height: number }> = JSON.parse(read("site/public/shots/shots.json"));
+// The first pictures of what a view can do, as its page has them.
+const seen = gallery()
+  .filter((card) => card.shot)
+  .slice(0, 3);
 ---
 <Kit
-  title="The kit: pencere"
-  description="What a terminal draws a view of kind lua with, in its own font and theme, and what a page is written with."
+  title="How it works: pencere"
+  description="How a pencere app works: the program, where it was started, and its view, which the person's terminal draws, and the six messages between them."
   path="kit"
 >
   <header>
-    <h1>The kit</h1>
-    <p class="lead">
-      A view of kind <code>lua</code> is a script the terminal runs in a sandbox and draws itself, in its own font and its
-      own theme. The kit is what it is written with: elements and their layout, an editor of text, and a library of
-      components.
-    </p>
-    <p class="doc__go"><a class="go go--main" href="/kit/start">Start an app</a><a class="go" href="/kit/spec/all">The page API in full</a></p>
+    <h1>How it works</h1>
+    <p class="lead" set:html={how.program} />
+    <p class="doc__go"><a class="go go--main" href="/kit/start">Start an app</a><a class="go" href="/kit/features">What a view can do</a></p>
   </header>
 
-  <h2>A page</h2>
-  <div class="prose">
-    <p>
-      A script returns the page: a table of the functions the terminal calls. <code>render</code> makes the elements when
-      the terminal draws, and <code>handle</code> answers what the person did. This one counts what a button is pressed;
-      the picture is of it after two presses.
-    </p>
-  </div>
-  <div class="stage" style="margin-top:20px">
-    <Shot name="kit/counter" width={counter.width} height={counter.height} alt="A page that says it was pressed 2 times, with a Press and a Reset button" />
-  </div>
-  <div style="margin-top:16px">
-    <CodeBlock code={counter.code} name="src/view/page.lua" />
+  <TwoParts two={two} />
+  <div class="prose opens">
+    <p set:html={how.opens} />
   </div>
 
-  <h2>What it is made of</h2>
-  <div class="split-2">
-    <a class="kind" href="/kit/elements" style="color:inherit;text-decoration:none">
-      <h3>{catalog.elements.length} elements</h3>
-      <p>{catalog.elements.map((element, i) => <>{i > 0 && ", "}<code>{element.name}</code></>)}</p>
-    </a>
-    <a class="kind" href="/kit/components" style="color:inherit;text-decoration:none">
-      <h3>{catalog.components.length} components</h3>
-      <p>{catalog.groups.join(", ")}</p>
-    </a>
+  <div class="parts">
+    <section aria-labelledby="the-program">
+      <h2 id="the-program">The program</h2>
+      <p>
+        It runs where it was started and does the work: it reads and writes, runs what it runs, and answers the page. It
+        is written in any of three languages.
+      </p>
+      <ul class="to">
+        <li><a href="/sdk/lua">In Lua</a><span>An app the <code>pencere</code> command runs, tests and packs into one file.</span></li>
+        <li><a href="/sdk/typescript">In TypeScript</a><span>On Node, Deno or Bun.</span></li>
+        <li><a href="/sdk/rust">In Rust</a><span>A crate, with the view carried in the binary.</span></li>
+      </ul>
+    </section>
+    <section aria-labelledby="the-view">
+      <h2 id="the-view">The view</h2>
+      <p set:html={how.families.says} />
+      <ul class="families">
+        {how.families.each.map((family) => <li set:html={family} />)}
+      </ul>
+      <p set:html={how.sandbox} />
+      <ul class="to">
+        <li><a href="/kit/elements">Elements</a><span>What a page of the kit is made of.</span></li>
+        <li><a href="/kit/components">Components</a><span>What is ready to use on one.</span></li>
+        <li><a href="/sdk/page">A web page</a><span>The page's side of a view that is a web page.</span></li>
+      </ul>
+    </section>
   </div>
 
-  <h2>Where a part goes</h2>
+  <h2>Between them</h2>
   <div class="prose">
-    <p set:html={parts.says} />
-  </div>
-  <ol class="layers" style="margin-top:20px">
-    {parts.layers.toReversed().map((layer) => <li><div><b set:html={layer.name} />{layer.how && <small set:html={layer.how} />}</div><span set:html={layer.goes} /></li>)}
-  </ol>
-  <div class="prose" style="margin-top:16px">
-    <p>The rule of each layer is in <a href="/host/kit#where-a-part-of-the-kit-goes">the kit's own document</a>.</p>
+    <p set:html={how.carried} />
+    <p>What the person sees in a terminal that does not host pencere is in <a href="/kit/other-terminals">In other terminals</a>.</p>
   </div>
 
-  <h2>The library</h2>
-  <div class="prose">
-    <p set:html={says} />
-    <p>
-      Its modules are listed in <a href="/kit/library">the library</a>, and everything a page can do is said in full in
-      <a href="/kit/spec">the page API</a>.
-    </p>
+  <h2>What a view can do</h2>
+  <div class="seen">
+    {
+      seen.map((card) => (
+        <a class="seen__one" href={card.href}>
+          <Shot name={card.shot!} width={shots[card.shot!].width} height={shots[card.shot!].height} alt="" />
+          <b>{card.name}</b>
+        </a>
+      ))
+    }
+  </div>
+  <div class="prose after">
+    <p>A browser, motion, sounds, haptics, the screen reader, files and commands: <a href="/kit/features">all of what a view can do</a>.</p>
   </div>
 </Kit>
+
+<style>
+  .opens,
+  .after {
+    margin-top: 20px;
+  }
+  .parts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 32px;
+    margin: 8px 0 0;
+  }
+  .parts h2 {
+    margin-top: 32px;
+  }
+  .parts p {
+    color: var(--ink-2);
+    line-height: 1.6;
+  }
+  .families {
+    margin: 0 0 12px;
+    padding-left: 18px;
+    color: var(--ink-2);
+    line-height: 1.6;
+  }
+  .families li + li {
+    margin-top: 6px;
+  }
+  .to {
+    display: grid;
+    gap: 0;
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--line);
+  }
+  .to li {
+    display: grid;
+    gap: 2px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .to a {
+    font-weight: 560;
+  }
+  .to span {
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .seen {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr 1fr;
+    gap: 16px;
+    margin: 20px 0 0;
+  }
+  .seen__one {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .seen__one :global(.shot) {
+    height: 150px;
+    padding: 10px;
+  }
+  .seen__one :global(.shot img) {
+    width: var(--w);
+    max-width: 100%;
+    max-height: 100%;
+    height: auto;
+    object-fit: contain;
+  }
+  .seen__one b {
+    font-weight: 560;
+    font-size: 15px;
+  }
+  @media (max-width: 760px) {
+    .parts,
+    .seen {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

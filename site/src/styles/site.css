@@ -1006,7 +1006,12 @@ figure.shot.shot--bleed img {
 .card:hover {
   text-decoration: none;
 }
+/* A flex box and not the frame's grid: a picture's largest height is a share of the card's frame only
+   where the frame's height is the box's own, and a tall picture is made smaller, not cut. */
 .card .shot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   height: 150px;
   padding: 10px;
   transition: box-shadow 0.15s;
@@ -1073,6 +1078,18 @@ figure.shot.shot--bleed img {
 }
 .element__pair .shot {
   padding: clamp(12px, 3vw, 24px);
+}
+/* What the picture shows, over it: the words its page script opens with. */
+.element__says {
+  max-width: var(--measure);
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.element__more {
+  max-width: var(--measure);
+  color: var(--ink-2);
 }
 
 /* The layers of the kit, the one furthest from the host on top. */

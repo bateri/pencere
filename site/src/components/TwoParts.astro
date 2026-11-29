@@ -1,0 +1,37 @@
+---
+// The two parts of an app, the one figure of them the site has: the program where the app was
+// started, the page in the person's terminal, and between them the messages each sends, as the
+// README's How it works names them (twoParts, src/lib/project.js). Start shows it at the step that
+// says what the two parts are, and the overview of the kit where it says how pencere works.
+import "../styles/fig.css";
+import { SERVER, TERMINAL } from "../lib/marks.js";
+
+interface Props {
+  two: { view: string[]; program: string[] };
+}
+const { two } = Astro.props;
+---
+<figure class="fig fig--two" aria-label={`The program, where the app was started, and the page, in the person's terminal. The page sends ${two.view.join(", ")}; the program sends ${two.program.join(", ")}.`}>
+  <div class="fig__part">
+    <span class="fig__mark" set:html={SERVER} />
+    <p class="fig__name">The program</p>
+    <p class="fig__where">where the app was started</p>
+    <code>src/program/</code>
+  </div>
+  <div class="fig__wire" aria-hidden="true">
+    <p class="fig__way fig__way--to">
+      <span>{two.view.map((name, i) => <>{i > 0 && " "}<code>{name}</code></>)}</span>
+      <i />
+    </p>
+    <p class="fig__way fig__way--back">
+      <i />
+      <span>{two.program.map((name, i) => <>{i > 0 && " "}<code>{name}</code></>)}</span>
+    </p>
+  </div>
+  <div class="fig__part">
+    <span class="fig__mark" set:html={TERMINAL} />
+    <p class="fig__name">The page</p>
+    <p class="fig__where">in the person's terminal</p>
+    <code>src/view/</code>
+  </div>
+</figure>

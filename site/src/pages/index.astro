@@ -9,8 +9,17 @@ import HeroTiles from "../components/HeroTiles.astro";
 import { REPO, theme } from "../lib/code.js";
 import { install, pens, firstApps, works, terminals, agentPrompt } from "../lib/project.js";
 import { distance } from "../lib/measured.js";
+import Shot from "../components/Shot.astro";
+import { gallery } from "../lib/gallery.js";
+import { read } from "../lib/repo.js";
+import { ABLE } from "../lib/marks.js";
 
 const how = works();
+// What a view can do (src/lib/gallery.js): the ones with a picture of the kit, then the names of the rest.
+const able = gallery();
+const pictured = able.filter((card) => card.shot);
+const rest = able.filter((card) => !card.shot);
+const shotSize: Record<string, { width: number; height: number }> = JSON.parse(read("site/public/shots/shots.json"));
 // Where a view is seen today, as the command's README lists the terminals.
 const shownIn = terminals();
 const first = firstApps();
@@ -232,6 +241,40 @@ const ICONS = {
       </ul>
     </section>
 
+    <section class="hw" id="can">
+      <div class="hw__words">
+        <h2>What a view <br />can do.</h2>
+        <p>Pictures and the pages of a PDF, an editor of text, a browser, sounds and the trackpad: the page asks, and the terminal does it, on the person's machine.</p>
+        <a class="lp__go lp__all" href="/kit/features">All of what a view can do, and what of it there is in other terminals</a>
+      </div>
+      <ul class="lp__can">
+        {
+          pictured.map((card, at) => (
+            <li class:list={{ "lp__can--wide": at === 0 }}>
+              <a class="lp__pen" href={card.href}>
+                <div class:list={["lp__kit", { "lp__kit--corner": card.corner }]}>
+                  <Shot name={card.shot!} width={shotSize[card.shot!].width} height={shotSize[card.shot!].height} alt="" />
+                </div>
+                <b>{card.name}</b>
+                <span class="lp__say">{card.says}</span>
+              </a>
+            </li>
+          ))
+        }
+        {
+          rest.map((card, at) => (
+            <li class:list={["lp__one", { "lp__one--end": at % 4 === 3, "lp__one--last": at >= rest.length - 4 }]}>
+              <a class="lp__pen" href={card.href}>
+                <span class="lp__mark" set:html={ABLE[card.mark as keyof typeof ABLE]} />
+                <b>{card.name}</b>
+                <span class="lp__say">{card.says}</span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
     <section class="hw" id="write">
       <div class="hw__words">
         <h2>Write one.</h2>
@@ -269,9 +312,9 @@ const ICONS = {
             <a class="lp__go" href="/kit/start">Start an app, step by step</a>
           </div>
           <div>
-            <p class="hw__label">The kit</p>
-            <p>What a view the terminal draws is written with: elements and their layout, an editor of text, and a library of components.</p>
-            <a class="lp__go" href="/kit">See the kit</a>
+            <p class="hw__label">How it works</p>
+            <p>The program where the app was started, its page in the person's terminal, and the six messages between them.</p>
+            <a class="lp__go" href="/kit">See how it works</a>
           </div>
           <div>
             <p class="hw__label">With an agent</p>
@@ -293,7 +336,7 @@ const ICONS = {
         <p>Write it in Lua, TypeScript or Rust. It runs on your machine or on a server, and your terminal draws its view.</p>
         <p class="lp__pills">
           <a class="lp__pill lp__pill--main" href="/kit/start">Start an app</a>
-          <a class="lp__pill" href="/kit">See the kit</a>
+          <a class="lp__pill" href="/kit">How it works</a>
         </p>
       </div>
       <div class="lp__cell">
@@ -936,6 +979,107 @@ const ICONS = {
     margin-left: auto;
   }
 
+  /* What a view can do: the kit's pictures in cells of the sheet, the first two wide, and a last row of
+     the names of the rest that leads to all of them. The pictures are the dark terminal's, as the
+     programs' panes are. */
+  .lp__can {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--warm-rule);
+  }
+  .lp__can > li {
+    border-right: 1px solid var(--warm-rule);
+    border-bottom: 1px solid var(--warm-rule);
+  }
+  .lp__can > li:nth-child(3),
+  .lp__one--end {
+    border-right: 0 !important;
+  }
+  .lp__one--last {
+    border-bottom: 0 !important;
+  }
+  .lp__can--wide {
+    grid-column: span 2;
+  }
+  .lp__kit {
+    display: grid;
+    place-items: center;
+    height: 260px;
+    padding: 22px;
+    background: color-mix(in oklab, var(--warm-line) 14%, var(--ground));
+  }
+  /* The home page has not the frames of the kit's pictures (styles/site.css): it draws its own, the
+     dark terminal's picture on its ground, in a flex box so that a tall picture is made smaller and
+     not cut. */
+  .lp__kit :global(.shot) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 16px;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--shot-dark);
+    box-shadow: 0 18px 40px -18px var(--pane-shadow);
+    transition: translate 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .lp__pen:hover .lp__kit :global(.shot) {
+    translate: 0 -4px;
+  }
+  .lp__kit :global(.shot img) {
+    width: var(--w);
+    max-width: 100%;
+    max-height: 100%;
+    height: auto;
+    object-fit: contain;
+  }
+  .lp__kit :global(.shot .light) {
+    display: none;
+  }
+  /* A picture that would be too small to read in its cell (an editor's lines): its top-left corner at
+     its own size, as the programs' cells show their panes. */
+  .lp__kit--corner :global(.shot) {
+    display: block;
+    padding: 18px 0 0 18px;
+  }
+  .lp__kit--corner :global(.shot img) {
+    max-width: none;
+    max-height: none;
+  }
+  /* The rest: a cell each, its mark where the picture is in the cells above, its name and its words. */
+  .lp__one .lp__pen > b {
+    margin-top: 14px;
+  }
+  .lp__mark {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: 22px 22px 0;
+    border: 1px solid var(--warm-rule);
+    border-radius: 12px;
+    background: color-mix(in oklab, var(--warm-line) 10%, var(--ground));
+    color: var(--warm-ink);
+  }
+  .lp__mark :global(svg) {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .hw__words .lp__all {
+    grid-column: 2;
+    justify-self: start;
+  }
+
   /* The programs: cells of the sheet, four to a row, each the corner of its pane and its words. */
   .lp__pens {
     display: grid;
@@ -1238,7 +1382,8 @@ const ICONS = {
     .hw__words {
       grid-template-columns: minmax(0, 1fr);
     }
-    .hw__words p {
+    .hw__words p,
+    .hw__words .lp__all {
       grid-column: 1;
     }
     .hw h2 br {
@@ -1315,6 +1460,31 @@ const ICONS = {
     }
     .lp__pens {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .lp__can {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .lp__can > li:not(.lp__one) {
+      grid-column: 1 / -1;
+      border-right: 0 !important;
+    }
+    .lp__one {
+      border-right: 1px solid var(--warm-rule) !important;
+    }
+    .lp__one:nth-child(odd) {
+      border-right: 0 !important;
+    }
+    .lp__one--last {
+      border-bottom: 1px solid var(--warm-rule) !important;
+    }
+    .lp__one--last:nth-last-child(-n + 2) {
+      border-bottom: 0 !important;
+    }
+    .lp__kit {
+      height: 200px;
+    }
+    .lp__mark {
+      margin: 16px 14px 0;
     }
     .lp__pens > li:nth-child(4n) {
       border-right: 1px solid var(--warm-rule);

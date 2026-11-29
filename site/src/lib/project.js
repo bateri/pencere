@@ -56,6 +56,34 @@ export function works() {
   };
 }
 
+/** How pencere works, whole, in the README's words: what the program and the terminal each do, the two
+ * families of views, how the messages are carried, and the sandbox; and, from the README's opening,
+ * where a program runs. */
+export function howItWorks() {
+  const said = section("README.md", "How it works");
+  const how = paragraphs(said);
+  const find = (start) => {
+    const found = how.find((words) => words.startsWith(start));
+    if (!found) throw new Error(`README.md, How it works: no paragraph opens with "${start}".`);
+    return rich(found);
+  };
+  const families = items(said);
+  const opening = paragraphs(read("README.md").split(/\n## /)[0]).find((words) =>
+    words.startsWith("A program running in a terminal"),
+  );
+  if (families.length !== 2 || !opening)
+    throw new Error(
+      "README.md: the opening, or the two families of views of How it works, are not where they were.",
+    );
+  return {
+    opens: find("The program does not draw the view."),
+    families: { says: find("There are two families of views"), each: families.map(rich) },
+    carried: find("The messages ride"),
+    sandbox: find("The view runs on the machine"),
+    program: rich(opening),
+  };
+}
+
 /** The programs made with pencere: the README's table of them in its order, and what it says of them all. */
 export function pens() {
   const said = section("README.md", "Pens");
@@ -86,28 +114,6 @@ export function firstApps() {
   if (apps.length === 0)
     throw new Error("README.md, A first app: no block of code under a language's name.");
   return { says: rich(paragraphs(said)[0].split(/\s*\*\*/)[0]), apps };
-}
-
-/** The layers of the kit: the table of kit/README.md, the layer and what goes there. */
-export function layers() {
-  const said = section("kit/README.md", "Where a part of the kit goes");
-  const rows = table(said);
-  if (rows.length === 0)
-    throw new Error(
-      "kit/README.md, Where a part of the kit goes: the table of the layers is not there.",
-    );
-  return {
-    says: inline(paragraphs(said)[0]),
-    // A layer's cell is its number, its name and, in brackets, how a page reaches it.
-    layers: rows.map(([layer, , goes]) => {
-      const [, name, how = ""] = layer.match(/^\d+\.\s*([^(]*?)\s*(?:\((.*)\))?$/) ?? [];
-      if (!name)
-        throw new Error(
-          `kit/README.md, the table of the layers: "${layer}" is not a layer's number and name.`,
-        );
-      return { name: inline(name), how: inline(how), goes: inline(goes) };
-    }),
-  };
 }
 
 /** The kit's library: what it is, and each module's name and the sentence its section opens with (kit/spec/library.md). */

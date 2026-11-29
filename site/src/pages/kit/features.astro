@@ -1,0 +1,341 @@
+---
+// What a view can do, on one page: the things the kit and the program do that a person sees, hears
+// or feels, each leading to the page where it is said in full (src/lib/gallery.js). The ones with a
+// picture of the kit come first, and the rest are a list. Each says whether the program takes part,
+// with the marks of the figure of an app's two parts, and what of it there is over Kitty graphics,
+// as the command's README says it.
+import Kit from "../../layouts/Kit.astro";
+import Shot from "../../components/Shot.astro";
+import { gallery } from "../../lib/gallery.js";
+import { read } from "../../lib/repo.js";
+import { ABLE, SERVER, TERMINAL } from "../../lib/marks.js";
+
+// The size of each picture, in points, as shots.sh wrote it.
+const shots: Record<string, { width: number; height: number }> = JSON.parse(read("site/public/shots/shots.json"));
+const cards = gallery();
+const pictured = cards.filter((card) => card.shot);
+const listed = cards.filter((card) => !card.shot);
+for (const card of pictured)
+  if (!shots[card.shot!]) throw new Error(`${card.name}: public/shots has no picture ${card.shot}.`);
+for (const card of listed)
+  if (!ABLE[card.mark as keyof typeof ABLE]) throw new Error(`${card.name}: src/lib/marks.js has no mark ${card.mark}.`);
+const size = (name: string) => shots[name];
+const WORDS = { yes: "yes", "in part": "in part", no: "no" } as const;
+---
+<Kit
+  title="What a view can do: pencere"
+  description="What a pencere view can do, on one page: pictures and PDFs, files, an editor, a browser, canvas, motion, sounds, haptics, the screen reader and commands, and what of each there is over Kitty graphics."
+  path="kit/features"
+>
+  <header>
+    <h1>What a view can do</h1>
+    <p class="lead">
+      What a page of the kit does in a terminal that hosts pencere, each leading to where it is said in full. Each is
+      marked with who does it, and with what of it there is over Kitty graphics, where the app draws its view itself.
+    </p>
+    <div class="key">
+      <p>
+        <span class="key__name">Who does it</span>
+        <span class="sides"><i set:html={SERVER} /><i set:html={TERMINAL} /></span>the program and the page
+        <span class="sides"><i set:html={TERMINAL} /></span>the page alone
+      </p>
+      <p>
+        <span class="key__name">Over Kitty graphics</span>
+        <span class="dot dot--yes" />yes
+        <span class="dot dot--part" />in part
+        <span class="dot dot--no" />no
+      </p>
+    </div>
+  </header>
+
+  <!-- A card is one link, its name's, laid over the whole card; the links of the languages stand over it. -->
+  <div class="able">
+    {
+      pictured.map((card, at) => (
+        <div class:list={["able__card", { "able__card--wide": at === 0 }]}>
+          <Shot name={card.shot!} width={size(card.shot!).width} height={size(card.shot!).height} alt="" />
+          <div class="able__head">
+            <a class="able__go" href={card.href}>{card.name}</a>
+            <span class="sides" title={card.program ? "The program and the page" : "The page alone"}>
+              {card.program && <i set:html={SERVER} />}
+              <i set:html={TERMINAL} />
+            </span>
+          </div>
+          <p>{card.says}</p>
+          {card.languages && (
+            <p class="able__langs">
+              The program's side:{" "}
+              {card.languages.map(([name, href], i) => <>{i > 0 && ", "}<a href={href}>{name}</a></>)}
+            </p>
+          )}
+          <p class="able__kitty">
+            <span class:list={["dot", `dot--${card.kitty.works === "in part" ? "part" : card.kitty.works}`]} />
+            Over Kitty graphics: {WORDS[card.kitty.works as keyof typeof WORDS]}
+          </p>
+        </div>
+      ))
+    }
+  </div>
+
+  <ul class="able__list">
+    {
+      listed.map((card) => (
+        <li>
+          <span class="able__mark" set:html={ABLE[card.mark as keyof typeof ABLE]} />
+          <span class="able__words">
+            <a class="able__go" href={card.href}>{card.name}</a>
+            <span>{card.says}</span>
+            {card.languages && (
+              <span class="able__langs">
+                The program's side:{" "}
+                {card.languages.map(([name, href], i) => <>{i > 0 && ", "}<a href={href}>{name}</a></>)}
+              </span>
+            )}
+            {card.kitty.works !== "yes" && (
+              <span class="able__note">
+                Over Kitty graphics: <Fragment set:html={card.kitty.says.join(" ")} />
+              </span>
+            )}
+          </span>
+          <span class="sides" title={card.program ? "The program and the page" : "The page alone"}>
+            {card.program && <i set:html={SERVER} />}
+            <i set:html={TERMINAL} />
+          </span>
+          <span
+            class:list={["dot", `dot--${card.kitty.works === "in part" ? "part" : card.kitty.works}`]}
+            title={`Over Kitty graphics: ${card.kitty.works}`}
+          />
+        </li>
+      ))
+    }
+  </ul>
+
+  <div class="prose after">
+    <p>
+      What the person sees in each terminal, and what a terminal that does neither shows, is in
+      <a href="/kit/other-terminals">In other terminals</a>.
+    </p>
+  </div>
+</Kit>
+
+<style>
+  .key {
+    display: grid;
+    gap: 8px;
+    margin: 20px 0 0;
+    color: var(--muted);
+    font-size: 13.5px;
+  }
+  .key p {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+  }
+  .key .sides,
+  .key .dot {
+    margin-left: 12px;
+  }
+  .key__name {
+    min-width: 150px;
+    color: var(--ink-2);
+    font-weight: 560;
+  }
+
+  /* Who does it: the marks of the figure of the two parts, small. */
+  .sides {
+    display: inline-flex;
+    flex: none;
+    gap: 2px;
+    color: var(--muted);
+  }
+  .sides i {
+    display: grid;
+    width: 18px;
+    height: 18px;
+  }
+  .sides :global(svg) {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* What of it there is over Kitty graphics: a dot whole, half or a dash, as the terminals' table on the home page. */
+  .dot {
+    display: inline-block;
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+  .dot--yes {
+    background: var(--warm-line);
+  }
+  .dot--part {
+    border: 1.5px solid var(--warm-line);
+    background: linear-gradient(90deg, var(--warm-line) 50%, transparent 50%);
+  }
+  .dot--no {
+    height: 0;
+    border-radius: 0;
+    border-top: 1.5px solid var(--warm-line);
+    opacity: 0.6;
+  }
+
+  /* The ones with a picture: cards, the first across the whole width. */
+  .able {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 40px 20px;
+    margin: 36px 0 0;
+  }
+  .able__card {
+    position: relative;
+    display: grid;
+    align-content: start;
+    color: var(--ink);
+  }
+  /* The name's link, over the whole card or row; the links of the languages over it. */
+  .able__go {
+    color: var(--ink);
+    font-weight: 560;
+    text-decoration: none;
+  }
+  .able__go::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .able__langs a {
+    position: relative;
+    z-index: 1;
+  }
+  .able__card .able__langs,
+  .able__words .able__langs {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .able__card :global(.shot) {
+    height: 190px;
+    padding: 12px;
+    transition: box-shadow 0.15s;
+  }
+  .able__card--wide {
+    grid-column: 1 / -1;
+  }
+  .able__card--wide :global(.shot) {
+    height: 300px;
+  }
+  .able__card:hover :global(.shot) {
+    box-shadow: 0 0 0 1px var(--line-strong);
+  }
+  .able__card :global(.shot img) {
+    width: var(--w);
+    max-width: 100%;
+    max-height: 100%;
+    height: auto;
+    object-fit: contain;
+  }
+  .able__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 14px 0 0;
+  }
+  .able__head .able__go {
+    font-size: 16px;
+  }
+  .able__card p {
+    margin: 4px 0 0;
+    color: var(--ink-2);
+    font-size: 14.5px;
+    line-height: 1.5;
+  }
+  .able__card .able__kitty {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  /* The rest: a list, a line each, its mark, its words, who does it and the dot. */
+  .able__list {
+    margin: 48px 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--line);
+  }
+  .able__list li {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 4px;
+    border-bottom: 1px solid var(--line);
+  }
+  .able__list li:hover {
+    background: var(--wash);
+  }
+  .able__mark {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--sheet);
+  }
+  .able__mark :global(svg) {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .able__words {
+    display: grid;
+    gap: 2px;
+  }
+  .able__words .able__go {
+    font-size: 15.5px;
+  }
+  .able__words span {
+    color: var(--ink-2);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .able__words .able__note {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .after {
+    margin-top: 24px;
+  }
+
+  @media (max-width: 640px) {
+    .able {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .able__card--wide :global(.shot) {
+      height: 200px;
+    }
+    .able__list li {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+    .able__list .sides {
+      display: none;
+    }
+  }
+</style>

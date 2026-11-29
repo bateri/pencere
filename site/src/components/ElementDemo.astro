@@ -1,6 +1,7 @@
 ---
 // What an element of the kit looks like and the page that draws it: the picture of its page script
-// (demos/elements/) and, beside it, the code, then the further pictures of the same element. The
+// (demos/elements/) and, beside it, the code, then the further pictures of the same element. What a
+// script's opening comment says of its picture stands over it. The
 // catalogue (scripts/catalog.mjs) has them; a page of the map that is where an element is read of
 // (`element` in src/docs.js) shows them where the element is described.
 import CodeBlock from "./CodeBlock.astro";
@@ -9,8 +10,8 @@ import Shot from "./Shot.astro";
 interface Props {
   element: {
     constructor: string;
-    demo?: { width: number; height: number; code: string };
-    more: { name: string; width: number; height: number; code: string }[];
+    demo?: { width: number; height: number; code: string; says?: string; bleed?: boolean };
+    more: { name: string; width: number; height: number; code: string; says?: string; bleed?: boolean }[];
     name: string;
   };
 }
@@ -19,6 +20,7 @@ const { element } = Astro.props;
 {
   element.demo && (
     <div class="element__pair">
+      {element.demo.says && <p class="element__says" set:html={element.demo.says} />}
       <Shot name={`elements/${element.name}`} width={element.demo.width} height={element.demo.height} bleed={element.demo.bleed} alt={`What ${element.constructor} draws`} />
       <CodeBlock code={element.demo.code} />
     </div>
@@ -27,6 +29,7 @@ const { element } = Astro.props;
 {
   element.more.map((extra) => (
     <div class="element__pair">
+      {extra.says && <p class="element__says" set:html={extra.says} />}
       <Shot name={extra.name} width={extra.width} height={extra.height} bleed={extra.bleed} alt={`More of what ${element.constructor} draws`} />
       <CodeBlock code={extra.code} />
     </div>

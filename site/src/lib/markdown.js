@@ -8,7 +8,8 @@ import catalog from "../data/catalog.json";
 import { API, testApi } from "./testapi.js";
 import { REPO } from "./code.js";
 import { linker } from "./documents.js";
-import { read } from "./repo.js";
+import { read, section } from "./repo.js";
+import { gallery } from "./gallery.js";
 import { fencedLines, headings, slug } from "../../scripts/links.mjs";
 
 /** The pages that have a Markdown: the ones that show a document of the repository. */
@@ -136,6 +137,69 @@ const words = (html) =>
  * `{ path, words, group, description, markdown(site) }`, from the same entries the HTML pages show.
  */
 export const CATALOGUE = [
+  // How it works, as the README says it: what pencere is, and how a program and its view work.
+  {
+    path: "kit",
+    words: "How it works",
+    group: "Learn",
+    first: true,
+    description:
+      "How a pencere app works: the program, where it was started, and its view, which the person's terminal draws, and the six messages between them.",
+    markdown: (site) =>
+      [
+        "# How it works",
+        "",
+        read("README.md").split(/\n## /)[0].split("\n").slice(1).join("\n").trim(),
+        "",
+        section("README.md", "How it works").trim(),
+        "",
+        "## Where to go",
+        "",
+        `- The program: ${[
+          ["In Lua", "sdk/lua"],
+          ["In TypeScript", "sdk/typescript"],
+          ["In Rust", "sdk/rust"],
+        ]
+          .map(([name, path]) => `[${name}](${new URL(`/${path}.md`, site).href})`)
+          .join(", ")}.`,
+        `- The page: [Elements](${new URL("/kit/elements.md", site).href}), [the page API](${new URL("/kit/spec.md", site).href}), [a web page](${new URL("/sdk/page.md", site).href}).`,
+        `- [What a view can do](${new URL("/kit/features.md", site).href}).`,
+        "",
+      ].join("\n"),
+  },
+  // What a view can do (src/lib/gallery.js), each with what of it there is over Kitty graphics.
+  {
+    path: "kit/features",
+    words: "What a view can do",
+    group: "Learn",
+    first: true,
+    description:
+      "What a pencere view can do, on one page: pictures and PDFs, files, an editor, a browser, canvas, motion, sounds, haptics, the screen reader and commands, and what of each there is over Kitty graphics.",
+    markdown: (site) =>
+      [
+        "# What a view can do",
+        "",
+        `What a page of the kit does in a terminal that hosts pencere. Over Kitty graphics, the app draws its view itself, and each says what of it there is there, as the table of ${new URL("/kit/other-terminals.md", site).href} has it.`,
+        "",
+        ...gallery().map((card) => {
+          // A link to the Markdown of the page, where the page has one.
+          const to = (link) => {
+            const [path, at = ""] = link.slice(1).split("#");
+            const md =
+              MARKDOWN.some((page) => page.path === path) || path.startsWith("kit/elements/");
+            return new URL(`/${path}${md ? ".md" : ""}${at ? `#${at}` : ""}`, site).href;
+          };
+          const who = card.program ? "the program and the page" : "the page";
+          const sides = card.languages
+            ? ` The program's side: ${card.languages.map(([name, link]) => `[${name}](${to(link)})`).join(", ")}.`
+            : "";
+          const kitty =
+            card.kitty.works === "yes" ? "." : `. ${card.kitty.says.map(words).join(" ")}`;
+          return `- [${card.name}](${to(card.href)}) (${who}): ${card.says}${sides} Over Kitty graphics: ${card.kitty.works}${kitty}`;
+        }),
+        "",
+      ].join("\n"),
+  },
   ...catalog.elements
     .filter((element) => !PAGES.some((page) => page.path === elementPath(element.name)))
     .map((element) => ({
@@ -148,9 +212,18 @@ export const CATALOGUE = [
           `# ${element.name}`,
           "",
           `\`${element.constructor}\`: ${words(element.doc)}`,
+          ...(element.demo?.says ? ["", words(element.demo.says)] : []),
           ...(element.demo?.code ? ["", "```lua", element.demo.code.trim(), "```"] : []),
           ...(element.more ?? []).flatMap((more) =>
-            more.code ? ["", "```lua", more.code.trim(), "```"] : [],
+            more.code
+              ? [
+                  ...(more.says ? ["", words(more.says)] : []),
+                  "",
+                  "```lua",
+                  more.code.trim(),
+                  "```",
+                ]
+              : [],
           ),
           "",
           "---",

@@ -30,13 +30,22 @@ export const GET = ({ site }) => {
     // A page with no words of its own on what it is (an element's) is named with its parent's.
     const parent = page.description
       ? undefined
-      : PAGES.find((other) => page.path.startsWith(`${other.path}/`));
+      : PAGES.filter((other) => page.path.startsWith(`${other.path}/`)).sort(
+          (a, b) => b.path.length - a.path.length,
+        )[0];
     const name = parent ? `${parent.words}: ${page.words}` : page.words;
     groups.get(group).push(`- [${name}](${new URL(markdownPath(page), site).href})${said}`);
   }
   // The pages made of the catalogue: the elements with the page's other topics, the components after
   // the library's modules.
-  for (const page of CATALOGUE) {
+  // The pages a reader starts from stand first in their part, in their order.
+  for (const page of CATALOGUE.filter((each) => each.first).toReversed()) {
+    if (!groups.has(page.group)) groups.set(page.group, []);
+    groups
+      .get(page.group)
+      .unshift(`- [${page.words}](${new URL(`/${page.path}.md`, site).href}): ${page.description}`);
+  }
+  for (const page of CATALOGUE.filter((each) => !each.first)) {
     if (!groups.has(page.group)) groups.set(page.group, []);
     groups
       .get(page.group)
