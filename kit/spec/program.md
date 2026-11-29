@@ -70,6 +70,12 @@ A program that takes nothing answers `not-found`, which `on_error` is told.
 
 A page that does not subscribe cannot tell that the topic is there, and neither `pencere.version` nor the version of `lua` changes for it.
 
+## A page that starts again
+
+A page may start again while its program runs on: the terminal was restarted and shows the view anew (protocol, [Section 10.7](../../spec/draft/pencere.md#107-restart)). It begins with nothing. The terminal keeps neither the page's state nor the text of its fields.
+
+So what the program holds for the page (a filter, a sort, what is folded) the page reads back from the program's first answer, and does not overwrite with its own empty state. State the program shapes its answers by, such as a filter or a sort, has one owner: the program.
+
 ## `print` and `warn`
 
 `print(...)` and `warn(...)` are global functions of the page: the script has them, and so has every script it requires and every module of the kit's library, as it has `pencere`. A script that assigns a name `print` or `warn` of its own has its own, in its own globals, as it does for any name. They return nothing.
