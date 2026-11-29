@@ -152,6 +152,16 @@ impl LinkAxis {
     }
 }
 
+/// Whether a box that scrolls has bars ([`Element::scrollbar_width`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScrollbarWidth {
+    /// The bars the host's system gives ([`crate::Bars`]).
+    #[default]
+    Auto,
+    /// None: the box scrolls, and no bar is drawn or answers the pointer.
+    None,
+}
+
 /// What an element is to the pointer, the keyboard and a screen reader, apart from how it looks.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Meta {
@@ -177,6 +187,8 @@ pub struct Meta {
     pub zone: Option<Id>,
     /// The box that scrolls goes with the others of this name ([`Element::scroll_link`]).
     pub scroll_link: Option<ScrollLink>,
+    /// Whether the box that scrolls has bars ([`Element::scrollbar_width`]).
+    pub scrollbar_width: ScrollbarWidth,
     /// How a change of the element moves instead of jumping ([`Element::motion`]).
     pub motion: Option<Motion>,
     /// What the host says of the element while the pointer rests on it ([`Element::tip`]).
@@ -1052,6 +1064,17 @@ impl Element {
     #[must_use]
     pub fn clip(self) -> Self {
         self.set(|s| s.overflow = Overflow::Hidden)
+    }
+
+    /// Whether a box that scrolls ([`Element::scroll`]) has bars, as a style sheet's
+    /// `scrollbar-width` says: [`ScrollbarWidth::None`] is a box that scrolls with no bar drawn and
+    /// none to take the pointer (and none to wake the host for), whatever the host's system says of
+    /// bars ([`crate::Bars`]); [`ScrollbarWidth::Auto`] is the system's. Not inherited: it is of the
+    /// box that says it.
+    #[must_use]
+    pub fn scrollbar_width(mut self, width: ScrollbarWidth) -> Self {
+        self.meta.scrollbar_width = width;
+        self
     }
 
     /// A box whose content can be bigger than itself and is scrolled behind it, down and across:

@@ -1244,6 +1244,13 @@ interface types {
         both,
     }
 
+    /// Whether a box that scrolls has bars: the system's, or none (it scrolls, and nothing is drawn
+    /// or answers the pointer).
+    enum scrollbar-width {
+        auto,
+        none,
+    }
+
     /// What a drag out of the view takes with it: a payload, and an address that goes with it for
     /// the applications that take one. Each is a part of the frame's `text`. The payload is one
     /// line (no line break, no control character: a tab, an escape and the like are among them),
@@ -1291,6 +1298,8 @@ interface types {
         /// A box that scrolls goes with the others of this name: where one is scrolled the others are
         /// scrolled to the same offset, at the same frame, each stopping at its own end.
         scroll-link: option<scroll-link>,
+        /// Whether a box that scrolls has bars.
+        scrollbar-width: scrollbar-width,
         motion: option<motion>,
         tip: option<tip>,
         /// What it is to a screen reader, where its look says it.

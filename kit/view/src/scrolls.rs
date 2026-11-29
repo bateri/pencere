@@ -30,7 +30,7 @@ mod zoom;
 
 use std::collections::HashMap;
 
-use crate::element::{Element, ScrollLink};
+use crate::element::{Element, ScrollLink, ScrollbarWidth};
 use crate::layout::{Laid, snap};
 use crate::paint::Quad;
 use crate::style::Overflow;
@@ -155,6 +155,10 @@ struct Scroller {
     zoom: zoom::Zooming,
     /// The group it goes with, as of the last layout.
     link: Option<ScrollLink>,
+    /// Whether it has bars, as of the last layout ([`crate::Element::scrollbar_width`]): one that
+    /// has none draws none, takes no press and is not [`Scrolls::moving`] for them, whatever
+    /// [`Bars`] says.
+    no_bars: bool,
     /// Where it was when the group was last put together: a box that is anywhere else was moved.
     linked: Point,
 }
@@ -621,6 +625,9 @@ impl Scrolls {
             let Some(extent) = b.extent else {
                 continue;
             };
+            if b.no_bars {
+                continue;
+            }
             let r = b.rect;
             if !r.contains(at.x, at.y)
                 || self
@@ -669,6 +676,7 @@ impl Scrolls {
             let b = self.boxes.entry(id).or_default();
             b.extent = Some(extent);
             b.link = laid.scroll_link_at(index);
+            b.no_bars = laid.scrollbar_width_at(index) == ScrollbarWidth::None;
             // A box that has become shorter is cut short where it stands, and its place in its group
             // with it: that it was cut is not that it was moved, and does not lead the others back.
             let reach = |at: Point| {
@@ -887,6 +895,9 @@ impl Scrolls {
         now: f64,
     ) -> Vec<Quad> {
         let mut quads = Vec::new();
+        if b.no_bars {
+            return quads;
+        }
         let level = self.level(b, over.is_some() || held.is_some(), now);
         if level <= 0.0 {
             return quads;
@@ -939,6 +950,7 @@ impl Scrolls {
                     || b.glide.is_some()
                     || b.zoom.moving()
                     || (self.bars == Bars::Overlay
+                        && !b.no_bars
                         && b.moved_at
                             .is_some_and(|at| now - at >= SHOW && now - at < SHOW + FADE))
             })
@@ -952,6 +964,7 @@ impl Scrolls {
         }
         self.boxes
             .values()
+            .filter(|b| !b.no_bars)
             .filter_map(|b| b.moved_at.map(|at| at + SHOW))
             .filter(|at| *at > now)
             .min_by(f64::total_cmp)

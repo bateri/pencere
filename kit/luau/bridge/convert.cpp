@@ -1796,6 +1796,10 @@ void flatten(lua_State* L, int element, Flat& flat, int depth) {
             nodes.ptr[at].scroll_link.val.axis = (uint8_t)word(L, link, "axis", kLinkAxes, 3, 0);
         }
         lua_pop(L, 1);
+        static const char* const kScrollbarWidths[] = {"auto", "none"};
+        static_assert(PENCERE_VIEW_TYPES_SCROLLBAR_WIDTH_AUTO == 0 && PENCERE_VIEW_TYPES_SCROLLBAR_WIDTH_NONE == 1,
+                      "scrollbar-width is auto, none");
+        nodes.ptr[at].scrollbar_width = (uint8_t)word(L, meta, "scrollbar_width", kScrollbarWidths, 2, 0);
         get(L, meta, "label");
         if (lua_type(L, -1) == LUA_TSTRING) {
             size_t length = 0;

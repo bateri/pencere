@@ -80,7 +80,7 @@ A run of pinches or of rotations one gesture makes that the page is too slow to 
 A host scrolls the boxes that scroll (`Scrolls`):
 
 - the wheel and the trackpad move the box under the pointer, as its system does (a gesture stays with the box it started on, and where the system does so a box pulled past its end springs back);
-- its scroll bars are drawn as the system's are and can be dragged;
+- its scroll bars are drawn as the system's are and can be dragged (a box that says `scrollbar_width("none")` has none, [Bars](layout.md#bars));
 - the page's `scroll_to` is done before the page is next laid out;
 - the boxes that say the same `scroll_link` go together, in the same frame (`Scrolls`);
 - and the page is told where its boxes went.

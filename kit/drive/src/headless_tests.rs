@@ -1197,6 +1197,69 @@ return {
     Ok(())
 }
 
+/// A box that says `scrollbar_width("none")` scrolls as any, shows no bar where its twin does, and
+/// takes the word "auto" or "none" only, at the line of the call.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_box_that_says_no_scroll_bars_scrolls_and_shows_none() -> Result<(), Error> {
+    let mut page = Headless::script(
+        r#"
+local function strip(id, width)
+    local box = pencere.div():id(id):row():w(200):h(24):no_shrink():scroll():scrollbar_width(width)
+    for n = 1, 10 do box:child(pencere.div():w(60):h_full():no_shrink():child(pencere.text("tab"))) end
+    return box
+end
+return {
+    render = function()
+        return pencere.div():size_full():col():gap(8)
+            :child(strip("none", "none"))
+            :child(strip("auto", "auto"))
+            :child(pencere.text("has " .. tostring(pencere.has("element.scrollbar_width"))))
+    end,
+}
+"#,
+    )
+    .size(300.0, 200.0)
+    .open()?;
+    assert!(page.says("has true"), "{:?}", page.words());
+    let knobs_in = |page: &Headless, strip: &str| {
+        let room = page.bounds(strip).expect("a strip");
+        page.list()
+            .items
+            .iter()
+            .filter(|item| {
+                matches!(item, Paint::Quad(quad)
+                    if quad.rect.h <= 9.0 && quad.rect.w > quad.rect.h
+                        && room.contains(quad.rect.x, quad.rect.y)
+                        && quad.fill.is_some_and(|fill| fill.alpha > 0.3 && fill.alpha < 0.5))
+            })
+            .count()
+    };
+    for name in ["none", "auto"] {
+        page.wheel(name, 60.0, 0.0)?;
+        let at = page
+            .laid()
+            .and_then(|laid| laid.scroll_extent(Id::named(name)))
+            .map(|extent| extent.offset.x);
+        assert_eq!(at, Some(60.0), "{name} scrolled");
+    }
+    assert_eq!(knobs_in(&page, "auto"), 1, "the bar of the twin shows");
+    assert_eq!(knobs_in(&page, "none"), 0, "none shows");
+    for word in ["thin", "nope"] {
+        let failed = Headless::script(format!(
+            "return {{ render = function()\n return pencere.div():scrollbar_width(\"{word}\")\nend }}"
+        ))
+        .open()
+        .map(drop);
+        assert!(
+            matches!(&failed, Err(Error::Ended(Fault::Failed(why)))
+                if why.starts_with("page.lua:2:") && why.contains("\"auto\" or \"none\"")),
+            "{word}: {failed:?}"
+        );
+    }
+    Ok(())
+}
+
 /// A box that says it may be zoomed is zoomed by the fingers of a test as by a person's: the page
 /// is told the scale, a double tap goes over a moment, and a box that does not zoom has none.
 #[test]

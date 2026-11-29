@@ -26,8 +26,8 @@ use pencere_view::{
     Extent, Family, FileSource, Fill, GesturePhase, Gradient, Id, Input, Join, Key, KeyConvention,
     Keyboard, Laid, LinkAxis, MOST_KEYS, Matrix, Menu, MenuEntry, Mix, Mods, Motion, PROFILE_CHARS,
     Panel, Path, Payload, Phase, Point, Rect, Reply, Rgba, Ring, Role, ScrollLink, ScrollTo,
-    Segment, Shadow, Shift, Shortcut, Side, Size, Sort, Source, Span, State, Stop, Stroke, Tip,
-    Track, Truncate, Zoom, profile_allowed,
+    ScrollbarWidth, Segment, Shadow, Shift, Shortcut, Side, Size, Sort, Source, Span, State, Stop,
+    Stroke, Tip, Track, Truncate, Zoom, profile_allowed,
 };
 use pencere_wire::bundle::{LUA_MEDIA_TYPE, is_path};
 use pencere_wire::json::unescaped_len;
@@ -1863,6 +1863,10 @@ fn node_out(node: &wit::Node, limits: &ModuleLimits, lists: &mut Lists<'_>) -> R
                     wit::ScrollLinkAxis::Both => LinkAxis::Both,
                 },
             }),
+            scrollbar_width: match node.scrollbar_width {
+                wit::ScrollbarWidth::Auto => ScrollbarWidth::Auto,
+                wit::ScrollbarWidth::None => ScrollbarWidth::None,
+            },
             motion: node.motion.map(motion_out),
             tip: node
                 .tip
@@ -3558,6 +3562,7 @@ mod tests {
             label: None,
             zone: None,
             scroll_link: None,
+            scrollbar_width: wit::ScrollbarWidth::Auto,
             motion: None,
             tip: None,
             role: None,

@@ -15,7 +15,8 @@ use pencere_view::edit::{
 };
 use pencere_view::{
     Button, Command, Cursor, DrawList, Element, Font, Id, Key, KeyConvention, Laid, Measure,
-    Metrics, Mods, Paint, Point, Rect, Role, Scrolls, Shortcut, Side, Size, div, layout,
+    Metrics, Mods, Paint, Point, Rect, Role, ScrollbarWidth, Scrolls, Shortcut, Side, Size, div,
+    layout,
 };
 
 const EDITOR: Id = Id::new(7);
@@ -5317,4 +5318,54 @@ fn the_hint_on_the_line_of_a_caret_at_the_right_edge_is_cut_plainly_and_a_caret_
         let fade = clip.fade.unwrap_or_else(|| panic!("{text}: a soft edge"));
         assert_eq!(fade.widths[0], 48.0, "{text}");
     }
+}
+
+#[test]
+fn an_editor_that_says_no_bars_scrolls_and_has_none() {
+    let long: String = (1..=40).map(|n| format!("line {n}\n")).collect();
+    let mut drawn = Vec::new();
+    for width in [ScrollbarWidth::Auto, ScrollbarWidth::None] {
+        let mut host = Host::new(move || {
+            div().child(
+                div()
+                    .editor(EDITOR, plain())
+                    .scrollbar_width(width)
+                    .size_full(),
+            )
+        });
+        host.scrolls.set_bars(pencere_view::Bars::Always);
+        host.load(&long);
+        host.frame();
+        // The knob is along the right edge of the room, 9 points wide as the bars are always there.
+        let bars = host
+            .laid
+            .paint(&mut Fake)
+            .items
+            .iter()
+            .filter(|item| {
+                matches!(item, Paint::Quad(quad)
+                    if quad.rect.x >= 385.0 && quad.rect.w <= 9.0 && quad.fill.is_some_and(|fill| fill.alpha > 0.3 && fill.alpha < 0.5))
+            })
+            .count();
+        drawn.push(bars);
+        let took = host.scrolls.wheel(
+            &host.laid.clone(),
+            Point::new(100.0, 100.0),
+            0.0,
+            57.0,
+            pencere_view::Phase::Wheel,
+            host.now,
+        );
+        assert!(took.took, "{width:?}: it scrolls");
+        host.frame();
+        let offset = host
+            .laid
+            .scroll_extent(EDITOR)
+            .map(|extent| extent.offset.y)
+            .expect("an editor that scrolls");
+        assert!(offset > 0.0, "{width:?}: {offset}");
+        let press = host.scrolls.press(Point::new(396.0, 20.0), host.now);
+        assert_eq!(press, width == ScrollbarWidth::Auto, "{width:?}");
+    }
+    assert_eq!(drawn, vec![1, 0], "the knob, with and without");
 }

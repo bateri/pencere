@@ -2172,6 +2172,14 @@ impl Laid {
         self.nodes.get(index)?.meta.scroll_link
     }
 
+    /// Whether the box that scrolls at `index` has bars ([`Element::scrollbar_width`]).
+    pub(crate) fn scrollbar_width_at(&self, index: usize) -> crate::element::ScrollbarWidth {
+        self.nodes
+            .get(index)
+            .map(|node| node.meta.scrollbar_width)
+            .unwrap_or_default()
+    }
+
     /// What the box that scrolls at `index` may be zoomed to, and where the whole of it is (not
     /// the part of it that shows), points.
     pub(crate) fn zoomer_at(&self, index: usize) -> Option<(Zoom, Rect)> {

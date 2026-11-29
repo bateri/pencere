@@ -5,8 +5,8 @@
 //! stand-in.
 
 use crate::{
-    Bars, Element, Font, Id, Laid, Measure, Metrics, Paint, Phase, Point, Role, ScrollTo, Scrolled,
-    Scrolls, Size, div, layout, text,
+    Bars, Element, Font, Id, Laid, Measure, Metrics, Paint, Phase, Point, Role, ScrollTo,
+    ScrollbarWidth, Scrolled, Scrolls, Size, div, layout, text,
 };
 
 struct Fixed;
@@ -854,4 +854,188 @@ fn boxes_that_go_together_keep_their_place_when_they_leave_the_page_and_come_bac
     assert_eq!(scrolls.offset(RIGHT).y, 40.0);
     assert_eq!(row_of(&back, LEFT_FIRST), -40.0);
     assert_eq!(row_of(&back, RIGHT_FIRST), -40.0);
+}
+
+const STRIP: Id = Id::new(6);
+const TAB: u64 = 200;
+
+/// A strip of 20 tabs, each 60 points across and the strip's height, 24 points tall at the top of
+/// the page and as wide as it: it scrolls across, and the bar is along its bottom edge.
+fn strip(width: ScrollbarWidth) -> Element {
+    div().col().size_full().child(
+        div()
+            .id(STRIP)
+            .row()
+            .w_full()
+            .h(24.0)
+            .scroll()
+            .scrollbar_width(width)
+            .children((0..20).map(|n| {
+                div()
+                    .w(60.0)
+                    .h_full()
+                    .no_shrink()
+                    .press(Id::new(TAB + n))
+                    .child(text("tab"))
+            })),
+    )
+}
+
+/// On the strip's bottom edge, over the first tab.
+const EDGE: Point = Point::new(30.0, 22.0);
+
+fn scrolled_across(scrolls: &mut Scrolls, laid: &mut Laid, now: f64) {
+    scrolls.wheel(laid, Point::new(30.0, 10.0), 40.0, 0.0, Phase::Wheel, now);
+    scrolls.place(laid, now, false);
+}
+
+#[test]
+fn a_press_on_the_edge_of_a_strip_that_says_no_bars_is_a_press_on_its_tab() {
+    for bars in [Bars::Overlay, Bars::Always] {
+        let mut scrolls = Scrolls::new();
+        scrolls.set_bars(bars);
+        let laid = placed(&mut scrolls, strip(ScrollbarWidth::Auto), 0.0);
+        // The same strip with its bar: the press is the bar's.
+        assert!(scrolls.press(EDGE, 0.0), "{bars:?}: the bar takes it");
+        assert!(scrolls.holding());
+        scrolls.release(0.0);
+        let mut scrolls = Scrolls::new();
+        scrolls.set_bars(bars);
+        let laid_none = placed(&mut scrolls, strip(ScrollbarWidth::None), 0.0);
+        assert!(!scrolls.press(EDGE, 0.0), "{bars:?}: no bar to take it");
+        assert!(!scrolls.holding());
+        assert!(!scrolls.release(0.0));
+        assert_eq!(laid_none.hit(EDGE), Some(Id::new(TAB)), "{bars:?}");
+        assert_eq!(laid.hit(EDGE), Some(Id::new(TAB)), "{bars:?}");
+    }
+}
+
+#[test]
+fn the_pointer_on_the_edge_of_a_strip_that_says_no_bars_lights_none() {
+    for width in [ScrollbarWidth::Auto, ScrollbarWidth::None] {
+        let mut scrolls = Scrolls::new();
+        let mut laid = placed(&mut scrolls, strip(width), 0.0);
+        scrolled_across(&mut scrolls, &mut laid, 0.0);
+        // Long after the bar has gone: only the pointer on it shows it.
+        scrolls.place(&mut laid, 5.0, false);
+        assert!(knobs(&laid).is_empty(), "{width:?}: gone by itself");
+        let changed = scrolls.point(Some(EDGE), 5.0);
+        scrolls.place(&mut laid, 5.0, false);
+        match width {
+            ScrollbarWidth::Auto => {
+                assert!(changed, "the pointer came to the bar");
+                assert!(!knobs(&laid).is_empty(), "the bar shows under it");
+                assert!(scrolls.press(EDGE, 5.0));
+            }
+            ScrollbarWidth::None => {
+                assert!(!changed, "nothing changed for a frame to draw");
+                assert!(knobs(&laid).is_empty(), "the bar does not show");
+                assert!(!scrolls.press(EDGE, 5.0), "and is not held");
+                assert!(!scrolls.holding());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_strip_that_says_no_bars_asks_for_no_frame_and_no_wake_for_them() {
+    for width in [ScrollbarWidth::Auto, ScrollbarWidth::None] {
+        let mut scrolls = Scrolls::new();
+        let mut laid = placed(&mut scrolls, strip(width), 0.0);
+        scrolled_across(&mut scrolls, &mut laid, 0.0);
+        let shown = !knobs(&laid).is_empty();
+        match width {
+            ScrollbarWidth::Auto => {
+                assert!(shown, "the twin shows its bar while it moves");
+                assert_eq!(scrolls.wake_at(0.0), Some(0.9));
+                assert!(scrolls.moving(1.0), "going");
+            }
+            ScrollbarWidth::None => {
+                assert!(!shown, "nothing to show");
+                assert_eq!(scrolls.wake_at(0.0), None);
+                assert!(!scrolls.moving(1.0), "nothing is going");
+                assert!(!scrolls.moving(0.0));
+            }
+        }
+        assert_eq!(scrolls.offset(STRIP).x, 40.0, "{width:?}: it scrolled");
+    }
+}
+
+#[test]
+fn bars_that_are_always_there_are_not_on_a_box_that_says_none() {
+    for width in [ScrollbarWidth::Auto, ScrollbarWidth::None] {
+        let mut scrolls = Scrolls::new();
+        scrolls.set_bars(Bars::Always);
+        let laid = placed(&mut scrolls, strip(width), 0.0);
+        assert_eq!(
+            knobs(&laid).is_empty(),
+            width == ScrollbarWidth::None,
+            "{width:?}"
+        );
+    }
+    // A box that says none beside one that does not: only the one has its bar.
+    let mut scrolls = Scrolls::new();
+    scrolls.set_bars(Bars::Always);
+    let page = div()
+        .col()
+        .size_full()
+        .child(
+            div()
+                .id(STRIP)
+                .row()
+                .w_full()
+                .h(24.0)
+                .no_shrink()
+                .scroll()
+                .scrollbar_width(ScrollbarWidth::None)
+                .child(div().w(600.0).h_full().no_shrink()),
+        )
+        .child(
+            div()
+                .id(LIST)
+                .col()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll()
+                .children(rows(10)),
+        );
+    let laid = placed(&mut scrolls, page, 0.0);
+    let bars = knobs(&laid);
+    assert_eq!(
+        bars.len(),
+        2,
+        "the track and the knob of the list's: {bars:?}"
+    );
+    assert!(bars.iter().all(|bar| bar.rect.y >= 24.0), "{bars:?}");
+}
+
+#[test]
+fn a_box_that_says_no_bars_scrolls_and_is_read_and_asked_as_any() {
+    let mut scrolls = Scrolls::new();
+    scrolls.set_bars(Bars::Always);
+    let mut laid = placed(&mut scrolls, strip(ScrollbarWidth::None), 0.0);
+    let extent = laid.scroll_extent(STRIP).expect("it is a box that scrolls");
+    assert_eq!(extent.content.w, 1200.0);
+    assert_eq!(extent.view.w, 200.0);
+    scrolls.ask(ScrollTo {
+        id: STRIP,
+        x: Some(500.0),
+        y: None,
+        animate: false,
+        zoom: None,
+        at: None,
+    });
+    scrolls.place(&mut laid, 1.0, false);
+    assert_eq!(scrolls.offset(STRIP).x, 500.0);
+    assert_eq!(laid.scroll_extent(STRIP).map(|e| e.content.w), Some(1200.0));
+    // Brought to the end by the wheel: past it is the end.
+    scrolls.wheel(
+        &laid,
+        Point::new(30.0, 10.0),
+        5000.0,
+        0.0,
+        Phase::Wheel,
+        2.0,
+    );
+    assert_eq!(scrolls.offset(STRIP).x, 1000.0);
 }

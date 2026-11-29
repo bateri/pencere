@@ -239,6 +239,10 @@ The page is told where its boxes went (`scrolled`, [Events](events.md#what-a-pag
 
 A box with no id does not scroll.
 
+### Bars
+
+`scrollbar_width("none")` takes the bars the system gives off one box (what the system says of bars is not asked): the box scrolls as any does, by the wheel, the trackpad, `scroll_to` and what is brought into view, and `pencere.layout.scroll_extent` reads it; no bar is drawn, the pointer is never over one (a press along its edge is a press on what is there), and no frame or wake is asked for them. `"auto"` is the system's. It is of the box that says it and is not inherited, and an editor, which is a box that scrolls, takes it too. A host's field of lines is the host's own and keeps its bar, which the option does not reach ([Where the kit leaves the style sheet](#where-the-kit-leaves-the-style-sheet)). A page asks `pencere.has("element.scrollbar_width")` first.
+
 ### Boxes that scroll together
 
 `scroll_link(name, axis)` is an option of a box that scrolls (an editor is one). The boxes that say the same name go together, along `axis`: `"y"` (the default), `"x"` or `"both"`.

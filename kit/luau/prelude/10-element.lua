@@ -1214,6 +1214,8 @@ local HAS = {
 	["layout.grow_bare"] = true,
 	-- Boxes that scroll together: `scroll_link(name, axis)`.
 	["element.scroll_link"] = true,
+	-- A box that scrolls with no bars: `scrollbar_width("none")`.
+	["element.scrollbar_width"] = true,
 	-- Children of a row on one baseline: `items_baseline()`.
 	["element.items_baseline"] = true,
 	-- A ring over a box that takes no room: `outline(width, color, offset)`.
@@ -1884,6 +1886,19 @@ function Element:scroll_link(name, axis)
 		refuse('scroll_link goes "y", "x" or "both", not ' .. tostring(axis))
 	end
 	self.meta.scroll_link = { name = name, axis = axis }
+	return self
+end
+
+-- Whether a box that scrolls (`:scroll()`) has bars, as a style sheet's `scrollbar-width` says:
+-- "none" is a box that scrolls with no bar drawn and none to take the pointer, whatever the host's
+-- system says of bars (an editor's too; a host's own field of lines keeps the host's bar, which this
+-- does not reach); "auto" is the system's. It is not inherited: it is of the box that says it. A page
+-- asks `pencere.has("element.scrollbar_width")` first.
+function Element:scrollbar_width(width)
+	if width ~= "auto" and width ~= "none" then
+		refuse('scrollbar_width is "auto" or "none", not ' .. tostring(width))
+	end
+	self.meta.scrollbar_width = width ~= "auto" and width or nil
 	return self
 end
 
