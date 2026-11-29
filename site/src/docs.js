@@ -142,7 +142,7 @@ export const PAGES = [
     description:
       "The elements a page of the pencere kit is made of: boxes, text, pictures, paths, sparklines and the editor of text.",
   },
-  // Three elements say more than a row of the table: their pages show the section that says it. They
+  // Four elements say more than a row of the table: their pages show the section that says it. They
   // stand in no menu (the reader is under Elements, which lists them).
   {
     path: "kit/elements/text",
@@ -161,6 +161,15 @@ export const PAGES = [
     sections: ["image"],
     opening: false,
     element: "image",
+  },
+  {
+    path: "kit/elements/spark",
+    words: "spark",
+    source: "kit/spec/elements.md",
+    own: true,
+    sections: ["sparkline"],
+    opening: false,
+    element: "spark",
   },
   {
     path: "kit/elements/rich",

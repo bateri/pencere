@@ -221,6 +221,12 @@
     "height": 98.5,
     "width": 380.0
   },
+  "elements/spark-peak": {
+    "bleed": false,
+    "diagnostics": [],
+    "height": 176.0,
+    "width": 426.0
+  },
   "elements/text": {
     "bleed": false,
     "diagnostics": [],

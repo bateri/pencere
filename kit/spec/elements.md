@@ -188,6 +188,15 @@ A name that is none of these, or a file that cannot be read or is past a limit, 
 - A page that asks whether the terminal draws PDFs asks whether `pencere.div().page` exists, as for any later addition.
 - A host built with no PDF reader (`pencere-sandbox` without its `pdf` feature) leaves the box of a PDF empty and says in a diagnostic that the build has no PDF reader.
 
+## Sparkline
+
+A **sparkline** (`pencere.spark(values, color)`) draws numbers over time as a line, the newest last, with the area under the line filled faintly in its colour (a role or a value, as any colour is).
+
+- It holds the last 30 values across its width. Older ones are left out, and fewer leave the left of the box empty, so that a line that grows comes in from the right.
+- Its bottom is 0, and its top is the value `peak(value)` says, or, where the page says none, the largest of its values with 15% more room above it. A value under 0 or past the top is drawn at that edge. A line of a share says `peak(100)`, so that a small largest value does not rise to the top of the box.
+- It has no size of its own; its style gives it one (`w_full():h(36)`).
+- A page gives a sparkline at most 4096 values ([the protocol, Section 9.8](../../spec/draft/pencere.md#98-kit-views)).
+
 ## Gradient
 
 A **fill from one colour to another** (`bg_gradient(angle, from, to)`) runs along a line at `angle` degrees.[^gradient] `180` is from the top down, and `90` from the left to the right. The fill is over the box's `bg`. A line of text on it is read against its colour half way along.
