@@ -496,6 +496,118 @@ local function by_point(name, raw_at, raw_id)
 	end
 end
 
+-- ## Finding things
+
+-- locator:get_by_text(words[, { exact = }]): the runs of words the last frame drew inside this
+-- one's box (their start, 1 point in) that have `words`, a part in either case (`exact`: the whole,
+-- as written). Used while this names two or more things, it fails the test; none, it finds nothing.
+function Locator:get_by_text(words, options)
+	return locator(self.page, "text", { words = words, exact = options and options.exact }, self)
+end
+
+-- locator:get_by_role(role[, options]): what a screen reader is told is a `role` inside this one's
+-- box (top-left, 1 point in), narrowed by `options`: `name` (a part, either case; `exact`: whole),
+-- `level`, `checked`, `selected`, `disabled`, `expanded`. An unknown role fails the test at once.
+function Locator:get_by_role(role, options)
+	return M.__role(self.page, role, options, self)
+end
+
+-- locator:get_by_field(words[, { exact = }]): the host's fields inside this one's box (top-left
+-- corner, 1 point in) whose label or hint has `words`, a part in either case (`exact`: the whole,
+-- as written). Used while this names two or more things, it fails the test; none, it finds nothing.
+function Locator:get_by_field(words, options)
+	return locator(self.page, "field", { words = words, exact = options and options.exact }, self)
+end
+
+-- locator:get_by_label(words[, { exact = }]): the host's fields inside this one's box (top-left
+-- corner, 1 point in) whose label has `words`, a part in either case (`exact`: the whole, as
+-- written). Used while this names two or more things, it fails the test; none, it finds nothing.
+function Locator:get_by_label(words, options)
+	return locator(self.page, "field", { words = words, exact = options and options.exact, label = true }, self)
+end
+
+-- locator:get_by_id(id): the element the page names `id`, where its top-left corner (1 point in) is
+-- inside this one's box, as of the last frame. Used while this names two or more things, it fails
+-- the test; while this names none, it finds nothing.
+function Locator:get_by_id(id)
+	return locator(self.page, "id", { id = id }, self)
+end
+
+-- ## Narrowing and reading what is found
+
+-- locator:count(): how many things it names on the page as it is now, 0 where none. It fails only
+-- where its scope (the locator it was found inside) names two or more things.
+function Locator:count()
+	return #resolve(self)
+end
+
+-- locator:exists(): whether it names anything on the page as it is now (`count() > 0`), at once,
+-- with no wait. It fails only where its scope (the locator it was found inside) names two or more.
+function Locator:exists()
+	return #resolve(self) > 0
+end
+
+-- locator:all(): a list of locators, one for each thing it names now, in the page's order (its
+-- `:nth(1)`, `:nth(2)` …), each looking again when it is used. It fails only where its scope (the
+-- locator it was found inside) names two or more things.
+function Locator:all()
+	local all = {}
+	for index = 1, #resolve(self) do
+		table.insert(all, self:nth(index))
+	end
+	return all
+end
+
+-- locator:nth(index): a locator of the `index`th (from 1) of what this one names, in the page's
+-- order, naming nothing where there are fewer. It takes the place of an earlier nth, first or last,
+-- and looks again each time it is used.
+function Locator:nth(index)
+	local copy = locator(self.page, self.kind, self.args, self.scope)
+	copy.pick = index
+	return copy
+end
+
+-- locator:first(): a locator of the first of what this one names, in the page's order, naming
+-- nothing where this names nothing. It takes the place of an earlier nth, first or last, and looks
+-- again each time it is used.
+function Locator:first()
+	local copy = locator(self.page, self.kind, self.args, self.scope)
+	copy.pick = "first"
+	return copy
+end
+
+-- locator:last(): a locator of the last of what this one names, in the page's order, naming
+-- nothing where this names nothing. It takes the place of an earlier nth, first or last, and looks
+-- again each time it is used.
+function Locator:last()
+	local copy = locator(self.page, self.kind, self.args, self.scope)
+	copy.pick = "last"
+	return copy
+end
+
+-- locator:words(): the words of the one thing it names: the run of text, what a screen reader calls
+-- it, a field's label (else its hint), or, found by id, the id itself. None or two fail the test.
+function Locator:words()
+	return the_one(self, "words").words
+end
+
+-- locator:bounds(): `{ x =, y =, w =, h = }`, the box of the one thing it names in the last frame,
+-- in the host's points (words found as text: in the draw list's pixels, the same at the default
+-- `scale` of 1); none or two things fail the test.
+function Locator:bounds()
+	local item = the_one(self, "bounds")
+	return { x = item.x, y = item.y, w = item.w, h = item.h }
+end
+
+-- locator:state(): what a screen reader is told of the one thing it names, `{ checked =, mixed =,
+-- selected =, expanded =, disabled =, value = }`; `{}` for words found as text, fields found by
+-- words or label, and an id it is not told of. None or two things fail the test.
+function Locator:state()
+	local item = the_one(self, "state")
+	return item.state or {}
+end
+
+-- Locators inside this one's rectangle.
 -- ## Doing things to what is found
 
 by_point("click", "click_at", "click_id")
@@ -713,118 +825,6 @@ function Locator:fill(text)
 		fail("fill: " .. describe_locator(self) .. " is not a field of the page")
 	end
 	return self.page.raw:fill_key(key, text)
-end
-
--- ## Narrowing and reading what is found
-
--- locator:count(): how many things it names on the page as it is now, 0 where none. It fails only
--- where its scope (the locator it was found inside) names two or more things.
-function Locator:count()
-	return #resolve(self)
-end
-
--- locator:exists(): whether it names anything on the page as it is now (`count() > 0`), at once,
--- with no wait. It fails only where its scope (the locator it was found inside) names two or more.
-function Locator:exists()
-	return #resolve(self) > 0
-end
-
--- locator:all(): a list of locators, one for each thing it names now, in the page's order (its
--- `:nth(1)`, `:nth(2)` …), each looking again when it is used. It fails only where its scope (the
--- locator it was found inside) names two or more things.
-function Locator:all()
-	local all = {}
-	for index = 1, #resolve(self) do
-		table.insert(all, self:nth(index))
-	end
-	return all
-end
-
--- locator:nth(index): a locator of the `index`th (from 1) of what this one names, in the page's
--- order, naming nothing where there are fewer. It takes the place of an earlier nth, first or last,
--- and looks again each time it is used.
-function Locator:nth(index)
-	local copy = locator(self.page, self.kind, self.args, self.scope)
-	copy.pick = index
-	return copy
-end
-
--- locator:first(): a locator of the first of what this one names, in the page's order, naming
--- nothing where this names nothing. It takes the place of an earlier nth, first or last, and looks
--- again each time it is used.
-function Locator:first()
-	local copy = locator(self.page, self.kind, self.args, self.scope)
-	copy.pick = "first"
-	return copy
-end
-
--- locator:last(): a locator of the last of what this one names, in the page's order, naming
--- nothing where this names nothing. It takes the place of an earlier nth, first or last, and looks
--- again each time it is used.
-function Locator:last()
-	local copy = locator(self.page, self.kind, self.args, self.scope)
-	copy.pick = "last"
-	return copy
-end
-
--- locator:words(): the words of the one thing it names: the run of text, what a screen reader calls
--- it, a field's label (else its hint), or, found by id, the id itself. None or two fail the test.
-function Locator:words()
-	return the_one(self, "words").words
-end
-
--- locator:bounds(): `{ x =, y =, w =, h = }`, the box of the one thing it names in the last frame,
--- in the host's points (words found as text: in the draw list's pixels, the same at the default
--- `scale` of 1); none or two things fail the test.
-function Locator:bounds()
-	local item = the_one(self, "bounds")
-	return { x = item.x, y = item.y, w = item.w, h = item.h }
-end
-
--- locator:state(): what a screen reader is told of the one thing it names, `{ checked =, mixed =,
--- selected =, expanded =, disabled =, value = }`; `{}` for words found as text, fields found by
--- words or label, and an id it is not told of. None or two things fail the test.
-function Locator:state()
-	local item = the_one(self, "state")
-	return item.state or {}
-end
-
--- Locators inside this one's rectangle.
--- ## Finding things
-
--- locator:get_by_text(words[, { exact = }]): the runs of words the last frame drew inside this
--- one's box (their start, 1 point in) that have `words`, a part in either case (`exact`: the whole,
--- as written). Used while this names two or more things, it fails the test; none, it finds nothing.
-function Locator:get_by_text(words, options)
-	return locator(self.page, "text", { words = words, exact = options and options.exact }, self)
-end
-
--- locator:get_by_role(role[, options]): what a screen reader is told is a `role` inside this one's
--- box (top-left, 1 point in), narrowed by `options`: `name` (a part, either case; `exact`: whole),
--- `level`, `checked`, `selected`, `disabled`, `expanded`. An unknown role fails the test at once.
-function Locator:get_by_role(role, options)
-	return M.__role(self.page, role, options, self)
-end
-
--- locator:get_by_field(words[, { exact = }]): the host's fields inside this one's box (top-left
--- corner, 1 point in) whose label or hint has `words`, a part in either case (`exact`: the whole,
--- as written). Used while this names two or more things, it fails the test; none, it finds nothing.
-function Locator:get_by_field(words, options)
-	return locator(self.page, "field", { words = words, exact = options and options.exact }, self)
-end
-
--- locator:get_by_label(words[, { exact = }]): the host's fields inside this one's box (top-left
--- corner, 1 point in) whose label has `words`, a part in either case (`exact`: the whole, as
--- written). Used while this names two or more things, it fails the test; none, it finds nothing.
-function Locator:get_by_label(words, options)
-	return locator(self.page, "field", { words = words, exact = options and options.exact, label = true }, self)
-end
-
--- locator:get_by_id(id): the element the page names `id`, where its top-left corner (1 point in) is
--- inside this one's box, as of the last frame. Used while this names two or more things, it fails
--- the test; while this names none, it finds nothing.
-function Locator:get_by_id(id)
-	return locator(self.page, "id", { id = id }, self)
 end
 
 function M.__role(page, role, options, scope)
@@ -1078,43 +1078,132 @@ for _, name in ipairs({
 	"links",
 
 	-- ## The program
+	-- page:tell(message): the program says `message` (one JSON object, as text) to the page, whatever
+	-- the program is; it is kept in `page:received()` and the page is settled. A page that has ended,
+	-- or whose view is over, fails the test.
 	"tell",
+	-- page:push(topic, value): the stand-in program pushes `value` to every live subscription of
+	-- `topic`, and the page is settled; gives how many there were. A page whose program is not a
+	-- stand-in (`calls`) fails the test.
 	"push",
+	-- page:answer(method, value): the stand-in program answers the oldest waiting call of `method` with
+	-- the result `value`, and the page is settled; true if a call was waiting, else false. A page whose
+	-- program is not a stand-in (`calls`) fails the test.
 	"answer",
+	-- page:fail(method, code[, message]): the stand-in program answers the oldest waiting call of
+	-- `method` with the failure { code, message } (message "" if not given), and the page is settled;
+	-- true if a call was waiting. A page whose program is not a stand-in (`calls`) fails the test.
 	"fail",
+	-- page:sent(): every message the page said to its program, in order, each its JSON text: its calls
+	-- (the `pencere.log` ones of `print` too), subscriptions and cancels.
 	"sent",
+	-- page:received(): every message said to the page, in order, each its JSON text: what its program
+	-- said and what the test told it (`page:tell`).
 	"received",
+	-- page:lent(): the command the app's own program lent the terminal to (`pencere.handoff`), as
+	-- { program, args }, until `page:give_back()`; nil where none has it, and for any other program.
 	"lent",
+	-- page:give_back([code]): the command the app's own program lent the terminal to ended with exit
+	-- code `code` (0 if not given): the program is told, and shows its view again to `page:reopen()`.
+	-- True if a command had the terminal; false if none did, and for any other program.
 	"give_back",
+	-- page:log(): all the app's own Lua program wrote to its log so far, one string: its `print`, its
+	-- errors and the page's lines behind "view: "; "" where the program is a stand-in or runs on a pty.
 	"log",
+	-- page:ended(): nil while the page runs; once it has ended, why, as a string (its script failed,
+	-- timed out, ran out of memory, could not be loaded). Driving the page after that fails the test.
 	"ended",
+	-- page:closed(): true once the page has asked to be closed, else false; looked at once, with no
+	-- waiting (`expect(page):to_be_closed()` may wait).
 	"closed",
+	-- page:diagnostics(): the sentences for the page's author, in order, as strings: an image that
+	-- could not be shown, a sound or haptic name the kit does not have, a sound file that could not be
+	-- decoded.
 	"diagnostics",
 
 	-- ## Reading the page
+	-- page:says(words): true if one run of text drawn in the last frame has `words` in it, as written
+	-- (case counts), else false; looked at once, with no waiting (`expect(page):to_say` may wait).
 	"says",
+	-- page:words(): the runs of text drawn in the last frame, in the order they are drawn (the lines of
+	-- an editor in view among them), as a list of strings.
 	"words",
+	-- page:words_in(name): the texts of the element named `name` and of all in it, in the order of the
+	-- page's tree, drawn or not (an editor's text is not among them); {} where no element has the name.
 	"words_in",
+	-- page:tree_words(): every text of the page as its script last made it, in the order of its tree,
+	-- drawn or not (scrolled away, cut off), as a list of strings.
 	"tree_words",
+	-- page:bounds(name): where the element named `name` is, in the host's points, as of the last frame:
+	-- { x, y, w, h }, or nil where no element of that name was laid out.
 	"bounds",
+	-- page:spills(): the boxes of the last frame that stand past the inside of the box they are in,
+	-- each { box, inside (each { x, y, w, h }), left, above, right, below (how far past), words,
+	-- around }, in the host's points; {} where the sizes come out as written.
 	"spills",
+	-- page:outline(): { fields, tips, commands } of the last frame: each field { x, y, w, h, kind,
+	-- hint, label, index, key, text }, each tooltip { x, y, w, h, words }, each command { title,
+	-- enabled }.
 	"outline",
+	-- page:cursor(): the pointer's shape the page last asked for, a lowercase word: "arrow", "pointer",
+	-- "text", "resizehorizontal", "resizevertical", "notallowed", "grab", "grabbing" or "crosshair";
+	-- nil before it asked.
 	"cursor",
+	-- page:text_size(): how many points larger than the host's own text the page last asked to be
+	-- drawn, a whole number: 0 as large (and before it asked), below 0 smaller.
 	"text_size",
+	-- page:haptics(): the vibrations the page asked for, in order: each the list of its events
+	-- { at, seconds, intensity, intensity_end, sharpness, sharpness_end }, or false for an ask to stop.
 	"haptics",
+	-- page:sounds(): the sounds the page asked for, in order: each { name (the kit's) or file, volume,
+	-- pitch, and once decoded seconds, frames, rate, channels, peak }, or false for an ask to end all.
 	"sounds",
+	-- page:has_browser(name): true if a browser named `name` is on the page as of its last frame, else
+	-- false.
 	"has_browser",
+	-- page:browsers(): the browsers on the page as of its last frame, each { x, y, w, h, profile,
+	-- windows = "here" | "page", keys, hidden, id }: `keys` those the page keeps for itself ("cmd+l"),
+	-- `id` its id as text, not its name.
 	"browsers",
+	-- page:browser_asks([name]): what the page asked of the browser `name`, oldest first: { go = url },
+	-- { zoom = n } or { command = "back" ... }, as `locator:navigations()` lists them; with no name, of
+	-- every browser, each with `browser` (its id as text, not its name). A name of no browser gives {}.
 	"browser_asks",
+	-- page:browser_keys(): the keys the browser with the keyboard was given, of every browser, oldest
+	-- first, each written as `press` takes it ("cmd+t"); a key the page keeps for itself is not one.
 	"browser_keys",
+	-- page:browser_state(name, state): the engine of the browser `name` tells the page `state` (the
+	-- table of `locator:say`, each key optional), and the page is settled. A name of no browser on the
+	-- page fails the test.
 	"browser_state",
+	-- page:browser_window(name, url[, background]): the page is told a link of the browser `name` opens
+	-- a new window at `url` (behind the page where `background` is true), and is settled. A name of no
+	-- browser fails the test.
 	"browser_window",
+	-- page:browser_unused(name, keys): the browser `name` and its web page had no use for `keys`
+	-- (written as `press` takes them): the page gets them as keys of its own and is settled. A name of
+	-- no browser, or `keys` that are no keys, fails the test.
 	"browser_unused",
+	-- page:reading(): the page's reading as text (kit/spec/reading.md): what an agent reads of it, an
+	-- element a line with a name to point at, a secret field's value left out. The page is not settled.
 	"reading",
+	-- page:audit(): the flaws of the page's reading in the order of its lines, a string each, such as
+	-- `line 4: hcjzws nameless: button ""` (flaw nameless, twice, no id, misfit, behind or covered; "-"
+	-- for no id); {} where the page is read well. It does not settle the page first.
 	"audit",
+	-- page:measure([on]): from now on the cost of the frames is measured (`page:inspect().frames`), or
+	-- no more where `on` is false; off to begin with. Gives nothing.
 	"measure",
+	-- page:inspect(): the page of the last frame element by element, { size = { w, h }, elements, items
+	-- (each as `inspect_at` gives it), frames = { { elements, renders, layouts, layout_ms, paint_ms,
+	-- script = { { kind, ms } } } } }; nil before the first frame. It turns the measuring on.
 	"inspect",
+	-- page:inspect_text(): `page:inspect()` as text for a reader, an element a line indented by its
+	-- depth and the costs on lines of their own; nil before the first frame. It turns the measuring on.
 	"inspect_text",
+	-- page:inspect_at(x, y): the topmost element that shows at x, y (the host's points), named or not,
+	-- as { path, name, shape, field, rect, clip, padding, border, scroll, hidden, overlay, exiting,
+	-- parent, placing, said }, or nil where none shows. It leaves the measuring as it was.
 	"inspect_at",
 }) do
 	Page[name] = function(self, ...)
@@ -1139,6 +1228,8 @@ end
 
 -- ## The program
 
+-- page:calls([method]): the calls the page made to its program, in order (only those of `method`
+-- when given), each { id, method, params, answered, cancelled }; not its prints (`page:logged()`).
 function Page:calls(method)
 	local all = self.raw:calls()
 	if method == nil then
@@ -1159,11 +1250,15 @@ function Page:logged()
 	return self.raw:logged()
 end
 
+-- page:last_call([method]): the last of `page:calls(method)`, { id, method, params, answered,
+-- cancelled }, or nil where the page made none.
 function Page:last_call(method)
 	local some = self:calls(method)
 	return some[#some]
 end
 
+-- page:subscriptions([topic]): the topics the page subscribed to, in order (only `topic`'s when
+-- given), each { id, topic, params, live }; `live` is false once the page cancelled it.
 function Page:subscriptions(topic)
 	local all = self.raw:subscriptions()
 	if topic == nil then
@@ -1245,11 +1340,15 @@ end
 
 -- ## Reading the page
 
+-- page:shot([name][, { theme = }]): a PNG of the last frame (each character a box, the fields with
+-- what they hold), dark unless `theme` is "light", at .pencere/test/<file>/<test>/<name>.png
+-- (`--artifacts`; name "shot" if not given); gives its path. Not made or saved, it fails the test.
 function Page:shot(name, options)
 	return self.raw:shot(name or "shot", options and options.theme or "dark")
 end
 
--- Whether the page has a program that keeps its own time: what is looked for is looked for again.
+-- page:waits(): true where the page's program keeps its own time (the app's own, or one on a pty),
+-- false for a stand-in (`calls`); where true, what is expected is looked for again until `within`.
 function Page:waits()
 	return self.raw:waits()
 end

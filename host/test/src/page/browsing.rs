@@ -184,7 +184,7 @@ pub(super) fn add<M: UserDataMethods<Handle>>(methods: &mut M) {
             this.act(|page| page.browser_window(&name, &url, background.unwrap_or(false)))
         },
     );
-    // The page's browser named `name`, as a table, or nil: where it is and what it was made by.
+    // Whether a browser named `name` is on the page, as of its last frame.
     methods.add_method("has_browser", |_, this, name: String| {
         let id = Id::named(&name);
         this.look(|page| page.browsers().iter().any(|room| room.id == id))

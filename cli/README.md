@@ -513,36 +513,11 @@ end)
 An app of the simple form (its files packed as they lie) does not pack `test/`, so a program module
 of that form cannot live in a directory of that name.
 
-### The page's other methods
+### Every function
 
-Besides finding things and looking at them, a test does these with the page itself:
-
-- **Time and the view:** `advance(seconds)`, `step()`, `idle()`, `now()`, `asks_at()`, `hide(seconds)`,
-  `resize(w, h)`, `zoom(z)`, `set_active(on)`, `set_terminal_look(look)`, `refresh()`, `settle()`,
-  `reopen()`, `wait_for(fn, { within = })`.
-- **Keys and the pasteboard:** `press(keys)`, `type(text)`, `paste(text)`, `insert(text)`,
-  `compose(text, from, to, replace)`, `unmark()`, `pasteboard()`.
-- **The pointer:** `click_at`, `double_click_at`, `right_click_at`, `click_id(name)`,
-  `click_holding(x, y, mods)`, `hold(mods)`, `release()`, `move_to`, `leave()`, `dwell(name, x, y)`,
-  `drag_between(x1, y1, x2, y2)`, `wheel_at`, `trackpad_at`, `magnify_at`, `swipe`,
-  `scroll_to(name, y)`.
-- **Fields, focus and editors:** `field(name)` (the text a field holds), `focus()`, `focus_editor`,
-  `select`, `caret_to`, `edit(command)`, `editor(name)`, `editor_text(name)`, `click_gutter`,
-  `hover_gutter`, `gutter_cell`, `zone`, `anchor_rect`.
-- **Commands and menus:** `command(name)`, `command_on(target, name)`, `reveal(target, index)`,
-  `menu()`, `pick(entry)`.
-- **Files, links and drags:** `drop_files`, `drop_link`, `give_files`, `drag_files_over`,
-  `drag_files_away()`, `panel()`, `choose_files`, `choose_place`, `attach(bytes)`, `carries()`,
-  `finish_carry(done)`, `links()`.
-- **The program:** `calls(method)`, `last_call(method)`, `answer(method, value)`,
-  `fail(method, code, message)`, `push(topic, value)`, `tell(message)`, `subscriptions(topic)`,
-  `sent()`, `received()`, `logged()`, `lent()`, `give_back(code)`, `ended()`, `closed()`,
-  `diagnostics()`.
-- **Reading the page:** `says(words)`, `bounds(name)`, `has_browser(name)`, `words()`,
-  `words_in(name)`, `tree_words()`, `spills()`, `outline()`, `cursor()`, `text_size()`, `haptics()`,
-  `sounds()`, `browsers()`, `browser_asks()`, `browser_keys()`, `browser_state()`,
-  `browser_window()`, `browser_unused()`, and `shot(name, { theme = })`, a picture of the page with
-  what its fields hold.
+Every function a test can call, with what it takes and what it gives back, is in
+[the test API](https://pencere.dev/kit/test-api), made from the comment above each where it is
+defined (`host/test/src/api.lua`).
 
 ### How the page is read, and how it is built
 

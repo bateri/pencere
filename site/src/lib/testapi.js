@@ -11,7 +11,7 @@ export const API = "host/test/src/api.lua";
 // function, or a matcher of `expect(…)`.
 const OPENS = /^(?:test(?:\.[a-z_]+)?|locator:[a-z_]+|page:[a-z_]+|expect\([^)]*\):[a-z_]+)\(/;
 
-/** The groups of the test API, in the order the file first names them: [{ name, entries: [{ call, says }] }]. */
+/** The groups of the test API: [{ name, entries: [{ call, says }] }], the module's first, then the locator's, the page's and the expectations. */
 export function testApi() {
   const groups = [];
   const lines = read(API).split("\n");
@@ -43,5 +43,18 @@ export function testApi() {
   }
   if (groups.every((each) => each.entries.length === 0))
     throw new Error(`${API}: no function is described.`);
-  return groups.filter((each) => each.entries.length > 0);
+  // A reader goes from the module to what it finds, to the page, to what is expected: a group stands
+  // where most of its functions are called on, and groups of one kind keep the file's order.
+  const RANK = ["test", "locator", "page", "expect"];
+  const rank = (group) => {
+    const counts = RANK.map(
+      (receiver) => group.entries.filter((entry) => entry.call.startsWith(receiver)).length,
+    );
+    return counts.indexOf(Math.max(...counts));
+  };
+  return groups
+    .filter((each) => each.entries.length > 0)
+    .map((group, at) => ({ group, at }))
+    .sort((a, b) => rank(a.group) - rank(b.group) || a.at - b.at)
+    .map(({ group }) => group);
 }

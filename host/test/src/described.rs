@@ -150,7 +150,6 @@ fn written((receiver, name): &(String, String)) -> String {
 }
 
 #[test]
-#[ignore = "until every function of api.lua is described"]
 fn every_function_a_test_can_call_is_described_where_it_is_defined() {
     let public = public();
     let described = described();

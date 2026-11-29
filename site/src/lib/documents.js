@@ -105,8 +105,11 @@ export async function router() {
 // another file of the repository goes to the page that shows it, and a link to a heading to the page
 // that heading is on (a document shown in parts has its sections on more than one page, and a link
 // inside it to one of its own headings may lead to another of them); a file that no page shows is
-// linked in the repository. The pages of the site and their Markdown (src/pages/[...path].md.js)
-// both go by it.
+// linked in the repository. A link to a page of this site by its address (a README that is read on
+// GitHub too writes https://pencere.dev/kit/test-api) goes to that page, wherever the site is served.
+// The pages of the site and their Markdown (src/pages/[...path].md.js) both go by it.
+const SITE = "https://pencere.dev/";
+
 export async function linker(source, path) {
   const page = await router();
   const at = posix.dirname(source) === "." ? "" : posix.dirname(source);
@@ -115,6 +118,7 @@ export async function linker(source, path) {
   return (href) => {
     // A note's number and its link back (src/lib/notes.js) go to the note on the page, whichever page it is.
     if (href.startsWith("mailto:") || href.startsWith("#user-content-fn")) return href;
+    if (href.startsWith(SITE)) return `/${href.slice(SITE.length)}`;
     let file;
     if (href.startsWith("#")) file = source + href;
     else if (href.startsWith(BLOB)) file = href.slice(BLOB.length);
