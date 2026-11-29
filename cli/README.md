@@ -57,11 +57,16 @@ is the same page of the kit, in `src/view/`, carried into the program by its bui
 
 ## Building an app
 
-`pencere build` makes the app one file, for this machine or another:
+A Lua app is built into one file that needs nothing else where it runs. `pencere build` takes a copy
+of the `pencere` command itself (for another kind of machine, the same command made for it: below),
+which carries the Lua interpreter, and writes the app's files into
+it as a section of the executable: `src/program/`, `src/view/` and `src/assets/`, as they are packed
+([Where things go](#where-things-go)). What comes out is `dist/<name>`, and whoever runs it needs
+neither pencere nor Lua. A Mac's file is signed ad hoc, in the process; a Linux one is static. The
+file is as large as the command, which it is, with what draws the page where a terminal does not
+host it; `--no-terminal` makes the smaller kind (below). A program in Rust is built by cargo
+instead ([Use](#use)), and none of this is done to it.
 
-- **One file.** `pencere build` copies the runner and writes the app into it as a section of the
-  executable, so the file is the interpreter, the script, the page and the pictures. A Mac's file
-  is signed ad hoc, in the process; a Linux one is static.
 - **Two kinds of app.** The command comes with the terminal in it or without it, and the app is a
   copy of the command that built it. With it (the default), an app started in a terminal that hosts
   no views but speaks the Kitty graphics protocol draws its `lua` page there itself (see "In

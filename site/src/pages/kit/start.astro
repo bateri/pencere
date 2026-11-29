@@ -8,14 +8,21 @@ import Kit from "../../layouts/Kit.astro";
 import CodeBlock from "../../components/CodeBlock.astro";
 import { INSTALL } from "../../lib/code.js";
 import { command, install, kinds, project, twoParts, use } from "../../lib/project.js";
-import { SERVER, TERMINAL } from "../../lib/marks.js";
+import { FILE, FILES, SERVER, TERMINAL } from "../../lib/marks.js";
 
 const NAME = "hello";
 const made = project("lua", NAME);
-// The README of the project says four things of it: where things are, what is built, how it is
-// run, and how it is tested.
-const [where, built, run, tested] = made.says;
-if (!tested) throw new Error("cli/templates/lua/README.md no longer says four things of the project.");
+// The README of the project says of it where things are and what each command does: each step takes
+// what is said of its own command, wherever the README puts it.
+const of = (words: string) => {
+  const found = made.says.find((said) => said.includes(words));
+  if (!found) throw new Error(`cli/templates/lua/README.md no longer says anything of ${words}.`);
+  return found;
+};
+const where = of("<code>src/program/</code>");
+const run = of("<code>pencere dev</code>");
+const built = of("<code>pencere build</code>");
+const tested = of("<code>pencere test</code>");
 // The command's lines of use, by what is run.
 const lines = use();
 const line = (start: string) => {
@@ -74,27 +81,27 @@ const two = await twoParts("kit/start");
       <div class="prose">
         <p set:html={two.says} />
       </div>
-      <figure class="two" aria-label={`The program, where the app was started, and the page, in the person's terminal. The page sends ${two.view.join(", ")}; the program sends ${two.program.join(", ")}.`}>
-        <div class="two__part">
-          <span class="two__mark" set:html={SERVER} />
-          <p class="two__name">The program</p>
-          <p class="two__where">where the app was started</p>
+      <figure class="fig fig--two" aria-label={`The program, where the app was started, and the page, in the person's terminal. The page sends ${two.view.join(", ")}; the program sends ${two.program.join(", ")}.`}>
+        <div class="fig__part">
+          <span class="fig__mark" set:html={SERVER} />
+          <p class="fig__name">The program</p>
+          <p class="fig__where">where the app was started</p>
           <code>src/program/</code>
         </div>
-        <div class="two__wire" aria-hidden="true">
-          <p class="two__way two__way--to">
+        <div class="fig__wire" aria-hidden="true">
+          <p class="fig__way fig__way--to">
             <span>{two.view.map((name, i) => <>{i > 0 && " "}<code>{name}</code></>)}</span>
             <i />
           </p>
-          <p class="two__way two__way--back">
+          <p class="fig__way fig__way--back">
             <i />
             <span>{two.program.map((name, i) => <>{i > 0 && " "}<code>{name}</code></>)}</span>
           </p>
         </div>
-        <div class="two__part">
-          <span class="two__mark" set:html={TERMINAL} />
-          <p class="two__name">The page</p>
-          <p class="two__where">in the person's terminal</p>
+        <div class="fig__part">
+          <span class="fig__mark" set:html={TERMINAL} />
+          <p class="fig__name">The page</p>
+          <p class="fig__where">in the person's terminal</p>
           <code>src/view/</code>
         </div>
       </figure>
@@ -128,6 +135,27 @@ const two = await twoParts("kit/start");
     <li>
       <h2>Build one file</h2>
       <CodeBlock code={shell(line("pencere build"))} lang="sh" />
+      <figure class="fig fig--build" aria-label="pencere build writes the app's files into a copy of the pencere command, which carries the Lua interpreter: one file in dist/, with nothing to install where it runs.">
+        <div class="fig__part">
+          <span class="fig__mark" set:html={FILES} />
+          <p class="fig__name">The app's files</p>
+          <p class="fig__where">what is under src/</p>
+          <p class="fig__codes"><code>src/program/</code> <code>src/view/</code> <code>src/assets/</code></p>
+        </div>
+        <p class="fig__join" aria-hidden="true">+</p>
+        <div class="fig__part">
+          <span class="fig__mark" set:html={TERMINAL} />
+          <p class="fig__name">The pencere command</p>
+          <p class="fig__where">a copy of it, with the Lua interpreter</p>
+        </div>
+        <p class="fig__join" aria-hidden="true">=</p>
+        <div class="fig__part">
+          <span class="fig__mark" set:html={FILE} />
+          <p class="fig__name">One file</p>
+          <p class="fig__where">nothing to install where it runs</p>
+          <code>dist/hello</code>
+        </div>
+      </figure>
       <div class="prose">
         <p set:html={built} />
         <p>What the file is, its two kinds, and the same app for another machine are in <a href="/kit/command#building-an-app">Building an app</a>.</p>
@@ -158,10 +186,11 @@ const two = await twoParts("kit/start");
 </Kit>
 
 <style>
-  /* The two parts of an app: the program on the left, the page on the right, each with the mark of
-     where it runs, and between them the two ways the messages go: what the page sends goes left,
-     what the program sends comes right. */
-  .two {
+  /* A figure of the page: parts in a row, each with its mark, its name, where it is and its code.
+     The two parts of an app: the program on the left, the page on the right, and between them the
+     two ways the messages go (what the page sends goes left, what the program sends comes right).
+     How an app is built: its files and the command make one file. */
+  .fig {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
     align-items: center;
@@ -171,13 +200,13 @@ const two = await twoParts("kit/start");
     border-radius: 12px;
     background: var(--sheet);
   }
-  .two__part {
+  .fig__part {
     display: grid;
     justify-items: center;
     gap: 4px;
     text-align: center;
   }
-  .two__mark {
+  .fig__mark {
     display: grid;
     place-items: center;
     width: 44px;
@@ -188,7 +217,7 @@ const two = await twoParts("kit/start");
     background: var(--ground);
     color: var(--ink);
   }
-  .two__mark :global(svg) {
+  .fig__mark :global(svg) {
     width: 22px;
     height: 22px;
     fill: none;
@@ -197,51 +226,74 @@ const two = await twoParts("kit/start");
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .two__name {
+  .fig__name {
     margin: 0;
     color: var(--ink);
     font-weight: 560;
     font-size: 15px;
   }
-  .two__where {
+  .fig__where {
     margin: 0;
     color: var(--muted);
     font-size: 13.5px;
   }
-  .two__part code {
+  .fig--build {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: start;
+    margin-bottom: 4px;
+  }
+  .fig--build .fig__join {
+    align-self: center;
+  }
+  .fig__join {
+    margin: 0 6px;
+    color: var(--muted);
+    font: 400 22px/1 var(--mono);
+  }
+  .fig__codes {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    margin: 6px 0 0;
+  }
+  .fig__codes code {
+    font-size: 12.5px;
+  }
+  .fig__part code {
     margin-top: 6px;
     font-size: 12.5px;
   }
-  .two__wire {
+  .fig__wire {
     display: grid;
     gap: 14px;
   }
-  .two__way {
+  .fig__way {
     display: grid;
     gap: 6px;
     margin: 0;
     justify-items: center;
   }
-  .two__way span {
+  .fig__way span {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
     gap: 4px;
   }
-  .two__way code {
+  .fig__way code {
     font-size: 12px;
   }
-  .two__way--back {
+  .fig__way--back {
     grid-auto-flow: row;
   }
   /* An arrow: a line the width of the wire, with its head at the end it goes to. */
-  .two__way i {
+  .fig__way i {
     position: relative;
     width: 100%;
     height: 1px;
     background: var(--line-strong);
   }
-  .two__way i::after {
+  .fig__way i::after {
     content: "";
     position: absolute;
     top: -3.5px;
@@ -250,34 +302,37 @@ const two = await twoParts("kit/start");
     border: solid var(--line-strong);
     border-width: 1px 1px 0 0;
   }
-  .two__way--to i::after {
+  .fig__way--to i::after {
     left: 0;
     rotate: -135deg;
   }
-  .two__way--back i::after {
+  .fig__way--back i::after {
     right: 0;
     rotate: 45deg;
   }
   /* On a narrow screen the page stands under the program, and the two ways go up and down. */
   @media (max-width: 640px) {
-    .two {
+    .fig {
       grid-template-columns: minmax(0, 1fr);
       gap: 18px;
     }
-    .two__wire {
+    .fig__join {
+      justify-self: center;
+    }
+    .fig__wire {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       gap: 12px;
     }
-    .two__way i {
+    .fig__way i {
       width: 1px;
       height: 30px;
     }
-    .two__way--to i::after {
+    .fig__way--to i::after {
       top: 0;
       left: -3px;
       rotate: -45deg;
     }
-    .two__way--back i::after {
+    .fig__way--back i::after {
       top: auto;
       right: auto;
       bottom: 0;
