@@ -223,3 +223,25 @@ export function agentPrompt() {
   const { code, before } = block("cli/README.md", "With an agent", "text");
   return { says: inline(before), code };
 }
+
+/** An app's two parts, as the command's README opens "An app" with them, and what each sends the
+ * other, as the README's "How it works" names the messages. A link of the paragraph goes where the
+ * docs' pages send it (src/lib/documents.js), as `page` would show it. */
+export async function twoParts(page) {
+  const opens = paragraphs(section("cli/README.md", "An app"))[0];
+  // Loaded here and not at the top: the scripts of the build read this file outside the site's
+  // builder, and the documents are read through it.
+  const { linker } = await import("./documents.js");
+  const where = await linker("cli/README.md", page);
+  const said = opens?.replace(/\]\(([^)\s]+)\)/g, (_, href) => `](${where(href)})`);
+  if (!said?.startsWith("An app is two parts"))
+    throw new Error(
+      "cli/README.md, An app: it no longer opens with the two parts of an app, which Start shows.",
+    );
+  const how = paragraphs(section("README.md", "How it works")).join(" ").replace(/\s+/g, " ");
+  const sends = how.match(/The view sends (.+?); the program sends (.+?)\./);
+  if (!sends)
+    throw new Error("README.md, How it works: no sentence of what the view and the program send.");
+  const names = (list) => [...list.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+  return { says: rich(said), view: names(sends[1]), program: names(sends[2]) };
+}

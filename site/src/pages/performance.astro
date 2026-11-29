@@ -5,6 +5,7 @@
 import Base from "../layouts/Base.astro";
 import "../styles/sheet.css";
 import { capture, crossing, distance, internet, memory, setup } from "../lib/measured.js";
+import { SERVER, TERMINAL } from "../lib/marks.js";
 
 // A key as the round trip grows, in vim and in textpen. The opening is its last row: vim waits a trip
 // to the server and one back, then the rest; textpen draws the key itself. Both bars are 0 to 400 ms.
@@ -52,8 +53,6 @@ const stream = (file: string, most = 900) => {
   }
   return html;
 };
-const SERVER = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5"/><path d="M7.5 7.25h2M7.5 16.75h2"/></svg>`;
-const TERMINAL = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7 10l3 2.5L7 15M12.5 15h4"/></svg>`;
 const WAYS = [
   {
     name: "Terminal text",

@@ -132,11 +132,14 @@ const words = (markdown) =>
 /** A line of Markdown as HTML: code and strong words, and links as their words (a line may stand inside a link). */
 export const inline = (markdown) => words(markdown.replace(LINK, "$1"));
 
-/** The same, with a link to another site kept as a link (one into the repository stays words). */
+/** The same, with a link to another site, or to a page of this one (`/kit/command`), kept as a link
+ * (one into the repository stays words). */
 export const rich = (markdown) => {
   const links = [];
   const marked = markdown.replace(LINK, (whole, text, href) =>
-    /^https?:/.test(href) ? `\u0001${links.push([text, href]) - 1}\u0001` : text,
+    /^https?:/.test(href) || href.startsWith("/")
+      ? `\u0001${links.push([text, href]) - 1}\u0001`
+      : text,
   );
   return words(marked).replace(
     /\u0001(\d+)\u0001/g,

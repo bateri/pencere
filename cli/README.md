@@ -173,6 +173,14 @@ and `serve` finds them there. It is what to write for an app of a script and a p
 
 ## An app
 
+An app is two parts in two places. The program (`src/program/`) runs where the app was started, on
+this machine or on the server reached with ssh, with the rights of whoever started it ([What it is,
+and is not](#what-it-is-and-is-not)): it reads files, runs commands and keeps what the app knows. The
+page (`src/view/`) runs in the terminal, on the machine of the person looking at it, in a sandbox: it
+draws and answers keys at once, and reaches nothing but its program. The page asks with
+`pencere.call` and listens with `pencere.subscribe`; the program answers with the `calls` and
+`topics` of `serve`. So a page that needs a file or a command asks its program for it.
+
 `pencere new` starts an app like the first one of [the repository's README](https://github.com/bateri/pencere/blob/main/README.md#a-first-app-in-three-languages),
 in Lua: the program is `src/program/app.lua` and the page it shows `src/view/page.lua`.
 
