@@ -480,20 +480,26 @@ end)
   the page said them to its program, whichever program that is; they are not among `page:calls()`. A
   program of the app's own writes them to its log behind `view: `, which `page:log()` reads.
 - **Finding things** as a person does, not by the page's own names: `get_by_text`, `get_by_role`
-  (button, field, editor, link, checkbox, heading …), `get_by_field`, and `get_by_id` for what the
-  page names. A locator looks again when it is used, wants exactly one match, and says what is on the
-  page when there is none; `:nth(i)`, `:first()`, `:last()` and `locator:get_by_…` narrow it. Words
-  and names match as a part, in either case (`get_by_text("save")` finds "Save changes", and a
+  (button, field, editor, link, checkbox, heading …), `get_by_field` (a field by its label or its
+  hint), `get_by_label` (by its label alone), and `get_by_id` for what the page names. A locator looks again when it is used, wants exactly one match, and says what is on the
+  page when there is none; `:nth(i)`, `:first()`, `:last()` and `locator:get_by_…` narrow it. Words,
+  labels and names match as a part, in either case (`get_by_text("save")` finds "Save changes", and a
   role's `name = "Item 1"` finds "Item 10" too); `{ exact = true }` wants the whole of them, as
   written (`get_by_role("checkbox", { name = "Item 1", exact = true })`).
 - **Doing**: `click`, `double_click`, `right_click`, `hover`, `drag_to`, `wheel`, `fill`, and `press("cmd+f")`,
   `type`, `paste`, `compose` for the keyboard; `advance`, `step`, `idle` for the clock, which
   only the test moves (the page's; the program's is the machine's); `idle` goes on until nothing moves that
-  comes to an end, and does not wait for what spins.
+  comes to an end, and does not wait for what spins. `fill(text)` writes into the field a locator
+  finds, however it finds it, and the page is told it as when a person types it; a locator that finds
+  no field, or two, is refused with what it found.
 - **Looking**: `expect(page):to_say`, `to_have_called`, `to_have_subscribed`, `to_have_link`,
   `to_have_focus`; `expect(locator):to_exist`, `to_have_count`, `to_be_checked`, `to_have_value` …;
   `expect(value):to_equal` (with the difference), `to_contain`, `to_match`, `to_throw`. `.never` turns
-  any of them round.
+  any of them round. `to_have_value` is a field's text (`""` where nothing was written) or the value
+  a progress or a slider shows; a thing with neither fails. A test reads a secret field's text, and
+  the reading and a failure's report keep it hidden.
+- **A call with a dot** fails the test at its line: expectations, locators and the page are called
+  with a colon, `expect(x):to_equal(y)` and `page:says("done")`.
 - **Structure**: `test.describe`, `before_each`, `after_each`, `test.skip`, `test.only` (refused when
   `CI` is set), `{ timeout = }`, `test.temp_dir()`, and a test file's helpers in `test/`, found before
   the program's own modules.
@@ -506,6 +512,37 @@ end)
 
 An app of the simple form (its files packed as they lie) does not pack `test/`, so a program module
 of that form cannot live in a directory of that name.
+
+### The page's other methods
+
+Besides finding things and looking at them, a test does these with the page itself:
+
+- **Time and the view:** `advance(seconds)`, `step()`, `idle()`, `now()`, `asks_at()`, `hide(seconds)`,
+  `resize(w, h)`, `zoom(z)`, `set_active(on)`, `set_terminal_look(look)`, `refresh()`, `settle()`,
+  `reopen()`, `wait_for(fn, { within = })`.
+- **Keys and the pasteboard:** `press(keys)`, `type(text)`, `paste(text)`, `insert(text)`,
+  `compose(text, from, to, replace)`, `unmark()`, `pasteboard()`.
+- **The pointer:** `click_at`, `double_click_at`, `right_click_at`, `click_id(name)`,
+  `click_holding(x, y, mods)`, `hold(mods)`, `release()`, `move_to`, `leave()`, `dwell(name, x, y)`,
+  `drag_between(x1, y1, x2, y2)`, `wheel_at`, `trackpad_at`, `magnify_at`, `swipe`,
+  `scroll_to(name, y)`.
+- **Fields, focus and editors:** `field(name)` (the text a field holds), `focus()`, `focus_editor`,
+  `select`, `caret_to`, `edit(command)`, `editor(name)`, `editor_text(name)`, `click_gutter`,
+  `hover_gutter`, `gutter_cell`, `zone`, `anchor_rect`.
+- **Commands and menus:** `command(name)`, `command_on(target, name)`, `reveal(target, index)`,
+  `menu()`, `pick(entry)`.
+- **Files, links and drags:** `drop_files`, `drop_link`, `give_files`, `drag_files_over`,
+  `drag_files_away()`, `panel()`, `choose_files`, `choose_place`, `attach(bytes)`, `carries()`,
+  `finish_carry(done)`, `links()`.
+- **The program:** `calls(method)`, `last_call(method)`, `answer(method, value)`,
+  `fail(method, code, message)`, `push(topic, value)`, `tell(message)`, `subscriptions(topic)`,
+  `sent()`, `received()`, `logged()`, `lent()`, `give_back(code)`, `ended()`, `closed()`,
+  `diagnostics()`.
+- **Reading the page:** `says(words)`, `bounds(name)`, `has_browser(name)`, `words()`,
+  `words_in(name)`, `tree_words()`, `spills()`, `outline()`, `cursor()`, `text_size()`, `haptics()`,
+  `sounds()`, `browsers()`, `browser_asks()`, `browser_keys()`, `browser_state()`,
+  `browser_window()`, `browser_unused()`, and `shot(name, { theme = })`, a picture of the page with
+  what its fields hold.
 
 ### How the page is read, and how it is built
 
