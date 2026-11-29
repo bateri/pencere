@@ -226,6 +226,56 @@ or other kinds (the terminal keeps what it verified, so only what changed crosse
 first. Both need a terminal that lists `dismiss` in its `welcome`; with another they answer
 `Unsupported` and the view is untouched.
 
+## Files with the view
+
+A page of the kit can show files and take them, and its bytes never pass through it (the
+specification, Sections 8.8 to 8.10). The page gets handles; the program moves the bytes with the
+`ViewControl` it gave `Options::control`, from a handler's thread. A web page has no files beside
+its bundle, and there each answers `FileError::Unsupported`.
+
+- **Showing a file.** `control.attach_file(path)` (or `attach(bytes)`) sends it once and returns the
+  name the page draws it by: `pencere.image(name)`, and a page of a PDF `pencere.image(name):page(n)`.
+  A file the view has, or the terminal still holds, does not cross the stream again; `detach(name)`
+  lets it go. A view shown again needs its files again.
+- **Taking a file.** The person drops a file on the page, pastes one, or chooses it in the Open
+  panel; the page is told its handle and its name and passes them on, and
+  `control.receive(handle, to, |bytes| true)` writes it beside `to` and gives it `to`'s name at the
+  end. A progress that returns `false` gives it up, and a part that is not finished is deleted, ⌃C
+  and a closed view included. The name is the person's: `safe_name(name)` keeps its last part,
+  with nothing a path could be made of. Where the page was handed the file's path too (the program
+  runs on the person's machine), `receive_from` copies it from there.
+- **Giving a file.** The page asks for the Save panel and passes on the handle of the place the
+  person chose; `control.send(handle, from, |bytes| {})` writes the file there.
+
+```rust
+use pencere::{Call, FileError, Options, ViewControl, ViewError, safe_name};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+// A file that did not get through, as the error of the call the page waits on.
+fn failed(why: FileError) -> ViewError {
+    ViewError::with_message("file", why.to_string())
+}
+
+let control = ViewControl::new();
+let (showing, taking) = (control.clone(), control.clone());
+let options = Options::new()
+    .control(control)
+    // The page draws what this returns: `pencere.image(name):page(1)`.
+    .call("plan", move |_: Value, _: &Call| {
+        let name = showing.attach_file(Path::new("plan.pdf")).map_err(failed)?;
+        Ok(json!({ "name": name }))
+    })
+    // The handle and the name of a file the person gave the page.
+    .call("receive", move |params: Value, _: &Call| {
+        let handle = params["handle"].as_str().unwrap_or_default();
+        let to = PathBuf::from(safe_name(params["name"].as_str().unwrap_or_default()));
+        let size = taking.receive(handle, &to, |_bytes| true).map_err(failed)?;
+        Ok(json!({ "size": size }))
+    });
+# drop(options);
+```
+
 ## Lending the terminal to a command
 
 A program that runs a shell or an editor in its pane lends it the terminal:

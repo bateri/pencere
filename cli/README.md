@@ -273,17 +273,26 @@ So an app can be released today, and the same file shows its view as terminals c
 
 It is the same page, with its handlers and its program, the mouse, the keyboard and the colours of
 the terminal's theme. What a terminal that hosts pencere does for a page, the app does here, and the
-person notices it in a few places:
+person notices it where this table says:
 
-- The page is drawn on the machine the app runs on, in the faces installed there, or in the ones the
-  app carries (JetBrains Mono and Inter) where it finds none; over ssh, that is the server.
-- A terminal has no ⌘ key: a ⌘ shortcut with a letter is `Ctrl+Shift` and the letter, and `Ctrl+C`
-  ends the app.
-- A menu is a framed list over the page, and the panel that chooses a file is one line for its path
-  (`Tab` completes it).
-- A link is shown on the bottom row, and `Enter` opens it in the person's browser; over ssh it is put
-  on their pasteboard instead.
-- A view that is a web page is not drawn, and a browser element of the page is left empty.
+| On the page                          | Works   | Over Kitty graphics                                                                                                                                          |
+| ------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The words                            | in part | In the faces installed on the machine the app runs on (over ssh, the server), or in the ones the app carries (JetBrains Mono and Inter) where it finds none. |
+| Pictures and PDFs                    | yes     | Drawn as in a terminal that hosts pencere.                                                                                                                   |
+| Canvas and motion                    | yes     | Drawn as in a terminal that hosts pencere.                                                                                                                   |
+| The editor                           | yes     | Typing, a selection and a paste; `Ctrl+Shift+C` copies the selection.                                                                                        |
+| Keys                                 | in part | A terminal has no ⌘ key: a ⌘ shortcut with a letter is `Ctrl+Shift` and the letter, and `Ctrl+C` ends the app.                                               |
+| Commands                             | in part | Their keys work, and no list of them is shown.                                                                                                               |
+| A menu                               | in part | A framed list over the page.                                                                                                                                 |
+| A link                               | in part | Shown on the bottom row; `Enter` opens it in the person's browser, and over ssh it is put on their pasteboard instead.                                       |
+| Opening and saving a file            | in part | The panel that chooses a file is one line for its path (`Tab` completes it).                                                                                 |
+| A file dropped or pasted on the page | no      | The terminal gives the page no file: the person opens one in the panel.                                                                                      |
+| Carrying out of the view             | no      | Nothing is dragged out of the window.                                                                                                                        |
+| A browser                            | no      | Its room says "This terminal cannot show a browser."                                                                                                         |
+| A view that is a web page            | no      | Not drawn.                                                                                                                                                   |
+| Sounds                               | no      | Not played.                                                                                                                                                  |
+| Vibration of the trackpad            | no      | None.                                                                                                                                                        |
+| The screen reader                    | no      | Not told what the page is.                                                                                                                                   |
 
 Every key that changes the page goes to the app, and the pictures of what changed come back: so over a
 distance it waits for the round trip, as terminal text does, where a terminal that hosts the view

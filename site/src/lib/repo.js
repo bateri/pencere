@@ -83,7 +83,12 @@ export const commands = (code) =>
 
 /** The rows of the first table of a text (Markdown's, with pipes), without its heading: cells of Markdown. */
 export function table(text) {
-  const rows = text.split("\n").filter((line) => /^\s*\|/.test(line));
+  // The first table of the text: its lines that follow one another, a section of a heading's own
+  // may hold another table further on.
+  const all = text.split("\n");
+  const from = all.findIndex((line) => /^\s*\|/.test(line));
+  const to = from < 0 ? -1 : all.findIndex((line, at) => at > from && !/^\s*\|/.test(line));
+  const rows = from < 0 ? [] : all.slice(from, to < 0 ? undefined : to);
   return rows.slice(2).map((row) =>
     row
       .trim()
