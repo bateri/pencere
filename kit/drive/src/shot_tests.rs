@@ -1729,3 +1729,47 @@ fn columns_drawn_alone_are_the_columns_of_the_rows_drawn_across_the_picture() {
         "{parts} parts drawn alone are the rows across the picture (a box between pixels: {worst_pixels} pixels and {worst} levels at the most)"
     );
 }
+
+/// A box that says `scroll_fade` is pictured with what it holds thinned out at the ends that have more
+/// past them, and whole at the end that has none; the edges move as it is scrolled.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_strip_that_fades_is_pictured_thinner_at_the_ends_that_go_on() -> Result<(), Error> {
+    let mut page = Headless::script(
+        r#"return { render = function()
+    local strip = pencere.div():id("strip"):row():w(200):h(24):no_shrink():scroll():scrollbar_width("none"):scroll_fade(40)
+    for n = 1, 10 do strip:child(pencere.div():w(60):h_full():no_shrink():bg("accent")) end
+    return pencere.div():p(8):child(strip)
+end }"#,
+    )
+    .size(216.0, 40.0)
+    .open()?;
+    // How far from the page's ground a pixel of the strip's row is.
+    let away = |page: &Headless<_>, x: u32| {
+        let drawn = page.shot(&Fonts::none()).expect("a picture");
+        let pixmap = Pixmap::decode_png(&drawn).expect("a PNG");
+        let pick = |x: u32, y: u32| {
+            let pixel = pixmap.pixel(x, y).expect("a pixel");
+            [pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()].map(i32::from)
+        };
+        let (ground, here) = (pick(1, 1), pick(x, 20));
+        ground
+            .iter()
+            .zip(here)
+            .map(|(a, b)| (a - b).abs())
+            .sum::<i32>()
+    };
+    // Two points in from the left end and from the right end, and the middle.
+    let (left, middle, right) = (10, 108, 206);
+    let whole = away(&page, middle);
+    assert!(whole > 100, "the blocks are drawn: {whole}");
+    assert!(away(&page, left) * 10 > whole * 9, "the start is whole");
+    assert!(away(&page, right) * 4 < whole, "the end thins out");
+    page.wheel("strip", 100.0, 0.0)?;
+    assert!(away(&page, left) * 4 < whole, "the start is scrolled off");
+    assert!(away(&page, right) * 4 < whole, "the end goes on");
+    page.wheel("strip", 5000.0, 0.0)?;
+    assert!(away(&page, left) * 4 < whole, "the start goes on");
+    assert!(away(&page, right) * 10 > whole * 9, "the end is whole");
+    Ok(())
+}

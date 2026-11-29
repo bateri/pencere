@@ -243,6 +243,12 @@ A box with no id does not scroll.
 
 `scrollbar_width("none")` takes the bars the system gives off one box (what the system says of bars is not asked): the box scrolls as any does, by the wheel, the trackpad, `scroll_to` and what is brought into view, and `pencere.layout.scroll_extent` reads it; no bar is drawn, the pointer is never over one (a press along its edge is a press on what is there), and no frame or wake is asked for them. `"auto"` is the system's. It is of the box that says it and is not inherited, and an editor, which is a box that scrolls, takes it too. A host's field of lines is the host's own and keeps its bar, which the option does not reach ([Where the kit leaves the style sheet](#where-the-kit-leaves-the-style-sheet)). A page asks `pencere.has("element.scrollbar_width")` first.
 
+### Soft edges where there is more
+
+`scroll_fade(points)` makes what a box that scrolls holds thin out `points` in from each edge that has more past it, so that where the box goes on shows without a bar: the start where it is scrolled off by more than half a point, the end where more than a point of it goes past, down and across. An edge with nothing past it stays whole, and the edges move with the box as it scrolls, with no new layout. `0` is none.
+
+It is the soft edge of the cut at the box's padding box ([the cut](#the-box-of-an-element)), so what is said of one holds: the box's own ground and border are not thinned, what is in it can still be pressed, and only the innermost box that fades fades what is in it. A text that thins out where its own box ends (`truncate("fade")`) keeps that edge and not the strip's too, and so does an editor's line (`fade`). It is not inherited. `pencere.has("element.scroll_fade")` names it.
+
 ### Boxes that scroll together
 
 `scroll_link(name, axis)` is an option of a box that scrolls (an editor is one). The boxes that say the same name go together, along `axis`: `"y"` (the default), `"x"` or `"both"`.

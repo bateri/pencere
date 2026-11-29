@@ -189,6 +189,9 @@ pub struct Meta {
     pub scroll_link: Option<ScrollLink>,
     /// Whether the box that scrolls has bars ([`Element::scrollbar_width`]).
     pub scrollbar_width: ScrollbarWidth,
+    /// How far in from an edge of a box that scrolls, points, what is in it thins out where there is
+    /// more past that edge; 0 for none ([`Element::scroll_fade`]).
+    pub scroll_fade: f32,
     /// How a change of the element moves instead of jumping ([`Element::motion`]).
     pub motion: Option<Motion>,
     /// What the host says of the element while the pointer rests on it ([`Element::tip`]).
@@ -1074,6 +1077,21 @@ impl Element {
     #[must_use]
     pub fn scrollbar_width(mut self, width: ScrollbarWidth) -> Self {
         self.meta.scrollbar_width = width;
+        self
+    }
+
+    /// A box that scrolls ([`Element::scroll`]) whose content thins out, `points` in from an edge,
+    /// at each edge that has more past it (the start where it is scrolled off, the end where it goes
+    /// on), and not at an edge that has none; 0 (or less, or what is no number) takes it off. It is
+    /// the soft edge of a clip ([`crate::FadeEdge`]) of the box's padding box, so as with any, only the
+    /// innermost box that fades fades what is in it. Not inherited.
+    #[must_use]
+    pub fn scroll_fade(mut self, points: f32) -> Self {
+        self.meta.scroll_fade = if points.is_finite() && points > 0.0 {
+            points
+        } else {
+            0.0
+        };
         self
     }
 

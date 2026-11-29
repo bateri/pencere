@@ -1867,6 +1867,11 @@ fn node_out(node: &wit::Node, limits: &ModuleLimits, lists: &mut Lists<'_>) -> R
                 wit::ScrollbarWidth::Auto => ScrollbarWidth::Auto,
                 wit::ScrollbarWidth::None => ScrollbarWidth::None,
             },
+            scroll_fade: if node.scroll_fade.is_finite() && node.scroll_fade > 0.0 {
+                node.scroll_fade
+            } else {
+                0.0
+            },
             motion: node.motion.map(motion_out),
             tip: node
                 .tip
@@ -3563,6 +3568,7 @@ mod tests {
             zone: None,
             scroll_link: None,
             scrollbar_width: wit::ScrollbarWidth::Auto,
+            scroll_fade: 0.0,
             motion: None,
             tip: None,
             role: None,

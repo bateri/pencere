@@ -167,6 +167,11 @@
     "height": 112.0,
     "width": 420.0
   },
+  "elements/div-scroll-fade": {
+    "diagnostics": [],
+    "height": 72.0,
+    "width": 400.0
+  },
   "elements/div-scroll-link": {
     "bleed": false,
     "diagnostics": [],

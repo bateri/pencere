@@ -240,6 +240,16 @@ impl PartialEq<Rect> for Clip {
 }
 
 impl FadeEdge {
+    /// Which ends of a line along one axis have more past them, so that an edge that fades shows it:
+    /// `(start, end)`. The start has more where what is shown is scrolled off it by over half a
+    /// point (`scrolled`), the end where over a point of what there is goes past it (`past`): a line
+    /// that is a point over is as good as one that fits. A box that scrolls asks with its offset and
+    /// what is left of its reach ([`crate::Element::scroll_fade`]), an editor with how far its text
+    /// is scrolled and how far its longest line goes past the room.
+    pub fn continues(scrolled: f32, past: f32) -> (bool, bool) {
+        (scrolled > 0.5, past > 1.0)
+    }
+
     /// How much of what is drawn at the point stays: all of it a width in from every edge that fades,
     /// none at the edge, and the product of the edges where two fade.
     pub fn cover(self, x: f32, y: f32) -> f32 {

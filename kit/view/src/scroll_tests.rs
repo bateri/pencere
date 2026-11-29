@@ -5,7 +5,7 @@
 //! stand-in.
 
 use crate::{
-    Bars, Element, Font, Id, Laid, Measure, Metrics, Paint, Phase, Point, Role, ScrollTo,
+    Bars, Element, Font, Id, Laid, Measure, Metrics, Paint, Phase, Point, Rect, Role, ScrollTo,
     ScrollbarWidth, Scrolled, Scrolls, Size, div, layout, text,
 };
 
@@ -1038,4 +1038,168 @@ fn a_box_that_says_no_bars_scrolls_and_is_read_and_asked_as_any() {
         2.0,
     );
     assert_eq!(scrolls.offset(STRIP).x, 1000.0);
+}
+
+fn runs_of(laid: &Laid) -> Vec<crate::Run> {
+    laid.paint(&mut Fixed)
+        .items
+        .into_iter()
+        .filter_map(|item| match item {
+            Paint::Text(run) => Some(run),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The soft edge, left, above, right, below, of the words of a strip (they are all cut by the same
+/// box).
+fn fades(laid: &Laid) -> Option<[f32; 4]> {
+    let runs = runs_of(laid);
+    let first = runs.first().expect("a tab with words");
+    assert!(
+        runs.iter().all(|run| run.clip.fade == first.clip.fade),
+        "one edge for all of them"
+    );
+    first.clip.fade.map(|fade| fade.widths)
+}
+
+fn soft_strip(tabs: u64, points: f32) -> Element {
+    div().col().size_full().child(
+        div()
+            .id(STRIP)
+            .row()
+            .w_full()
+            .h(24.0)
+            .no_shrink()
+            .scroll()
+            .scroll_fade(points)
+            .children((0..tabs).map(|n| {
+                div()
+                    .w(60.0)
+                    .h_full()
+                    .no_shrink()
+                    .press(Id::new(TAB + n))
+                    .child(text("tab"))
+            })),
+    )
+}
+
+#[test]
+fn a_box_that_says_scroll_fade_thins_out_at_the_edges_that_have_more_past_them() {
+    let mut scrolls = Scrolls::new();
+    let mut laid = placed(&mut scrolls, soft_strip(20, 20.0), 0.0);
+    assert_eq!(
+        fades(&laid),
+        Some([0.0, 0.0, 20.0, 0.0]),
+        "the start: the end goes on"
+    );
+    let fade = runs_of(&laid)[0].clip.fade.expect("a soft edge");
+    assert_eq!(
+        fade.rect,
+        Rect::new(0.0, 0.0, 200.0, 24.0),
+        "of the padding box"
+    );
+    // The page is not laid out again: the box moves where it stands (a wheel), and its edges are
+    // where there is more past them.
+    scrolls.wheel(&laid, Point::new(30.0, 10.0), 40.0, 0.0, Phase::Wheel, 1.0);
+    scrolls.place(&mut laid, 1.0, false);
+    assert_eq!(scrolls.offset(STRIP).x, 40.0);
+    assert_eq!(
+        fades(&laid),
+        Some([20.0, 0.0, 20.0, 0.0]),
+        "the middle: both"
+    );
+    scrolls.wheel(
+        &laid,
+        Point::new(30.0, 10.0),
+        5000.0,
+        0.0,
+        Phase::Wheel,
+        2.0,
+    );
+    scrolls.place(&mut laid, 2.0, false);
+    assert_eq!(scrolls.offset(STRIP).x, 1000.0);
+    assert_eq!(
+        fades(&laid),
+        Some([20.0, 0.0, 0.0, 0.0]),
+        "the end: the start goes on"
+    );
+    // The same where the page is laid out at the offset (a page that changes).
+    let again = placed(&mut scrolls, soft_strip(20, 20.0), 3.0);
+    assert_eq!(fades(&again), Some([20.0, 0.0, 0.0, 0.0]));
+    // What thins out can still be pressed, and a box that takes it off, or one that fits, is whole.
+    assert_eq!(laid.hit(Point::new(196.0, 10.0)), Some(Id::new(TAB + 19)));
+    for page in [soft_strip(20, 0.0), soft_strip(3, 20.0)] {
+        let laid = placed(&mut Scrolls::new(), page, 0.0);
+        assert_eq!(fades(&laid), None);
+    }
+    // At a scale of two, the same points are twice the pixels.
+    let big = layout(
+        soft_strip(20, 20.0),
+        Size::new(200.0, 100.0),
+        2.0,
+        &mut Fixed,
+    );
+    assert_eq!(fades(&big), Some([0.0, 0.0, 40.0, 0.0]));
+}
+
+#[test]
+fn a_box_that_scrolls_down_thins_out_above_and_below() {
+    let page = |points: f32| {
+        div().col().size_full().child(
+            div()
+                .id(LIST)
+                .col()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll()
+                .scroll_fade(points)
+                .children(rows(10)),
+        )
+    };
+    let mut scrolls = Scrolls::new();
+    let mut laid = placed(&mut scrolls, page(12.0), 0.0);
+    assert_eq!(fades(&laid), Some([0.0, 0.0, 0.0, 12.0]));
+    scrolls.wheel(&laid, OVER, 0.0, 60.0, Phase::Wheel, 1.0);
+    scrolls.place(&mut laid, 1.0, false);
+    assert_eq!(fades(&laid), Some([0.0, 12.0, 0.0, 12.0]));
+    scrolls.wheel(&laid, OVER, 0.0, 500.0, Phase::Wheel, 2.0);
+    scrolls.place(&mut laid, 2.0, false);
+    assert_eq!(fades(&laid), Some([0.0, 12.0, 0.0, 0.0]));
+}
+
+#[test]
+fn a_text_that_thins_out_by_itself_in_a_box_that_fades_keeps_its_own_edge() {
+    // Only the innermost box that fades fades what is in it: the words that thin out where their box
+    // ends have that edge, and the words that fit have the strip's.
+    let page = div().col().size_full().child(
+        div()
+            .id(STRIP)
+            .row()
+            .w_full()
+            .h(24.0)
+            .no_shrink()
+            .scroll()
+            .scroll_fade(20.0)
+            .child(
+                text("a line that does not fit its box at all")
+                    .truncate_fade()
+                    .w(50.0)
+                    .no_shrink(),
+            )
+            .child(div().w(600.0).h_full().no_shrink().child(text("tab"))),
+    );
+    let laid = placed(&mut Scrolls::new(), page, 0.0);
+    let runs = runs_of(&laid);
+    let long = runs
+        .iter()
+        .find(|run| run.text.starts_with("a line"))
+        .expect("the long line");
+    let short = runs.iter().find(|run| run.text == "tab").expect("a tab");
+    assert_eq!(
+        short.clip.fade.map(|fade| fade.widths),
+        Some([0.0, 0.0, 20.0, 0.0])
+    );
+    let own = long.clip.fade.expect("its own edge");
+    assert_eq!(own.rect.w, 50.0, "the box of the words, not the strip");
 }

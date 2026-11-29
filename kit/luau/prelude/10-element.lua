@@ -1216,6 +1216,8 @@ local HAS = {
 	["element.scroll_link"] = true,
 	-- A box that scrolls with no bars: `scrollbar_width("none")`.
 	["element.scrollbar_width"] = true,
+	-- The content of a box that scrolls thins out at an edge with more past it: `scroll_fade(points)`.
+	["element.scroll_fade"] = true,
 	-- Children of a row on one baseline: `items_baseline()`.
 	["element.items_baseline"] = true,
 	-- A ring over a box that takes no room: `outline(width, color, offset)`.
@@ -1899,6 +1901,19 @@ function Element:scrollbar_width(width)
 		refuse('scrollbar_width is "auto" or "none", not ' .. tostring(width))
 	end
 	self.meta.scrollbar_width = width ~= "auto" and width or nil
+	return self
+end
+
+-- A box that scrolls (`:scroll()`) whose content thins out, `points` in from an edge, at each edge that
+-- has more past it (the start where it is scrolled off, the end where it goes on) and not at one that
+-- has none: what a style sheet does with a mask, as one option. 0 takes it off. Only the innermost box
+-- that fades (this, an editor's `fade`, a text's `truncate("fade")`) fades what is in it; the box's own
+-- ground and border do not. It is not inherited. A page asks `pencere.has("element.scroll_fade")` first.
+function Element:scroll_fade(points)
+	if type(points) ~= "number" or points ~= points or points < 0 or points == math.huge then
+		refuse("scroll_fade takes how far in from an edge the content thins out, points: a number of 0 or more, not " .. tostring(points))
+	end
+	self.meta.scroll_fade = points > 0 and points or nil
 	return self
 end
 

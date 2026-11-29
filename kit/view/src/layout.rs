@@ -26,8 +26,8 @@ use crate::text::{
     FITS, ZOOM_TEXT, field_baseline_in, field_line_height, first_baseline, lines_top, wrap_lines,
 };
 use crate::{
-    Align, Clip, Color, Command, Element, Family, Font, Id, Key, Measure, Metrics, Mods, Path,
-    Point, Rect, Role, Size, Span,
+    Align, Clip, Color, Command, Element, FadeEdge, Family, Font, Id, Key, Measure, Metrics, Mods,
+    Path, Point, Rect, Role, Size, Span,
 };
 
 /// The fewest and the most lines a field of lines is as tall as ([`Element::field_rows`]).
@@ -148,6 +148,9 @@ pub(crate) struct Node {
     pub meta: Meta,
     /// For a box that scrolls: how large its content is and how large the box is, pixels.
     pub extent: Option<(Size, Size)>,
+    /// How far in from an edge of a box that scrolls what is in it thins out where there is more past
+    /// that edge, pixels; 0 for none ([`Element::scroll_fade`]).
+    pub scroll_fade: f32,
     /// For the room of an editor: how tall one of its rows is, pixels; 0 until it has been laid out.
     pub row: f32,
     /// How far the box moves its children up and left, pixels.
@@ -208,7 +211,33 @@ impl Node {
     /// What the boxes inside it may draw: [`Node::cut`] where it clips, and its own clip where it does
     /// not.
     pub(crate) fn child_clip(&self) -> Clip {
-        if self.clips { self.cut() } else { self.clip }
+        if !self.clips {
+            return self.clip;
+        }
+        let cut = self.cut();
+        match self.fade_widths() {
+            Some(widths) => cut.faded(self.padding_box(), widths),
+            None => cut,
+        }
+    }
+
+    /// How far in from each edge, left, above, right, below, what a box that scrolls and says it
+    /// fades thins out: its `scroll_fade` at each edge that has more past it, nothing at the others.
+    fn fade_widths(&self) -> Option<[f32; 4]> {
+        if self.scroll_fade <= 0.0 {
+            return None;
+        }
+        let (content, view) = self.extent?;
+        let along = |scroll: f32, content: f32, view: f32| {
+            let reach = (content - view).max(0.0);
+            let scrolled = scroll.clamp(0.0, reach);
+            let (start, end) = FadeEdge::continues(scrolled, reach - scrolled);
+            let width = |on: bool| if on { self.scroll_fade } else { 0.0 };
+            (width(start), width(end))
+        };
+        let (left, right) = along(self.scroll.0, content.w, view.w);
+        let (above, below) = along(self.scroll.1, content.h, view.h);
+        Some([left, above, right, below])
     }
 }
 
@@ -657,6 +686,7 @@ pub fn layout(mut root: Element, viewport: Size, scale: f32, measure: &mut dyn M
             parent: entry.parent,
             slot: entry.slot,
             exiting: false,
+            scroll_fade: snap(entry.meta.scroll_fade, scale),
             meta: entry.meta,
             extent: (entry.overflow == Overflow::Scroll)
                 .then_some((Size::new(0.0, 0.0), Size::new(rect.w, rect.h))),
@@ -754,7 +784,7 @@ pub fn layout(mut root: Element, viewport: Size, scale: f32, measure: &mut dyn M
             lay_rich(rich, node.rect.w, node.wraps_at, measure);
         }
     }
-    Laid {
+    let mut laid = Laid {
         nodes,
         bars: Vec::new(),
         size: viewport,
@@ -763,7 +793,9 @@ pub fn layout(mut root: Element, viewport: Size, scale: f32, measure: &mut dyn M
         ranges,
         anchored,
         stale: false,
-    }
+    };
+    laid.fade_scrollers();
+    laid
 }
 
 /// The elements that are the content of the editor at `index`'s zones, put in the gaps the editor
@@ -1092,6 +1124,7 @@ fn empty(page: Rect) -> Node {
         exiting: false,
         meta: Meta::default(),
         extent: None,
+        scroll_fade: 0.0,
         row: 0.0,
         scroll: (0.0, 0.0),
         zoom: None,
@@ -2278,6 +2311,31 @@ impl Laid {
                 node.rect.x += across;
                 node.rect.y += dy;
                 if let Some(held) = held {
+                    node.clip = held;
+                }
+            }
+        }
+    }
+
+    /// What is inside each box that says `scroll_fade` cut again, now that how far it reaches is known
+    /// (it is only once what is in it is laid out): the soft edges are where there is more past an edge.
+    fn fade_scrollers(&mut self) {
+        for index in 0..self.nodes.len() {
+            if self
+                .nodes
+                .get(index)
+                .is_none_or(|node| node.scroll_fade <= 0.0)
+            {
+                continue;
+            }
+            for at in index + 1..self.flow_end(index) {
+                let held = self
+                    .nodes
+                    .get(at)
+                    .and_then(|node| node.parent)
+                    .and_then(|parent| self.nodes.get(parent))
+                    .map(Node::child_clip);
+                if let (Some(held), Some(node)) = (held, self.nodes.get_mut(at)) {
                     node.clip = held;
                 }
             }

@@ -1300,6 +1300,9 @@ interface types {
         scroll-link: option<scroll-link>,
         /// Whether a box that scrolls has bars.
         scrollbar-width: scrollbar-width,
+        /// How far in from an edge of a box that scrolls what is in it thins out where there is more
+        /// past that edge, points; 0 for none.
+        scroll-fade: f32,
         motion: option<motion>,
         tip: option<tip>,
         /// What it is to a screen reader, where its look says it.

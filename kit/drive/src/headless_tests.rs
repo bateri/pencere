@@ -1260,6 +1260,63 @@ return {
     Ok(())
 }
 
+/// A box that says `scroll_fade(points)` has its content thinned out at the ends that have more past
+/// them (the clip of what is in it says how far), the page can ask whether the kit has it, and a
+/// number that is no distance is the script's mistake, at its line.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_box_that_says_scroll_fade_has_its_words_cut_with_a_soft_end_where_it_goes_on()
+-> Result<(), Error> {
+    let mut page = Headless::script(
+        r#"
+local function strip(id, fade)
+    local box = pencere.div():id(id):row():w(200):h(24):no_shrink():scroll():scroll_fade(fade)
+    for n = 1, 10 do box:child(pencere.div():w(60):h_full():no_shrink():child(pencere.text(id))) end
+    return box
+end
+return {
+    render = function()
+        return pencere.div():size_full():col():gap(8)
+            :child(strip("soft", 30))
+            :child(strip("off", 0))
+            :child(pencere.text("has " .. tostring(pencere.has("element.scroll_fade"))))
+    end,
+}
+"#,
+    )
+    .size(300.0, 200.0)
+    .open()?;
+    assert!(page.says("has true"), "{:?}", page.words());
+    let fade_of = |page: &Headless, name: &str| {
+        let room = page.bounds(name).expect("a strip");
+        page.list().items.iter().find_map(|item| match item {
+            Paint::Text(run)
+                if run.text == name && room.contains(run.origin.x, run.origin.y + 1.0) =>
+            {
+                Some(run.clip.fade.map(|fade| fade.widths))
+            }
+            _ => None,
+        })
+    };
+    assert_eq!(fade_of(&page, "soft"), Some(Some([0.0, 0.0, 30.0, 0.0])));
+    assert_eq!(fade_of(&page, "off"), Some(None), "0 is none");
+    page.wheel("soft", 100.0, 0.0)?;
+    assert_eq!(fade_of(&page, "soft"), Some(Some([30.0, 0.0, 30.0, 0.0])));
+    for word in ["-1", "\"far\"", "0/0", "math.huge"] {
+        let failed = Headless::script(format!(
+            "return {{ render = function()\n return pencere.div():scroll_fade({word})\nend }}"
+        ))
+        .open()
+        .map(drop);
+        assert!(
+            matches!(&failed, Err(Error::Ended(Fault::Failed(why)))
+                if why.starts_with("page.lua:2:") && why.contains("a number of 0 or more")),
+            "{word}: {failed:?}"
+        );
+    }
+    Ok(())
+}
+
 /// A box that says it may be zoomed is zoomed by the fingers of a test as by a person's: the page
 /// is told the scale, a double tap goes over a moment, and a box that does not zoom has none.
 #[test]

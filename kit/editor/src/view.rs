@@ -19,8 +19,8 @@ use pencere_view::edit::{
     RulerLane, Underline, Whitespace, ZoneSide, limits,
 };
 use pencere_view::{
-    Border, Clip, Color, Cursor, EditorRoom, EditorSlot, Figure, Font, Id, Measure, Mods, Paint,
-    Picture, Point, Quad, Rect, Role, Run, Shadow, Size, path,
+    Border, Clip, Color, Cursor, EditorRoom, EditorSlot, FadeEdge, Figure, Font, Id, Measure, Mods,
+    Paint, Picture, Point, Quad, Rect, Role, Run, Shadow, Size, path,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -1148,18 +1148,18 @@ impl View {
         let text_room = Rect::new(room.x + gutter.w, room.y, room.w - gutter.w, room.h);
         let soft = self.options.fade.clamp(0.0, 64.0) * self.scale;
         let (left, right) = if !self.wrap && soft > 0.0 {
-            // A line that is a point over is as good as one that fits, as a text's is.
-            let passed = rows.iter().any(|row| {
-                origin_x + row.end_x(row.to) > text_room.right() + 1.0
-                    || self.hint_right(row, origin_x) > text_room.right() + 1.0
-            });
+            // How far the longest line (or the hint at the end of one) goes past the room.
+            let past = rows
+                .iter()
+                .map(|row| {
+                    (origin_x + row.end_x(row.to)).max(self.hint_right(row, origin_x))
+                        - text_room.right()
+                })
+                .fold(0.0_f32, f32::max);
+            let (before, after) = FadeEdge::continues(text_room.x - origin_x, past);
             (
-                if origin_x < text_room.x - 0.5 {
-                    soft
-                } else {
-                    0.0
-                },
-                if passed { soft } else { 0.0 },
+                if before { soft } else { 0.0 },
+                if after { soft } else { 0.0 },
             )
         } else {
             (0.0, 0.0)

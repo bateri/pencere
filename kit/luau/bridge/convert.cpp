@@ -1800,6 +1800,12 @@ void flatten(lua_State* L, int element, Flat& flat, int depth) {
         static_assert(PENCERE_VIEW_TYPES_SCROLLBAR_WIDTH_AUTO == 0 && PENCERE_VIEW_TYPES_SCROLLBAR_WIDTH_NONE == 1,
                       "scrollbar-width is auto, none");
         nodes.ptr[at].scrollbar_width = (uint8_t)word(L, meta, "scrollbar_width", kScrollbarWidths, 2, 0);
+        get(L, meta, "scroll_fade");
+        {
+            double fade = lua_type(L, -1) == LUA_TNUMBER ? lua_tonumber(L, -1) : 0.0;
+            nodes.ptr[at].scroll_fade = (fade > 0.0 && fade < 1.0e9) ? (float)fade : 0.0f;
+        }
+        lua_pop(L, 1);
         get(L, meta, "label");
         if (lua_type(L, -1) == LUA_TSTRING) {
             size_t length = 0;
