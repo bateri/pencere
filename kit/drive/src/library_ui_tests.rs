@@ -4807,7 +4807,7 @@ const MANY_TABS: &str = r#"
 view = function(u)
     local items = {}
     for n = 1, 12 do items[n] = { key = "t" .. n, title = "tab number " .. n } end
-    return pencere.div():w(400):child(u:tabs("tabs", { items = items, active = "t1", scrollbar = S.scrollbar, fade = S.fade }))
+    return pencere.div():w(400):child(u:tabs("tabs", { items = items, active = S.active or "t1", scrollbar = S.scrollbar, fade = S.fade }))
         :child(pencere.text("has " .. tostring(pencere.has("ui.tabs.scrollbar")) .. tostring(pencere.has("ui.tabs.fade"))))
 end
 "#;
@@ -4961,5 +4961,36 @@ return {
     assert!(page.says("taken true"), "and back: {:?}", page.words());
     page.wheel("short/strip", 0.0, 100.0)?;
     assert!(page.says("taken false"), "it fits: {:?}", page.words());
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_tab_in_front_is_brought_into_view_clear_of_the_edge_that_thins_out() -> Result<(), Error> {
+    let room = |page: &Headless| {
+        let strip = page.bounds("tabs/strip").expect("the strip");
+        let tab = page.bounds("tabs/tab/t6").expect("the tab");
+        (tab.x - strip.x, strip.right() - tab.right())
+    };
+    // The way in from the right: the tab stands a fade in from the edge, and is whole.
+    let mut page = open(&format!("S.active = \"t6\"\n{MANY_TABS}"))?;
+    page.advance(0.5)?;
+    let (left, right) = room(&page);
+    assert!(
+        left >= 21.5 && right >= 21.5,
+        "clear of both ends: {left} {right}"
+    );
+    // The fade the page says is the room the tab is given, and none is as it was: at the edge.
+    let mut page = open(&format!("S.active, S.fade = \"t6\", 40\n{MANY_TABS}"))?;
+    page.advance(0.5)?;
+    let (_, right) = room(&page);
+    assert!((right - 40.0).abs() < 0.5, "a fade of 40: {right}");
+    let mut page = open(&format!("S.active, S.fade = \"t6\", 0\n{MANY_TABS}"))?;
+    page.advance(0.5)?;
+    let (_, right) = room(&page);
+    assert!(
+        right.abs() < 0.5,
+        "no fade: at the edge, as it was: {right}"
+    );
     Ok(())
 }

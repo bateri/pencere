@@ -270,10 +270,10 @@ local TAB_WIDTH = 200
 -- right button (`context { key, at }`); with `reorder`, a tab dragged onto another is put in front of
 -- it (`move { key, before }`: `before` is the key of the tab it goes in front of, nil for the end).
 -- A tab with unsaved changes (`dirty`) shows a dot where its cross is until the pointer is over it.
--- The tab in front is scrolled into view once the page has been laid out. The arrow keys, home and
--- end on a tab move to another and choose it. The strip has no scroll bar (`scrollbar = "auto"` gives
--- it the system's), and what is in it thins out `fade` points (22; 0 for none) in from each end that
--- has more tabs past it. A wheel turned down over it, with no trackpad, scrolls it across.
+-- The tab in front is scrolled into view once the page has been laid out, a `fade` clear of the edge it comes
+-- to. The arrow keys, home and end on a tab move to another and choose it. The strip has no scroll bar
+-- (`scrollbar = "auto"` gives it the system's), and what is in it thins out `fade` points (22; 0 for none) in
+-- from each end that has more tabs past it. A wheel turned down over it, with no trackpad, scrolls it across.
 controls.tabs = core.component("tabs", {
 	state = function()
 		return {}
@@ -474,12 +474,15 @@ controls.tabs = core.component("tabs", {
 		state.revealed = active
 		local _, offset = layout.scroll_offset(strip)
 		offset = offset or 0
+		-- It stands a fade in from the edge it comes to, out from under the soft edge (as a style sheet's
+		-- `scroll-padding` does); where the strip ends, it is the end.
+		local margin = props.fade or 22
 		local left = tab_box.x - strip_box.x + offset
 		local right = left + tab_box.w
-		if left < offset then
-			layout.scroll_to(strip, { x = left })
-		elseif right > offset + strip_box.w then
-			layout.scroll_to(strip, { x = right - strip_box.w })
+		if left - margin < offset then
+			layout.scroll_to(strip, { x = left - margin })
+		elseif right + margin > offset + strip_box.w then
+			layout.scroll_to(strip, { x = right + margin - strip_box.w })
 		end
 		return false
 	end,
