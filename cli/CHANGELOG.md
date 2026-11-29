@@ -36,6 +36,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
   page what its engine would (a search's `found`, the `zoom`), `open_window(url, background)` and
   `unused_key(keys)` for a key the browser had no use for; `test.open({ browsers = false })` is a host
   that shows none.
+- **`get_by_label` in `pencere test`** finds a field by its label alone, where `get_by_field` takes its hint too.
 
 ### Changed
 
@@ -48,6 +49,9 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Fixed
 
+- **A field found by its label or role can be filled** in `pencere test`, not only one found by its id.
+- **`to_have_value` reads a field's text**, as Playwright's `toHaveValue` does; a thing that holds no value fails, under `never` too.
+- **Calling an expectation with a dot fails** and says to use a colon: `expect(x):to_equal(y)`. So does a page's or a locator's.
 - **`pencere dist` works on a Linux machine with the GNU library**: it asks the app what it needs by
   starting the app's Linux file for the machine's architecture, which runs there too, instead of
   stopping with "there is no file for x86_64-unknown-linux-gnu".
