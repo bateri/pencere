@@ -554,7 +554,7 @@ Paste is the host's line (`paste = editor`):
 
 ### The components
 
-- `button`, `icon_button`, `toggle`, `badge`, `kbd`, `rule`, `banner`; `input`, `segments`, `tabs`, `picker`; `modal`, `dialog`, `toasts`, `menu` (the host's), `editor_menu`, `popover`; `list`, `palette`, `completions`, `tree`, `grid`; `split`, `status`; `find_bar`. `ui.commands(list)` writes the page's commands once for the host, the palette and the help, and holds them while a modal is in front.
+- `button`, `icon_button`, `toggle`, `badge`, `kbd`, `rule`, `banner`, `spinner`, `progress`; `input`, `segments`, `tabs`, `picker`; `modal`, `dialog`, `toasts`, `menu` (the host's), `editor_menu`, `popover`; `list`, `palette`, `completions`, `tree`, `grid`; `split`, `status`; `find_bar`. `ui.commands(list)` writes the page's commands once for the host, the palette and the help, and holds them while a modal is in front.
 
 ### A field of text
 

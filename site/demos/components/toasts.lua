@@ -11,6 +11,10 @@ return page(function()
 	return pencere.text("The page under the toasts"):color("dim")
 end, {
 	finish = function(u, root)
-		root:child(u:toasts("toasts", { items = items }))
+		root:child(pencere.div():overlay():inset(nil, 0, 0, 0):child(u:status("status", {
+			start = { { key = "branch", words = "main", icon = "dot" } },
+			finish = { { key = "pos", words = "Ln 12, Col 4" } },
+		})))
+		root:child(u:toasts("toasts", { items = items, inset = 24 }))
 	end,
 })

@@ -5,7 +5,7 @@
 //! and run (`make check-heavy`).
 
 use pencere_sandbox::Fault;
-use pencere_view::{AccessibleRole, Mods, Paint, Rect};
+use pencere_view::{AccessibleRole, Font, Measure, Metrics, Mods, Paint, Rect};
 
 use crate::audit::Flaw;
 use crate::headless::{Error, Focus, Headless};
@@ -2699,6 +2699,222 @@ end
     );
     assert!(
         !narrow.says("Saved") && !narrow.says("UTF-8 with a very long name"),
+        "{:?}",
+        narrow.words()
+    );
+    Ok(())
+}
+
+/// A measure whose letters are twice as wide as the library's guess of them: what a bar guessed it had
+/// room for, it has not.
+struct Wide;
+
+impl Measure for Wide {
+    fn measure(&mut self, _: &Font, text: &str) -> Metrics {
+        #[allow(clippy::cast_precision_loss)]
+        let width = text.chars().count() as f32 * 14.0;
+        Metrics {
+            width,
+            height: 16.0,
+            ascent: 12.0,
+        }
+    }
+}
+
+const STATUS_GROUPS: &str = r#"
+view = function(u)
+    return u:status("status", {
+        start = { { key = "branch", words = "main", priority = 9 } },
+        finish = {
+            { key = "pos", words = "Ln 12, Col 4", priority = 6, group = "cursor" },
+            { key = "sel", words = "3 selected", priority = 1, group = "cursor" },
+            { key = "lang", words = "Lua", priority = 3 },
+        },
+    })
+end
+"#;
+
+/// The bar does not guess a text's width and keep to it: where the words come out wider than the guess,
+/// the bar is laid out again once it has measured them, and what does not fit goes.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_status_bar_is_laid_out_again_once_it_has_measured_its_items() -> Result<(), Error> {
+    let page = Headless::script(page_of(
+        r#"
+view = function(u)
+    return u:status("status", {
+        start = { { key = "branch", words = "main", priority = 9 } },
+        center = { { key = "saved", words = "Saved", priority = 1 } },
+        finish = {
+            { key = "pos", words = "Ln 12, Col 4", priority = 6 },
+            { key = "lang", words = "Lua", priority = 3 },
+        },
+    })
+end
+"#,
+    ))
+    .size(400.0, 200.0)
+    .measure(Wide)
+    .open()?;
+    // The guess puts the four in 400 points; measured, they are 424 and the one of the least priority goes.
+    assert!(
+        page.says("main") && page.says("Ln 12, Col 4") && page.says("Lua"),
+        "{:?}",
+        page.words()
+    );
+    assert!(!page.says("Saved"), "{:?}", page.words());
+    let bar = bounds_of(&page, "status");
+    let last = bounds_of(&page, "status/item/lang");
+    assert!(last.right() <= bar.right(), "{bar:?} {last:?}");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_status_bar_measures_the_items_whose_icon_is_an_element_made_anew_by_each_render()
+-> Result<(), Error> {
+    let page = Headless::script(page_of(
+        r#"
+view = function(u)
+    local function mark()
+        return pencere.div():size(14, 14)
+    end
+    return u:status("status", {
+        start = { { key = "branch", words = "main", icon = mark(), priority = 9 } },
+        center = { { key = "saved", words = "Saved", icon = mark(), priority = 1 } },
+        finish = {
+            { key = "pos", words = "Ln 12, Col 4", icon = mark(), priority = 6 },
+            { key = "lang", words = "Lua", icon = mark(), priority = 3 },
+        },
+    })
+end
+"#,
+    ))
+    .size(340.0, 200.0)
+    .measure(Wide)
+    .open()?;
+    // The guess puts the four in the 324 points of the bar; measured, they are 500 and two of the least priority go: the
+    // bar goes by what it measured, not by the guess again at each render (an element is not the same
+    // from one render to the next).
+    assert!(
+        page.says("main") && page.says("Ln 12, Col 4"),
+        "{:?}",
+        page.words()
+    );
+    assert!(
+        !page.says("Saved") && !page.says("Lua"),
+        "{:?}",
+        page.words()
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_status_bar_measures_an_item_again_when_what_it_says_changes() -> Result<(), Error> {
+    let mut page = Headless::script(page_of(
+        r#"
+S.words = "Ln 1"
+view = function(u)
+    return pencere.div():size_full()
+        :child(u:button("grow", { title = "Grow" }))
+        :child(u:status("status", {
+            start = { { key = "pos", words = S.words, priority = 6 } },
+            finish = { { key = "lang", words = "Lua", priority = 3 } },
+        }))
+end
+on_action = function(act)
+    if act.from == "grow" then
+        S.words = string.rep("x", 24)
+    end
+end
+"#,
+    ))
+    .size(400.0, 200.0)
+    .measure(Wide)
+    .open()?;
+    assert!(page.says("Ln 1") && page.says("Lua"), "{:?}", page.words());
+    page.click("grow")?;
+    page.advance(0.2)?;
+    // What it says is 352 points now, and the two are too many for 400: the one of the less priority goes.
+    assert!(page.says(&"x".repeat(24)), "{:?}", page.words());
+    assert!(!page.says("Lua"), "{:?}", page.words());
+    Ok(())
+}
+
+/// An item that says it `shrink`s is cut short, thinning out at its end, where it does not fit, and is
+/// kept where another item would have gone.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn an_item_of_a_status_bar_that_shrinks_is_cut_short_and_not_dropped() -> Result<(), Error> {
+    let source = |shrink: &str| {
+        page_of(&format!(
+            r#"
+view = function(u)
+    return u:status("status", {{
+        start = {{ {{ key = "branch", words = "feature/a-long-branch-name-that-is-long", priority = 2{shrink} }} }},
+        finish = {{ {{ key = "pos", words = "Ln 12, Col 4", priority = 6 }} }},
+    }})
+end
+"#
+        ))
+    };
+    let narrow = |shrink: &str| -> Result<Headless, Error> {
+        Headless::script(source(shrink)).size(220.0, 200.0).open()
+    };
+    // Without `shrink` the least important item goes, as it always did.
+    let page = narrow("")?;
+    assert!(!page.says("feature/a-long-branch-name-that-is-long"));
+    let page = narrow(", shrink = true")?;
+    assert!(page.says("Ln 12, Col 4"), "{:?}", page.words());
+    let bar = bounds_of(&page, "status");
+    let branch = bounds_of(&page, "status/item/branch");
+    let pos = bounds_of(&page, "status/item/pos");
+    // 38 letters of 7 points and the padding come to 282: it is cut to what the bar has left.
+    assert!(branch.w < 200.0 && branch.w > 20.0, "{branch:?}");
+    assert!(branch.right() <= pos.x + 0.5, "{branch:?} {pos:?}");
+    assert!(pos.right() <= bar.right(), "{bar:?} {pos:?}");
+    // Its words are whole, thin out at the end of it and are not cut with a mark.
+    let run = page
+        .list()
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Paint::Text(run) if run.text == "feature/a-long-branch-name-that-is-long" => {
+                Some(run.clone())
+            }
+            _ => None,
+        })
+        .expect("the words of the branch, whole");
+    assert!(
+        run.clip.fade.is_some_and(|fade| fade.widths[2] > 0.0),
+        "{:?}",
+        run.clip
+    );
+    Ok(())
+}
+
+/// The items of one `group` go together: where one of them is the next to go, all of them are.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_items_of_one_group_of_a_status_bar_go_together() -> Result<(), Error> {
+    let wide = Headless::script(page_of(STATUS_GROUPS))
+        .size(400.0, 200.0)
+        .open()?;
+    assert!(
+        wide.says("Ln 12, Col 4") && wide.says("3 selected") && wide.says("Lua"),
+        "{:?}",
+        wide.words()
+    );
+    // 280 points have no room for the item of the least priority; the other of its group goes with it
+    // (alone it would have stayed: it is above `Lua`'s priority), and `Lua` stays.
+    let narrow = Headless::script(page_of(STATUS_GROUPS))
+        .size(280.0, 200.0)
+        .open()?;
+    assert!(!narrow.says("3 selected"), "{:?}", narrow.words());
+    assert!(!narrow.says("Ln 12, Col 4"), "{:?}", narrow.words());
+    assert!(
+        narrow.says("Lua") && narrow.says("main"),
         "{:?}",
         narrow.words()
     );
@@ -6097,7 +6313,7 @@ view = function(u)
         :child(pencere.div():grow(1):min_h(0):child(
             u:split("side", { state = S.side, min = 160, max = 400, narrow_below = 1000, label = "Sidebar",
                 first = pencere.div():id("first"):size_full():child(u:button("inside", { title = "Inside" })):child(u:button("inside2", { title = "Inside two" })),
-                second = pencere.div():id("second"):size_full():child(pencere.text("Main")) })))
+                second = pencere.div():id("second"):size_full():child(pencere.text("Main")):child(u:button("main", { title = "In the page" })) })))
 end
 on_action = function(act)
     if act.from == "toggle" then
@@ -6120,14 +6336,23 @@ fn a_drawer_is_a_modal_dialog_that_has_a_name_keeps_the_keyboard_and_gives_it_ba
     assert_eq!(card.role, AccessibleRole::Dialog);
     assert_eq!(card.words, "Sidebar");
     assert_eq!(page.audit(), [], "{}", crate::audit::report(&page.audit()));
-    // The keyboard went into it and stays in it.
+    // The keyboard went into it and stays in it: not into the page of the split that is behind it (which
+    // has a button of its own), forward or back.
     assert_eq!(keys_at(&page), "keys at inside in page");
-    for _ in 0..4 {
-        page.press("tab")?;
+    for key in [
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "shift+tab",
+        "shift+tab",
+        "shift+tab",
+    ] {
+        page.press(key)?;
         let at = keys_at(&page);
         assert!(
             at == "keys at inside in page" || at == "keys at inside2 in page",
-            "tab stays in the drawer: {at}"
+            "{key} stays in the drawer: {at}"
         );
     }
     // Escape gives it up and the keyboard goes back where it was.
@@ -6405,6 +6630,31 @@ end
     Ok(())
 }
 
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_trail_of_a_tab_may_be_the_name_of_an_icon() -> Result<(), Error> {
+    let page = open(
+        r#"
+S.tabs = {
+    { key = "a.lua", title = "a.lua" },
+    { key = "b.lua", title = "b.lua", trail = "chevron_right" },
+}
+view = function(u)
+    return u:tabs("tabs", { items = S.tabs, active = "a.lua" })
+end
+"#,
+    )?;
+    let (plain, trailed) = (
+        bounds_of(&page, "tabs/tab/a.lua"),
+        bounds_of(&page, "tabs/tab/b.lua"),
+    );
+    assert!(
+        trailed.w >= plain.w + 8.0,
+        "the icon is in the tab after its title: {plain:?} {trailed:?}"
+    );
+    Ok(())
+}
+
 /// The forms of a colour a component's `tone` takes besides a role of the theme (`colours.md`).
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
@@ -6513,6 +6763,405 @@ end"#
         gap_of(&page, "w/list/row/gr", "w/list/row/c")
             && gap_of(&page, "w/list/row/c", "w/list/row/gf")
             && gap_of(&page, "w/list/row/gf", "w/list/row/a")
+    );
+    Ok(())
+}
+
+// --- A find bar of the page, a dialog's keys and description, toasts' inset, a drawer's width, a spinner
+// and a bar of progress ---------------------------------------------------------------------------------
+
+const FIND_PAGE: &str = r#"
+S.find = { query = "", replacement = "" }
+S.found = { count = 12, current = 3 }
+S.options = { "case" }
+S.seen = ""
+local function held(act)
+    local mods = act.mods or {}
+    local names = {}
+    for _, name in { "shift", "command", "alt", "control" } do
+        if mods[name] then
+            table.insert(names, name)
+        end
+    end
+    return table.concat(names, "+")
+end
+view = function(u)
+    return pencere.div():size_full():gap(8)
+        :child(u:find_bar("find", { source = "page", state = S.find, found = S.found, invalid = S.invalid, options = S.options }))
+        :child(pencere.text("seen " .. S.seen):id("seen"))
+end
+on_action = function(act)
+    if act.from == "find" then
+        S.seen = S.seen .. act.kind .. "[" .. held(act) .. "] "
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_find_bar_of_the_page_says_what_the_page_found_and_tells_the_page_what_it_is_asked()
+-> Result<(), Error> {
+    let mut page = open(FIND_PAGE)?;
+    page.click("find/query/field")?;
+    page.type_text("foo")?;
+    page.advance(0.3)?;
+    // What the page found is the page's to say.
+    assert_eq!(page.words_in("find/count"), ["3 / 12"]);
+    // It has the toggles it was given and no more, and no editor is asked of anything.
+    assert!(page.bounds("find/case").is_some());
+    assert!(page.bounds("find/word").is_none() && page.bounds("find/regex").is_none());
+    // A search is asked of the page as the query changes, a letter at a time.
+    assert_eq!(log(&page).len(), 3);
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("find search case=false query=foo regex=false word=false")
+    );
+    page.click("find/case")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("find search case=true query=foo regex=false word=false")
+    );
+    // Enter, with what is held, goes to the page.
+    page.click("find/query/field")?;
+    page.press("enter")?;
+    page.press("shift+enter")?;
+    page.press("alt+enter")?;
+    page.click("find/next")?;
+    page.click("find/previous")?;
+    assert_eq!(
+        page.words_in("seen"),
+        [
+            "seen search[] search[] search[] search[] next[] previous[shift] select_all[alt] next[] previous[] "
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_find_bar_of_the_page_replaces_by_asking_the_page_and_closes_by_telling_it() -> Result<(), Error>
+{
+    let mut page = open(&FIND_PAGE.replace(
+        "S.options = { \"case\" }",
+        "S.options = nil\nS.find.replacing = true",
+    ))?;
+    assert!(page.bounds("find/word").is_some() && page.bounds("find/regex").is_some());
+    page.click("find/replace/field")?;
+    page.type_text("bar")?;
+    page.press("enter")?;
+    page.press("cmd+enter")?;
+    page.click("find/replace_one")?;
+    page.click("find/replace_all")?;
+    assert_eq!(
+        page.words_in("seen"),
+        ["seen replace[] replace[command] replace[] replace_all[] "]
+    );
+    assert_eq!(
+        log(&page)[log(&page).len() - 2..],
+        ["find replace text=bar", "find replace_all text=bar"]
+    );
+    page.click("find/query/field")?;
+    page.press("escape")?;
+    assert_eq!(log(&page).last().map(String::as_str), Some("find close"));
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_find_bar_of_the_page_says_that_a_pattern_is_none_and_checks_what_it_is_given()
+-> Result<(), Error> {
+    let mut page = open(&FIND_PAGE.replace("S.found =", "S.invalid = true\nS.found ="))?;
+    page.click("find/query/field")?;
+    page.type_text("(")?;
+    assert_eq!(page.words_in("find/count"), ["Invalid pattern"]);
+    for (changed, said, why_part) in [
+        (
+            "source = \"page\"",
+            "source = \"web\"",
+            "source is \"editor\" or \"page\", not web",
+        ),
+        (
+            "source = \"page\"",
+            "source = \"editor\"",
+            "a find bar searches an editor",
+        ),
+        (
+            "options = S.options",
+            "options = { \"fuzzy\" }",
+            "the options of a search are \"case\"",
+        ),
+        (
+            "options = S.options",
+            "options = \"case\"",
+            "the options of a search are a list",
+        ),
+    ] {
+        let why = failing(&FIND_PAGE.replace(changed, said));
+        assert!(why.contains(why_part), "{said}: {why}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn alt_and_enter_in_the_find_bar_of_an_editor_select_every_match() -> Result<(), Error> {
+    let mut page = opened_find(FIND)?;
+    page.click("find/query/field")?;
+    page.press("alt+enter")?;
+    page.advance(0.3)?;
+    // Five matches are selected: what is typed in the editor replaces each.
+    page.focus_editor("doc")?;
+    page.insert_text("X")?;
+    assert_eq!(
+        page.editor_text("doc").unwrap(),
+        "X bar X\nX baz XX\n",
+        "{:?}",
+        page.editor_text("doc")
+    );
+    Ok(())
+}
+
+const DIALOG_KEYS: &str = r#"
+S.named = false
+view = function(u)
+    return pencere.div():gap(8):child(u:dialog("ask", {
+        title = "Save changes to a.lua?",
+        input = S.named and { value = "a.lua", label = "File name", description = "The name it is saved under." } or nil,
+        actions = {
+            { key = "drop", title = "Don't Save", danger = true, keys = "d" },
+            { key = "save", title = "Save", primary = true, keys = "cmd+s" },
+        } }))
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn an_action_of_a_dialog_is_done_by_its_keys_and_says_them_in_its_tip() -> Result<(), Error> {
+    let mut page = open(DIALOG_KEYS)?;
+    page.advance(0.3)?;
+    page.press("d")?;
+    page.press("cmd+s")?;
+    assert_eq!(log(&page), ["ask answer key=drop", "ask answer key=save"]);
+    assert!(
+        page.outline()
+            .tips
+            .iter()
+            .any(|tip| tip.words.contains("Save") && tip.words.contains("⌘S")),
+        "{:?}",
+        page.outline().tips
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_letter_that_is_the_keys_of_an_action_is_typing_where_a_field_of_the_dialog_has_the_keyboard()
+-> Result<(), Error> {
+    let mut page = open(&DIALOG_KEYS.replace("S.named = false", "S.named = true"))?;
+    page.advance(0.3)?;
+    assert_eq!(
+        page.focus(),
+        Focus::Field(pencere_view::Id::named("ask/input/field"))
+    );
+    // Pressed or typed, it is a letter of the name.
+    page.press("d")?;
+    page.type_text("d")?;
+    assert!(log(&page).is_empty(), "{:?}", log(&page));
+    assert_eq!(page.field("ask/input/field"), Some("a.luadd"));
+    // A key with a modifier is not typing.
+    page.press("cmd+s")?;
+    assert_eq!(log(&page), ["ask answer key=save value=a.luadd"]);
+    // The words under the field are read as its description.
+    assert!(said(&page, "The name it is saved under."));
+    assert_eq!(
+        accessible(&page, "ask/input/field")
+            .detail
+            .description
+            .as_deref(),
+        Some("The name it is saved under.")
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn toasts_with_an_inset_stand_that_far_over_the_foot_of_the_page() -> Result<(), Error> {
+    let foot = |inset: &str| -> Result<f32, Error> {
+        let page = open(&format!(
+            r#"
+view = function(u)
+    local items = {{}}
+    ui.toast(items, "Saved", "ok", 0)
+    return pencere.div():size_full():child(u:toasts("toasts", {{ items = items{inset} }}))
+end
+"#
+        ))?;
+        Ok(bounds_of(&page, "toasts").bottom())
+    };
+    assert_eq!(foot("")? - foot(", inset = 30")?, 30.0);
+    for bad in ["-5", "0/0", "math.huge", "\"low\""] {
+        let why = failing(&format!(
+            r#"
+view = function(u)
+    return u:toasts("toasts", {{ items = {{}}, inset = {bad} }})
+end
+"#
+        ));
+        assert!(why.contains("the inset of toasts"), "{bad}: {why}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_drawer_is_no_wider_than_the_width_it_is_given() -> Result<(), Error> {
+    let card = |width: &str| -> Result<f32, Error> {
+        let mut page = open(
+            &SPLIT
+                .replace("S.drawer = false", "S.drawer = false\nS.narrow = 1000")
+                .replace(
+                    "narrow_below = S.narrow,",
+                    &format!("narrow_below = S.narrow, drawer_width = {width},"),
+                ),
+        )?;
+        page.click("toggle")?;
+        page.advance(0.3)?;
+        Ok(bounds_of(&page, "side/card").w)
+    };
+    assert_eq!(card("nil")?, 240.0);
+    assert_eq!(card("150")?, 150.0);
+    // Wider than the pane is sized gives no more than the pane.
+    assert_eq!(card("900")?, 240.0);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_spinner_goes_round_and_stands_still_where_motion_is_reduced() -> Result<(), Error> {
+    let source = page_of(
+        r#"
+view = function(u)
+    return pencere.div():child(u:spinner(20, "info"))
+end
+"#,
+    );
+    let top = |page: &Headless| {
+        page.list().items.iter().find_map(|item| match item {
+            // The turn is in the path's transform, not in its points.
+            Paint::Figure(figure) => match figure.paths[0].segments[0] {
+                pencere_view::Segment::Move(at) => Some(figure.paths[0].transform.apply(at)),
+                _ => None,
+            },
+            _ => None,
+        })
+    };
+    let mut page = Headless::script(&source).open()?;
+    let start = top(&page).expect("a figure");
+    page.advance(0.25)?;
+    let turned = top(&page).expect("a figure");
+    assert!(
+        (start.x - turned.x).abs() > 1.0 || (start.y - turned.y).abs() > 1.0,
+        "{start:?} {turned:?}"
+    );
+    let mut still = Headless::script(&source).reduce_motion(true).open()?;
+    let at = top(&still).expect("a figure");
+    still.advance(0.25)?;
+    assert_eq!(top(&still), Some(at));
+    assert_eq!(top(&still), Some(start));
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_progress_in_a_row_takes_what_its_neighbours_leave_and_pushes_none_of_them_out()
+-> Result<(), Error> {
+    let page = open(
+        r#"
+view = function(u)
+    return pencere.div():id("row"):w(300):row():items_center():gap(8)
+        :child(pencere.text("notes.md"):id("name"):no_shrink())
+        :child(u:progress(0.4, { label = "Uploading" }))
+        :child(pencere.text("40%"):id("percent"):no_shrink())
+end
+"#,
+    )?;
+    let (row, percent) = (bounds_of(&page, "row"), words_at(&page, "40%"));
+    assert!(
+        percent.right() <= row.right() + 0.5,
+        "the words at the end are in the row: {row:?} {percent:?}"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_progress_is_a_bar_that_is_done_as_far_as_it_says_and_is_read_in_percent() -> Result<(), Error>
+{
+    let page = open(
+        r#"
+view = function(u)
+    return pencere.div():w(200):child(u:progress(0.4, { tone = "ok", label = "Uploading" }))
+end
+"#,
+    )?;
+    let bar = page
+        .outline()
+        .accessible
+        .iter()
+        .find(|item| item.role == AccessibleRole::Progress)
+        .expect("a progress")
+        .clone();
+    assert_eq!(bar.words, "Uploading");
+    assert_eq!(bar.state.value.as_deref(), Some("40%"));
+    let widths: Vec<f32> = page
+        .list()
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Paint::Quad(quad) if quad.fill.is_some() => Some(quad.rect.w),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        widths.contains(&200.0) && widths.contains(&80.0),
+        "{widths:?}"
+    );
+    // Past its ends it is cut to them; a number that is none is refused.
+    let over = open(
+        r#"
+view = function(u)
+    return pencere.div():w(200):child(u:progress(7))
+end
+"#,
+    )?;
+    assert_eq!(
+        over.outline()
+            .accessible
+            .iter()
+            .find(|item| item.role == AccessibleRole::Progress)
+            .and_then(|item| item.state.value.clone())
+            .as_deref(),
+        Some("100%")
+    );
+    assert!(
+        failing(
+            r#"
+view = function(u)
+    return u:progress("most")
+end
+"#
+        )
+        .contains("progress")
+    );
+    assert!(
+        failing(
+            r#"
+view = function(u)
+    return u:progress(0.5, { h = -4 })
+end
+"#
+        )
+        .contains("height")
     );
     Ok(())
 }

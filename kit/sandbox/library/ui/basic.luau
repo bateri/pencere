@@ -5,6 +5,7 @@
 --   u:icon_button("close", { icon = "close", label = "Close" })                -- press
 --   u:toggle("case", { on = case, glyph = "Aa", label = "Match case" })        -- toggle { on }
 --   u:badge("12", { tone = "info" }), u:kbd("cmd+k"), u:rule("x")
+--   u:spinner(16, "info"), u:progress(0.4, { tone = "ok", label = "Uploading" })
 --   u:banner("conflict", { tone = "warn", words = "Changed on disk",
 --       actions = { { key = "reload", title = "Reload" } } })                  -- press { key }
 
@@ -332,6 +333,50 @@ function core.Ctx:rule(axis, color)
 		return pencere.div():h(1):no_shrink():bg(color)
 	end
 	error('a rule goes across ("x") or down ("y"), not ' .. tostring(axis), 2)
+end
+
+-- A spinner: a ring that goes round for as long as it is on the page, a turn in a second, for what is
+-- waited for. `size` is its side in points (the theme's icon size unless said); `tone` colours it ("info",
+-- "ok", "warn", "bad", a role of the theme or any colour the kit takes; the dim ink unless said). It
+-- stands still where motion is reduced.
+function core.Ctx:spinner(size, tone)
+	if size ~= nil and (type(size) ~= "number" or not (size > 0)) then
+		error("a spinner's size is a number of points above nothing, not " .. tostring(size), 2)
+	end
+	local t = self.theme
+	local ring = look.loader(size or t.size.icon, tone ~= nil and theme.tone(t, tone) or t.ink_dim)
+	if not look.in_cells() then
+		ring:motion({ spin = 1 })
+	end
+	return ring
+end
+
+-- A bar of how far something has come: `value` from 0 to 1 (a number outside it is cut to it), a track and
+-- on it the part that is done, in `props.tone` (the accent unless said; as a spinner's). It is as wide
+-- as what it is in (in a row, as wide as the others leave) and `props.h` points high (4). A screen reader hears a progress named by
+-- `props.label` ("Progress" unless said) that says its value in percent.
+function core.Ctx:progress(value, props)
+	if type(value) ~= "number" or value ~= value then
+		error("a progress is a number from 0 to 1, not " .. tostring(value), 2)
+	end
+	props = props or {}
+	if props.h ~= nil and (type(props.h) ~= "number" or not (props.h > 0)) then
+		error("a progress's height is a number of points above nothing, not " .. tostring(props.h), 2)
+	end
+	local t = self.theme
+	local done = math.clamp(value, 0, 1)
+	local high = props.h or 4
+	return pencere.div()
+		:h(high)
+		:w_full()
+		:min_w(0)
+		:rounded(high / 2)
+		:clip()
+		:bg(t.chip)
+		:role("progress")
+		:label(props.label or "Progress")
+		:value(string.format("%d%%", math.floor(done * 100 + 0.5)))
+		:child(pencere.div():w_pct(done * 100):h_full():bg(props.tone ~= nil and theme.tone(t, props.tone) or "accent"))
 end
 
 -- --- A banner -----------------------------------------------------------------------------------------

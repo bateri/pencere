@@ -39,6 +39,8 @@ local KINDS = { line = true, secret = true, lines = true }
 -- is as tall as, as the host's own line is tall. `text_size` (a page asks `pencere.has("ui.input.text_size")`)
 -- is the size of its text, points: the host sets the field's words, and its hint, in the text of the box
 -- the field is in, and this says the size where the page's box does not.
+-- `description` is what the field is for, more than its label says: its tip, which a screen reader reads
+-- after the label.
 -- The field's own name is `u:name(id, "field")`; `u:focus(id)` puts the keyboard in it.
 controls.input = core.component("input", {
 	state = function()
@@ -50,6 +52,9 @@ controls.input = core.component("input", {
 		end
 		if props.kind ~= nil and not KINDS[props.kind] then
 			return 'an input\'s kind is "line", "secret" or "lines", not ' .. tostring(props.kind)
+		end
+		if props.description ~= nil and type(props.description) ~= "string" then
+			return "an input's description is words, not " .. type(props.description)
 		end
 		if props.rows ~= nil and props.kind ~= "lines" then
 			return 'only an input of kind "lines" has rows: input(id, { kind = "lines", rows = 3 })'
@@ -72,6 +77,7 @@ controls.input = core.component("input", {
 		local kind = props.kind or "line"
 		local rows = props.rows ~= nil and { rows = props.rows } or nil
 		local field = pencere.div():text_field(name, kind, rows):focusable():label(props.label):grow(1):min_w(0)
+		u:tip(field, props.description)
 		-- The host sets the field's words (the hint inside it too) in the text of the box the field is in:
 		-- the size is said on the field, where the page gave one.
 		if props.text_size ~= nil then
@@ -338,7 +344,7 @@ controls.tabs = core.component("tabs", {
 				tab:child(pencere.text(item.hint):text_size(t.text.small):color(t.ink_quiet):truncate():max_w(TAB_WIDTH))
 			end
 			if item.trail ~= nil then
-				tab:child(item.trail)
+				tab:child(look.icon(item.trail, t.size.icon - 1, ink))
 			end
 			if item.closable ~= false and props.closable ~= false then
 				local close = pencere.div():size(16, 16):no_shrink():items_center():justify_center()

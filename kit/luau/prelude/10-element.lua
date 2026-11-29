@@ -1262,6 +1262,12 @@ local HAS = {
 	["ui.dialog.tip"] = true, ["ui.segments.keys"] = true, ["ui.tabs.trail"] = true,
 	["ui.tree.pad"] = true, ["ui.tree.inset"] = true, ["ui.tree.radius"] = true,
 	["ui.palette.slots"] = true, ["ui.picker.slots"] = true,
+	-- What they took in the same way after that: a status item's `shrink` and `group`, a find bar's `source`
+	-- and `options`, the `keys` of a dialog's action, an input's `description`, the `inset` of toasts and a
+	-- split's `drawer_width`.
+	["ui.status.shrink"] = true, ["ui.status.group"] = true, ["ui.find_bar.source"] = true,
+	["ui.find_bar.options"] = true, ["ui.dialog.keys"] = true, ["ui.input.description"] = true,
+	["ui.toasts.inset"] = true, ["ui.split.drawer_width"] = true,
 	-- The `rows` of an input of lines, and the size of the text of an input.
 	["ui.input.rows"] = true, ["ui.input.text_size"] = true,
 	-- The modules of the library that a page asks for before it requires them.

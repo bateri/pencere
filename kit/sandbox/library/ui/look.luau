@@ -124,6 +124,17 @@ function look.glyph(name, size, color)
 	return pencere.canvas(GLYPHS[name](s, math.max(1.5 * s, 1.2), color)):size(size, size):no_shrink()
 end
 
+-- The ring a spinner turns, `size` points square, in `color`: a circle that is open at its top left. In the
+-- cells of a terminal, a character that stands still (a cell has nothing to turn about).
+function look.loader(size, color)
+	if look.in_cells() then
+		return pencere.text("•"):color(color):no_shrink()
+	end
+	local s = size / 16
+	local ring = pencere.path():arc(8 * s, 8 * s, 6.5 * s, 0, 270):stroke(math.max(1.5 * s, 1.2), color):cap("round")
+	return pencere.canvas({ ring }):size(size, size):no_shrink()
+end
+
 -- The ring of what has the keyboard, over `element`: drawn where `shown` (the keyboard brought it
 -- there), and a clear one where it is not, so that it comes and goes with the element's `motion`. An
 -- outline takes no room, so what it rings is as large with it as without. It stands off the element by

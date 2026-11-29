@@ -12,6 +12,7 @@ local lists = require("./lists")
 local look = require("./look")
 local theme = require("./theme")
 
+local layout = pencere.layout
 local alpha = pencere.alpha
 
 local structure = {}
@@ -271,7 +272,9 @@ local STEP = 16
 -- it, whichever pane is the sized one. The arrow keys on the edge size it by sixteen points, as a window splitter does. Under
 -- `narrow_below` points of page the sized pane leaves the row: `second` has all of it, and the sized
 -- pane comes over it with a scrim behind it while `state.drawer` is true (the page opens it, the scrim
--- and escape say `drawer { open = false }`). The drawer is a modal dialog named by `label`: the keyboard
+-- and escape say `drawer { open = false }`). The drawer is as wide as the pane is, and no wider than
+-- `drawer_width` points (nor than the page less forty): a pane sized wide for a page that has the room is
+-- not the sheet that comes over a narrow one. The drawer is a modal dialog named by `label`: the keyboard
 -- goes into it and stays there, the page behind it is not read, and the keyboard goes back where it was
 -- when it closes. As the pointer takes the edge to `min` or `max` the reply
 -- carries a vibration, once as it gets there (not while it stays, nor from the keys): `haptic` is a
@@ -287,6 +290,9 @@ local Split = core.component("split", {
 		if type(props.label) ~= "string" then
 			return "the edge of a split says what it sizes in words: split(id, { label = \"Sidebar width\" })"
 		end
+		if props.drawer_width ~= nil and (type(props.drawer_width) ~= "number" or not (props.drawer_width > 0)) then
+			return "a split's drawer_width is a number of points above nothing: split(id, { drawer_width = 320 })"
+		end
 		return core.haptic_check(props.haptic, "a split")
 	end,
 	view = function(u, id, props, state)
@@ -301,22 +307,23 @@ local Split = core.component("split", {
 		if narrow then
 			root:child(other)
 			if state.drawer then
-				-- A modal dialog, as a sheet is: the keyboard goes into it and stays, and the page behind it is not read.
-				u:layer(id)
+				-- A modal dialog, as a sheet is: the keyboard goes into it and stays (not into the page of the
+				-- split that is behind it), and the page behind it is not read.
+				u:layer(id, { within = u:name(id, "drawer") })
 				local card = pencere.div()
 					:id(u:part(id, "card"))
 					:role("dialog")
 					:label(props.label)
 					:command(core.DISMISS, "Close")
 					:h_full()
-					:w(math.min(state.size, u.size.w - 40))
+					:w(math.min(state.size, props.drawer_width or math.huge, u.size.w - 40))
 					:no_shrink()
 					:bg(t.surface)
 					:border(1, t.line)
 					:shadow(0, 0, 24, alpha("shadow", 0.4))
 					:motion({ seconds = 0.16, enter = { opacity = 0, dx = at_start and -16 or 16, seconds = 0.16 } })
 					:child(sized)
-				local drawer = pencere.div():overlay():inset(0, 0, 0, 0):row():layer(true)
+				local drawer = pencere.div():id(u:name(id, "drawer")):overlay():inset(0, 0, 0, 0):row():layer(true)
 				if not at_start then
 					drawer:justify_end()
 				end
@@ -457,10 +464,10 @@ structure.split = Split
 
 -- --- A status bar -------------------------------------------------------------------------------------------
 
--- How wide an item is as the bar will lay it out, points: the words as a guess (the page cannot
--- measure a text), an icon, and the room around. An item that says its `width` is that wide; a word of
--- a terminal's cells is a column, which is more than a word of a font is.
-local function width_of(item)
+-- How wide an item is guessed to be before the bar has seen it, points: the words as a guess, an icon,
+-- and the room around. An item that says its `width` is that wide; a word of a terminal's cells is a
+-- column, which is more than a word of a font is.
+local function guess_of(item)
 	if item.width ~= nil then
 		return item.width
 	end
@@ -479,14 +486,88 @@ local function width_of(item)
 	return width
 end
 
+-- What an item that `shrink`s counts for where the bar decides what goes: the least it is cut to.
+local SHRINK_LEAST = 56
+
+-- The order the items are looked at in, for those of one priority: the last of `finish` goes first.
+local ORDER = { "finish", "center", "start" }
+
+-- How wide an item is to the bar: what it says, else what the bar measured of it when it last drew it
+-- (also when its words have changed since: the bar sees how much, once it has drawn them), else the guess.
+local function width_of(state, item)
+	local width = item.width or state.seen[item.key] or guess_of(item)
+	if item.shrink then
+		width = math.min(width, SHRINK_LEAST)
+	end
+	return width
+end
+
+-- The groups of items of `props`, by the name of the side.
+local function sides_of(props)
+	return { start = props.start or {}, center = props.center or {}, finish = props.finish or {} }
+end
+
+-- The items that have no room in `room` points: those of the least priority go first, and with each
+-- the items of its group.
+local function dropped_of(state, props, room)
+	local sides = sides_of(props)
+	local total = 24
+	for _, name in ORDER do
+		for _, item in sides[name] do
+			total += width_of(state, item)
+		end
+	end
+	local dropped = {}
+	local function drop(item)
+		if not dropped[item] then
+			dropped[item] = true
+			total -= width_of(state, item)
+		end
+	end
+	while total > room do
+		local worst, worst_priority = nil, math.huge
+		for _, name in ORDER do
+			local group = sides[name]
+			for index = #group, 1, -1 do
+				local item = group[index]
+				local priority = item.priority or 5
+				if not dropped[item] and priority < worst_priority then
+					worst, worst_priority = item, priority
+				end
+			end
+		end
+		if worst == nil then
+			break
+		end
+		drop(worst)
+		if worst.group ~= nil then
+			for _, name in ORDER do
+				for _, item in sides[name] do
+					if item.group == worst.group then
+						drop(item)
+					end
+				end
+			end
+		end
+	end
+	return dropped
+end
+
 -- A bar of what stands where: `start` (before), `center` and `finish` (after) are lists of items `{ key,
--- words, icon, tip, keys, priority, press, tone, width }`. An item with `press` answers the pointer (`press {
--- key }`) and is a button to a screen reader. Where the page is too narrow for all of them, the items
--- of the least `priority` (5 unless said; the higher stays) go first, and then, among those, the
--- last of `finish`, then `center`, then `start`; how wide an item is is a guess of its words'
--- length until a page can measure text (an item whose words are an element says its `width`, points,
--- for the guess to be right).
+-- words, icon, tip, keys, priority, press, tone, width, shrink, group }`. An item with `press` answers the
+-- pointer (`press { key }`) and is a button to a screen reader. Where the page is too narrow for all of
+-- them, the items of the least `priority` (5 unless said; the higher stays) go first, and then, among
+-- those, the last of `finish`, then `center`, then `start`; the items that say the same `group` go
+-- together, whichever of them is the first to. An item that `shrink`s (its words are a text) is cut
+-- short at its end, where the words thin out, before it is let go, and says its words in its tip where it
+-- says none. How wide an item is, the bar guesses from its words' length until it has drawn it: it
+-- measures what it drew, and is drawn again where that is not what it guessed (an item whose words are an
+-- element says its `width`, points, for the guess to be right). An item the bar lets go before it ever
+-- drew it stays as guessed: only what is drawn is measured.
 local Status = core.component("status", {
+	state = function()
+		return { seen = {}, dropped = {} }
+	end,
 	check = function(props)
 		for _, group in { props.start or {}, props.center or {}, props.finish or {} } do
 			for _, item in group do
@@ -497,44 +578,29 @@ local Status = core.component("status", {
 		end
 		return nil
 	end,
-	view = function(u, id, props)
+	view = function(u, id, props, state)
 		local t = u.theme
-		local groups = { start = props.start or {}, center = props.center or {}, finish = props.finish or {} }
-		local order = { "finish", "center", "start" }
-		local dropped = {}
-		local total = 24
-		for _, name in order do
-			for _, item in groups[name] do
-				total += width_of(item)
-			end
-		end
-		while total > u.size.w do
-			local worst, worst_name, worst_priority = nil, nil, math.huge
-			for _, name in order do
-				local group = groups[name]
-				for index = #group, 1, -1 do
-					local item = group[index]
-					local priority = item.priority or 5
-					if not dropped[item] and priority < worst_priority then
-						worst, worst_name, worst_priority = item, name, priority
-					end
-				end
-			end
-			if worst == nil then
-				break
-			end
-			dropped[worst] = true
-			total -= width_of(worst)
-		end
+		local sides = sides_of(props)
+		local dropped = dropped_of(state, props, state.room or u.size.w)
+		state.dropped = dropped
 		local function item_of(item)
 			local tone = item.tone and theme.tone(t, item.tone) or t.ink_dim
-			local cell = pencere.div():row():items_center():gap(5):h_full():px(8):no_shrink():color(tone):text_size(t.text.small)
+			local name = u:name(id, "item", item.key)
+			local cell = pencere.div():id(name):row():items_center():gap(5):h_full():px(8):color(tone):text_size(t.text.small)
+			if item.shrink then
+				cell:min_w(0)
+			else
+				cell:no_shrink()
+			end
 			if item.icon ~= nil then
 				cell:child(look.icon(item.icon, t.size.icon - 3, tone))
 			end
 			local words = item.words
 			if type(words) == "string" or type(words) == "number" then
 				words = pencere.text(words)
+				if item.shrink then
+					words:truncate("fade"):min_w(0)
+				end
 			end
 			cell:child(words)
 			if item.press then
@@ -545,14 +611,19 @@ local Status = core.component("status", {
 				end
 				cell:motion({ seconds = t.motion, color = true })
 			end
-			u:tip(cell, item.tip, item.keys)
+			u:tip(cell, item.tip or (item.shrink and type(item.words) == "string" and item.words or nil), item.keys)
 			return cell
 		end
 		local function group_of(name)
 			local row = pencere.div():row():items_center():h_full()
-			for _, item in groups[name] do
+			for _, item in sides[name] do
 				if not dropped[item] then
 					row:child(item_of(item))
+					-- A group with an item that shrinks may be narrower than its items are; one with none is as wide
+					-- as they are, as it was.
+					if item.shrink then
+						row:min_w(0)
+					end
 				end
 			end
 			return row
@@ -577,6 +648,55 @@ local Status = core.component("status", {
 			return nil
 		end
 		return true, { kind = "press", key = key }
+	end,
+	-- The bar was laid out: how wide it is and how wide what it drew is, as laid out. Where that changes
+	-- what goes, it is drawn again.
+	settle = function(u, id, props, state)
+		local changed = false
+		local box = layout.bounds(id)
+		if box ~= nil and (state.room == nil or math.abs(state.room - box.w) > 0.5) then
+			state.room = box.w
+			changed = true
+		end
+		local sides = sides_of(props)
+		local live = {}
+		for _, name in ORDER do
+			for _, item in sides[name] do
+				live[item.key] = true
+				local words = item.words
+				if not state.dropped[item] and not item.shrink and item.width == nil and (type(words) == "string" or type(words) == "number") then
+					local cell = layout.bounds(u:name(id, "item", item.key))
+					local seen = state.seen[item.key]
+					if cell ~= nil and (seen == nil or math.abs(seen - cell.w) > 0.5) then
+						state.seen[item.key] = cell.w
+						changed = true
+					end
+				end
+			end
+		end
+		-- What was measured of an item that is no more (its key changes with what it says, a file's name) goes.
+		for key in state.seen do
+			if not live[key] then
+				state.seen[key] = nil
+			end
+		end
+		if not changed then
+			return false
+		end
+		local now = dropped_of(state, props, state.room or u.size.w)
+		for item in now do
+			if not state.dropped[item] then
+				state.dropped = now
+				return true
+			end
+		end
+		for item in state.dropped do
+			if not now[item] then
+				state.dropped = now
+				return true
+			end
+		end
+		return false
 	end,
 })
 structure.status = Status

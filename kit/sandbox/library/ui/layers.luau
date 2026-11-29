@@ -11,6 +11,7 @@
 
 local core = require("./core")
 local theme = require("./theme")
+local keys = require("@pencere/keys")
 
 local layout = pencere.layout
 local alpha = pencere.alpha
@@ -135,9 +136,12 @@ end
 -- --- A dialog ---------------------------------------------------------------------------------------------
 
 -- A question the page asks and the person answers: `title`, `message`, an `input` (`{ value, hint,
--- label }`: the answer is typed) and `actions` (`{ key, title, primary, danger, tip }`, the last drawn
--- last). Enter does the button that has the keyboard, and the `primary` one (the first, where none is)
--- from the card or the field; escape and a click on the scrim give up. The answer is `{ kind = "answer", key = <the action's>, value = <the text> }`, with no `key` for
+-- label, description }`: the answer is typed; `description` is said under the field, and read as its
+-- description) and `actions` (`{ key, title, primary, danger, tip, keys }`, the last drawn last). Enter
+-- does the button that has the keyboard, and the `primary` one (the first, where none is) from the card
+-- or the field; escape and a click on the scrim give up. The `keys` of an action (`"d"`, `"cmd+d"`) do
+-- it from wherever the keyboard is in the dialog, and are said in its tip (a letter alone is typed, and
+-- not an answer, where a field has the keyboard). The answer is `{ kind = "answer", key = <the action's>, value = <the text> }`, with no `key` for
 -- giving up: the page that keeps what it asks of the person stops drawing the dialog on any answer.
 local Dialog = core.component("dialog", {
 	state = function(props)
@@ -149,6 +153,11 @@ local Dialog = core.component("dialog", {
 		end
 		if type(props.actions) ~= "table" or #props.actions == 0 then
 			return "a dialog has actions to answer it with"
+		end
+		for _, act in props.actions do
+			if act.keys ~= nil and type(act.keys) ~= "string" then
+				return "the keys of an action of a dialog are written as words (\"d\", \"cmd+d\"), not " .. type(act.keys)
+			end
 		end
 		return nil
 	end,
@@ -175,8 +184,12 @@ local Dialog = core.component("dialog", {
 				kind = props.input.kind,
 				state = state,
 				select = props.input.select,
+				description = props.input.description,
 			})
 			body:child(field)
+			if props.input.description ~= nil then
+				body:child(pencere.text(props.input.description):color(t.ink_dim):text_size(t.text.small):wrap())
+			end
 			initial = u:name(u:part(id, "input"), "field")
 		end
 		local row = pencere.div():row():justify_end():gap(8):pt(4)
@@ -184,6 +197,7 @@ local Dialog = core.component("dialog", {
 			row:child(u:button(u:part(id, "action", act.key), {
 				title = act.title,
 				tip = act.tip,
+				keys = act.keys,
 				tone = act.danger and "danger" or act == primary and "primary" or nil,
 			}))
 		end
@@ -206,10 +220,17 @@ local Dialog = core.component("dialog", {
 		return true, { kind = "answer" }
 	end,
 	key = function(u, id, props, state, event)
+		local mods = event.mods or {}
+		-- The keys an action says answer from anywhere in the dialog (a letter alone does not come here
+		-- from a field that has the keyboard: the host types it there).
+		for _, act in props.actions do
+			if act.keys ~= nil and keys.matches(event, act.keys) then
+				return true, { kind = "answer", key = act.key, value = props.input and state.value or nil }
+			end
+		end
 		if event.key ~= "enter" then
 			return nil
 		end
-		local mods = event.mods or {}
 		if mods.command or mods.control or mods.alt or mods.shift then
 			return nil
 		end
@@ -283,16 +304,21 @@ end
 -- drawn, and the page is drawn again when the next does. At most four are shown. Closed with its
 -- cross: `{ kind = "close", key }`. A toast goes as it comes (it fades and drops), and the others slide into
 -- the room it leaves. `tone` is a role of the theme, `"info"`, `"ok"`, `"warn"`, `"bad"`, or any colour the kit takes.
+-- `inset` (points, none unless said) lifts the stack from the foot of the page, to stand over a bar
+-- that is there.
 local Toasts = core.component("toasts", {
 	check = function(props)
 		if type(props.items) ~= "table" then
 			return "toasts are items: toasts(id, { items = })"
 		end
+		if props.inset ~= nil and (type(props.inset) ~= "number" or not (props.inset >= 0 and props.inset < math.huge)) then
+			return "the inset of toasts is a number of points, none or more, not " .. tostring(props.inset)
+		end
 		return nil
 	end,
 	view = function(u, id, props)
 		local t = u.theme
-		local stack = pencere.div():overlay():inset(nil, EDGE, EDGE, nil):items_end():gap(8):w(360):id(id):layer(false):motion({ seconds = 0.14, place = true })
+		local stack = pencere.div():overlay():inset(nil, EDGE, EDGE + (props.inset or 0), nil):items_end():gap(8):w(360):id(id):layer(false):motion({ seconds = 0.14, place = true })
 		local shown = {}
 		for _, item in props.items do
 			if item.at == nil or item.at > u.now then

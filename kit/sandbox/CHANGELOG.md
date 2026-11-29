@@ -8,6 +8,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Changed
 
+- **A status bar measures what it drew** and is laid out again where the words were wider than it guessed.
 - **A drawer is a modal dialog**: the keyboard stays in it and a screen reader reads it by name.
 - **A toast goes as it comes**, and the ones that stay slide into the room it leaves.
 - **A tab with unsaved changes says so** to a screen reader.
@@ -22,6 +23,11 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Added
 
+- **`u:spinner` and `u:progress`**: a ring that goes round for what is waited for, and a bar of how far something has come.
+- **A status item can shrink or belong to a group** (`shrink`, `group`).
+- **A find bar can search a page** (`source = "page"`, `options`), and alt enter selects every match.
+- **A dialog's actions take `keys`** and its field a `description`.
+- **Toasts take an `inset`**, and a split a `drawer_width`.
 - **A tree takes `pad`, `inset` and `radius`**, as a list does.
 - **A tab can have a trail** after its title (a lock, a mark).
 - **A palette's `empty` and `footer` and a picker's `empty` can be elements.**

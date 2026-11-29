@@ -1404,7 +1404,9 @@ for _, name in {{ "ui.list.current", "ui.list.selectable", "ui.list.tip", "ui.li
     "ui.picker.key_map", "ui.completions.key_map", "layout.list_content_width", "ui.list.content_width",
     "ui.tree.content_width", "ui.tree.arrows", "ui.tree.indent", "ui.palette.positions",
     "ui.palette.searching", "ui.dialog.tip", "ui.segments.keys", "ui.tabs.trail", "ui.tree.pad",
-    "ui.tree.inset", "ui.tree.radius", "ui.palette.slots", "ui.picker.slots", "ui.list.nope" }} do
+    "ui.tree.inset", "ui.tree.radius", "ui.palette.slots", "ui.picker.slots", "ui.status.shrink",
+    "ui.status.group", "ui.find_bar.source", "ui.find_bar.options", "ui.dialog.keys",
+    "ui.input.description", "ui.toasts.inset", "ui.split.drawer_width", "ui.list.nope" }} do
     family = family .. tostring(pencere.has(name)) .. ","
 end
 return {{
@@ -1464,7 +1466,7 @@ return {{
         "{text}"
     );
     assert!(
-        text.contains("family=true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,false,"),
+        text.contains("family=true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,false,"),
         "the family of lists names what it took: {text}"
     );
     Ok(())

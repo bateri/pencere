@@ -2,41 +2,74 @@
 --
 --   u:find_bar("find", { editor = "doc", state = S.find, read_only = doc.read_only })
 --       -- close, found { count, current }
+--   u:find_bar("find", { source = "page", state = S.find, found = S.found, options = { "case" } })
+--       -- search { query, case, word, regex }, next, previous, replace, replace_all, select_all, close
 --
 -- The bar drives the editor with the editor's own asks (`find`, `find_next`, `find_previous`,
--- `replace`, `replace_all`, `stop_finding`: `kit/spec/editor-marks.md`) and hears what it found (`found`,
--- `editor_refused`): it keeps no search of its own.
+-- `replace`, `replace_all`, `select_found`, `stop_finding`: `kit/spec/editor-marks.md`) and hears what
+-- it found (`found`, `editor_refused`): it keeps no search of its own.
 
 local core = require("./core")
 
 local find = {}
 
--- The ask that begins (or changes) the search for what the bar says.
-local function search_of(state)
+-- The options of a search that the bar has a toggle for, and the order they are drawn in.
+local OPTIONS = {
+	case = { glyph = "Aa", label = "Match case", keys = "alt+mod+c" },
+	word = { glyph = "W", label = "Whole word", keys = "alt+mod+w" },
+	regex = { glyph = ".*", label = "Regular expression", keys = "alt+mod+r" },
+}
+local ORDER = { "case", "word", "regex" }
+
+-- The options the bar has toggles for: those `props.options` names, or all of them.
+local function options_of(props)
+	if props.options == nil then
+		return ORDER
+	end
+	local named = {}
+	for _, name in props.options do
+		named[name] = true
+	end
+	local list = {}
+	for _, name in ORDER do
+		if named[name] then
+			table.insert(list, name)
+		end
+	end
+	return list
+end
+
+-- The ask that begins (or changes) the search for what the bar says: an option the bar has no toggle
+-- for is off.
+local function search_of(state, props)
+	local on = {}
+	for _, name in options_of(props) do
+		on[name] = state[name] == true
+	end
 	return {
 		command = "find",
 		pattern = state.query,
-		regex = state.regex == true,
-		case = state.case == true,
-		word = state.word == true,
+		regex = on.regex == true,
+		case = on.case == true,
+		word = on.word == true,
 	}
 end
 
 -- What the bar says of what was found: "3 / 12", "No results", "Invalid pattern", and "10 000+" where the
--- editor stopped counting.
-local function count_words(state)
+-- editor stopped counting. `found` is `{ count, current, more }`.
+local function count_words(state, found, invalid)
 	if state.query == "" then
 		return ""
-	elseif state.invalid then
+	elseif invalid then
 		return "Invalid pattern"
-	elseif state.count == nil then
+	elseif found.count == nil then
 		return ""
-	elseif state.count == 0 then
+	elseif found.count == 0 then
 		return "No results"
 	end
-	local total = tostring(state.count) .. (state.more and "+" or "")
-	if state.current then
-		return state.current .. " / " .. total
+	local total = tostring(found.count) .. (found.more and "+" or "")
+	if found.current then
+		return found.current .. " / " .. total
 	end
 	return total .. " found"
 end
@@ -55,9 +88,18 @@ end
 -- the page's `{ query, replacement, case, word, regex, replacing }`: put what is selected in
 -- `state.query` before opening the bar, and `u:focus(id)` to send the keyboard into it. The editor is
 -- asked to find as the query and the options change, enter goes to the next (shift enter, the one
--- before) and escape closes the bar (and the editor stops finding). A bar for another editor than the
--- one it had asks the new one to find, and the old to stop. `compact` leaves the replace row and its
--- button out.
+-- before; alt enter selects every match) and escape closes the bar (and the editor stops finding). A bar
+-- for another editor than the one it had asks the new one to find, and the old to stop. `compact` leaves
+-- the replace row and its button out.
+--
+-- With `source = "page"` the search is not an editor's (a web page's, a PDF's) and the bar asks nothing
+-- of an editor: what it asks is told to the page as actions, `search { query, case, word, regex }` as the
+-- query or an option changes, `next` and `previous` (with the `mods` that were held where enter did it),
+-- `replace { text, mods }`, `replace_all { text }`, `select_all` and `close`. The page says what it
+-- found, as the editor does: `found = { count, current, more }`, and `invalid` for a pattern that is none.
+-- `options` is a list of "case", "word" and "regex": the options the search has, as many toggles as it
+-- names (all three unless it says). The bar asks the page nothing until the person types or toggles: a
+-- page that opens it with a query in it does that search itself, and a bar keeps its source.
 local Bar = core.component("find_bar", {
 	state = function()
 		return {
@@ -70,16 +112,28 @@ local Bar = core.component("find_bar", {
 		}
 	end,
 	check = function(props)
-		if type(props.editor) ~= "string" then
-			return "a find bar searches an editor: find_bar(id, { editor = <the editor's name> })"
+		if props.source ~= nil and props.source ~= "page" and props.source ~= "editor" then
+			return 'a find bar\'s source is "editor" or "page", not ' .. tostring(props.source)
+		end
+		if props.source ~= "page" and type(props.editor) ~= "string" then
+			return "a find bar searches an editor: find_bar(id, { editor = <the editor's name> }), or the page's own: find_bar(id, { source = \"page\" })"
+		end
+		if props.options ~= nil and type(props.options) ~= "table" then
+			return 'the options of a search are a list: options = { "case", "word" }, not ' .. type(props.options)
+		end
+		for _, name in props.options or {} do
+			if OPTIONS[name] == nil then
+				return 'the options of a search are "case", "word" and "regex", not ' .. tostring(name)
+			end
 		end
 		return nil
 	end,
 	view = function(u, id, props, state)
 		local t = u.theme
+		local of_page = props.source == "page"
 		sync(state)
 		-- The bar was made, or made for another editor: the editor is asked, at the next frame.
-		if state.editor ~= props.editor then
+		if not of_page and state.editor ~= props.editor then
 			local old = state.editor
 			state.editor = props.editor
 			state.count, state.current, state.invalid = nil, nil, false
@@ -89,23 +143,28 @@ local Bar = core.component("find_bar", {
 					asks[old] = { command = "stop_finding" }
 				end
 				if state.query ~= "" then
-					asks[props.editor] = search_of(state)
+					asks[props.editor] = search_of(state, props)
 				end
 				return next(asks) ~= nil and { editor = asks } or nil
 			end)
+		end
+		local found, invalid = state, state.invalid
+		if of_page then
+			found, invalid = props.found or {}, props.invalid == true
+		end
+		local toggles = {}
+		for _, name in options_of(props) do
+			local option = OPTIONS[name]
+			table.insert(toggles, u:toggle(u:part(id, name), { on = state[name], glyph = option.glyph, label = option.label, keys = option.keys }))
 		end
 		local query = u:input(u:part(id, "query"), {
 			state = state.fields.query,
 			hint = "Find",
 			label = "Find",
 			escape = true,
-			tone = state.invalid and "bad" or nil,
+			tone = invalid and "bad" or nil,
 			select = true,
-			trail = {
-				u:toggle(u:part(id, "case"), { on = state.case, glyph = "Aa", label = "Match case", keys = "alt+mod+c" }),
-				u:toggle(u:part(id, "word"), { on = state.word, glyph = "W", label = "Whole word", keys = "alt+mod+w" }),
-				u:toggle(u:part(id, "regex"), { on = state.regex, glyph = ".*", label = "Regular expression", keys = "alt+mod+r" }),
-			},
+			trail = toggles,
 		})
 		-- The bar's rows are one grid, so that what is in one stands over what is in the other: the toggle
 		-- of the replace row in the first column, the fields in the second (as wide as the bar lets them
@@ -138,7 +197,7 @@ local Bar = core.component("find_bar", {
 			buttons()
 				:child(
 					pencere.div():id(u:part(id, "count")):min_w(78):no_shrink():child(
-						pencere.text(count_words(state)):role("status"):text_size(t.text.small):color(state.invalid and "error" or t.ink_dim)
+						pencere.text(count_words(state, found, invalid)):role("status"):text_size(t.text.small):color(invalid and "error" or t.ink_dim)
 					)
 				)
 				:child(u:icon_button(u:part(id, "previous"), { icon = "chevron_up", label = "Previous match", keys = "shift+enter", size = t.size.control - 4 }))
@@ -167,17 +226,35 @@ local Bar = core.component("find_bar", {
 		if part == nil or part.mount ~= id then
 			return nil
 		end
+		local of_page = props.source == "page"
 		local editor = props.editor
-		local function ask(command)
+		-- What the bar asks: of the editor, its own ask; of the page, an action of the bar's (`extra` is
+		-- what the action says besides its kind).
+		local function ask(command, kind, extra)
+			if of_page then
+				local action = extra or {}
+				action.kind = kind
+				return true, action
+			end
 			return { editor = { [editor] = command } }
 		end
 		local function again()
 			state.invalid, state.count, state.current = false, nil, nil
+			local search = search_of(state, props)
+			if of_page then
+				return ask(nil, "search", { query = state.query, case = search.case, word = search.word, regex = search.regex })
+			end
 			if state.query == "" then
 				state.count = 0
 				return ask({ command = "stop_finding" })
 			end
-			return ask(search_of(state))
+			return ask(search)
+		end
+		local function close()
+			if of_page then
+				return true, { kind = "close" }
+			end
+			return pencere.merge(ask({ command = "stop_finding" }), true), { kind = "close" }
 		end
 		local name = part.part
 		if name == "query" or name == "replace" then
@@ -191,30 +268,34 @@ local Bar = core.component("find_bar", {
 			elseif act.kind == "submit" then
 				local mods = act.mods or {}
 				if name == "replace" then
-					return ask({ command = "replace", text = state.replacement })
+					return ask({ command = "replace", text = state.replacement }, "replace", { text = state.replacement, mods = mods })
+				elseif mods.alt then
+					return ask({ command = "select_found" }, "select_all", { mods = mods })
+				elseif mods.shift then
+					return ask({ command = "find_previous" }, "previous", { mods = mods })
 				end
-				return ask({ command = mods.shift and "find_previous" or "find_next" })
+				return ask({ command = "find_next" }, "next", { mods = mods })
 			elseif act.kind == "escape" then
-				return pencere.merge(ask({ command = "stop_finding" }), true), { kind = "close" }
+				return close()
 			end
-		elseif name == "case" or name == "word" or name == "regex" then
+		elseif OPTIONS[name] ~= nil then
 			if act.kind == "toggle" then
 				state[name] = act.on
 				return again()
 			end
 		elseif name == "next" and act.kind == "press" then
-			return ask({ command = "find_next" })
+			return ask({ command = "find_next" }, "next")
 		elseif name == "previous" and act.kind == "press" then
-			return ask({ command = "find_previous" })
+			return ask({ command = "find_previous" }, "previous")
 		elseif name == "close" and act.kind == "press" then
-			return pencere.merge(ask({ command = "stop_finding" }), true), { kind = "close" }
+			return close()
 		elseif name == "replacing" and act.kind == "press" then
 			state.replacing = not state.replacing
 			return true
 		elseif name == "replace_one" and act.kind == "press" then
-			return ask({ command = "replace", text = state.replacement })
+			return ask({ command = "replace", text = state.replacement }, "replace", { text = state.replacement })
 		elseif name == "replace_all" and act.kind == "press" then
-			return ask({ command = "replace_all", text = state.replacement })
+			return ask({ command = "replace_all", text = state.replacement }, "replace_all", { text = state.replacement })
 		end
 		return nil
 	end,

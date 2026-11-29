@@ -26,13 +26,13 @@
   "components/dialog": {
     "bleed": true,
     "diagnostics": [],
-    "height": 240.0,
+    "height": 260.0,
     "width": 560.0
   },
   "components/find_bar": {
     "bleed": false,
     "diagnostics": [],
-    "height": 183.0,
+    "height": 238.0,
     "width": 560.0
   },
   "components/grid": {
@@ -89,6 +89,12 @@
     "height": 220.0,
     "width": 420.0
   },
+  "components/progress": {
+    "bleed": false,
+    "diagnostics": [],
+    "height": 86.0,
+    "width": 420.0
+  },
   "components/rule": {
     "bleed": false,
     "diagnostics": [],
@@ -101,6 +107,12 @@
     "height": 64.0,
     "width": 198.0
   },
+  "components/spinner": {
+    "bleed": false,
+    "diagnostics": [],
+    "height": 72.0,
+    "width": 358.5
+  },
   "components/split": {
     "bleed": false,
     "diagnostics": [],
@@ -111,7 +123,7 @@
     "bleed": false,
     "diagnostics": [],
     "height": 66.0,
-    "width": 600.0
+    "width": 480.0
   },
   "components/tabs": {
     "bleed": false,

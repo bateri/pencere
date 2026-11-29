@@ -70,6 +70,7 @@ function core.new(options)
 		open = {},
 		saved = {},
 		top = nil,
+		top_box = nil,
 		front = nil,
 		-- What a component keeps by its name where the page gives it no table: { name =, state =,
 		-- seen = }.
@@ -419,10 +420,12 @@ end
 -- while it is in front, the keyboard steps among what is inside it alone, and escape closes it.
 -- When it opens the keyboard goes into it (to `options.initial`, else the first thing in it that
 -- takes it), and when it closes back to where it was. A layer that is not `modal` (a popover) leaves
--- the keyboard where it is and the page open to it; escape still closes it.
+-- the keyboard where it is and the page open to it; escape still closes it. `options.within` is the
+-- name of the box the keyboard stays in, for a layer that is a part of what `id` is (a drawer, in a
+-- split that holds the page as well): without it the keyboard stays in `id`.
 function Ctx:layer(id, options)
 	options = options or {}
-	table.insert(self.layers, { id = id, initial = options.initial, modal = options.modal ~= false })
+	table.insert(self.layers, { id = id, within = options.within, initial = options.initial, modal = options.modal ~= false })
 end
 
 -- --- Moving the keyboard ---------------------------------------------------------------------------
@@ -474,7 +477,7 @@ end
 -- What takes the keyboard, in the order of the page: inside the layer in front where there is one.
 function Ctx:_order()
 	local order = layout.focus_order()
-	local top = self.top
+	local top = self.top_box
 	if top == nil then
 		return order
 	end
@@ -535,7 +538,7 @@ function Ctx:_enter(id, tries)
 	local initial = layer.initial
 	if initial == nil then
 		for _, candidate in self:_order() do
-			if inside(candidate, id) then
+			if inside(candidate, layer.within or id) then
 				initial = candidate
 				break
 			end
@@ -632,6 +635,7 @@ function Ctx:finish(root)
 	end
 	self.open = opened
 	self.top = last_modal and last_modal.id or nil
+	self.top_box = last_modal and (last_modal.within or last_modal.id) or nil
 	local last = self.layers[#self.layers]
 	self.front = last and last.id or nil
 	return root, self.animating, self.wake
