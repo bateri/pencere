@@ -1886,6 +1886,14 @@ void flatten(lua_State* L, int element, Flat& flat, int depth) {
             nodes.ptr[at].role_description.val = add_words(flat.arenas, bytes, length);
         }
         lua_pop(L, 1);
+        get(L, meta, "description");
+        if (lua_type(L, -1) == LUA_TSTRING) {
+            size_t length = 0;
+            const char* bytes = lua_tolstring(L, -1, &length);
+            nodes.ptr[at].description.is_some = true;
+            nodes.ptr[at].description.val = add_words(flat.arenas, bytes, length);
+        }
+        lua_pop(L, 1);
         get(L, meta, "value");
         if (lua_type(L, -1) == LUA_TSTRING) {
             size_t length = 0;

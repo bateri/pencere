@@ -23,6 +23,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Added
 
+- **An element can have a description without a tip** (`description`), read by a screen reader as `aria-description` is.
 - **`u:spinner` and `u:progress`**: a ring that goes round for what is waited for, and a bar of how far something has come.
 - **A status item can shrink or belong to a group** (`shrink`, `group`).
 - **A find bar can search a page** (`source = "page"`, `options`), and alt enter selects every match.

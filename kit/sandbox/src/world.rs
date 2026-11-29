@@ -1907,6 +1907,15 @@ fn node_out(node: &wit::Node, limits: &ModuleLimits, lists: &mut Lists<'_>) -> R
                         .map(str::to_owned)
                 })
                 .transpose()?,
+            description: node
+                .description
+                .as_ref()
+                .map(|part| {
+                    lists
+                        .words(part, limits.text, "a description")
+                        .map(str::to_owned)
+                })
+                .transpose()?,
             state: State {
                 checked: node.state.checked,
                 selected: node.state.selected,
@@ -3575,6 +3584,7 @@ mod tests {
             layer: None,
             fallback_name: None,
             role_description: None,
+            description: None,
             state: wit::State {
                 checked: None,
                 selected: false,

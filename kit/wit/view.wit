@@ -1318,6 +1318,9 @@ interface types {
         /// What the page calls the kind of element this is, in its own words: a part of the
         /// frame's `text`.
         role-description: option<slice>,
+        /// What the element is for, read by a screen reader after its name and shown in no tooltip: a
+        /// part of the frame's `text`.
+        description: option<slice>,
         /// The box is the room of an editor of text the application puts there, named by the
         /// element's `id` (one with no id is none), set up as the options at this place of the
         /// frame's `editors` say. The application keeps its document, lays out and draws its

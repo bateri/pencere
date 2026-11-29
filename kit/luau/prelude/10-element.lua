@@ -1195,6 +1195,8 @@ local HAS = {
 	["element.layer"] = true, ["element.fallback_name"] = true, ["element.mixed"] = true,
 	["element.level"] = true, ["element.position"] = true, ["element.table_size"] = true,
 	["element.cell_at"] = true, ["element.sorted"] = true, ["element.role_description"] = true,
+	-- What an element is for, read by a screen reader and shown in no tooltip.
+	["element.description"] = true,
 	-- The room outside a box on every side and on each axis, as its padding has them, and a share of
 	-- the parent's height, as of its width.
 	["element.m"] = true, ["element.mx"] = true, ["element.my"] = true, ["element.h_pct"] = true,
@@ -1268,6 +1270,9 @@ local HAS = {
 	["ui.status.shrink"] = true, ["ui.status.group"] = true, ["ui.find_bar.source"] = true,
 	["ui.find_bar.options"] = true, ["ui.dialog.keys"] = true, ["ui.input.description"] = true,
 	["ui.toasts.inset"] = true, ["ui.split.drawer_width"] = true,
+	-- The components that came after the first kit, as a page asks for them before it draws one: a spinner
+	-- and a bar of progress.
+	["ui.spinner"] = true, ["ui.progress"] = true,
 	-- The `rows` of an input of lines, and the size of the text of an input.
 	["ui.input.rows"] = true, ["ui.input.text_size"] = true,
 	-- The modules of the library that a page asks for before it requires them.
@@ -1405,6 +1410,16 @@ function Element:sorted(order)
 		refuse('sorted takes "ascending" or "descending", not ' .. tostring(order))
 	end
 	self.meta.sort = order
+	return self
+end
+
+-- What the element is for, read by a screen reader after its name (as `aria-description` is) and shown in
+-- no tooltip. Where a `tip` says as well, this is what is read.
+function Element:description(words)
+	if type(words) ~= "string" then
+		refuse("description takes the words, not " .. type(words))
+	end
+	self.meta.description = words
 	return self
 end
 

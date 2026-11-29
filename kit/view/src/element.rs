@@ -210,6 +210,9 @@ pub struct Meta {
     /// What the page calls the kind of element this is, in its own words ("process", "issue card"),
     /// where no role is it ([`Element::role_description`]).
     pub role_description: Option<String>,
+    /// What the element is for, in words a screen reader reads after its name, and no tooltip shows
+    /// ([`Element::description`]).
+    pub description: Option<String>,
     /// What the page can be told to do while the keyboard is on it or inside it.
     pub commands: Vec<Command>,
     /// The keyboard is on it: its commands, and those of the boxes around it, can be done.
@@ -626,6 +629,15 @@ impl Element {
     #[must_use]
     pub fn role_description(mut self, words: impl Into<String>) -> Self {
         self.meta.role_description = Some(words.into());
+        self
+    }
+
+    /// What the element is for, in words a screen reader reads after its name, as `aria-description`
+    /// is read: it shows no tooltip (that is [`Element::tip`], which is read as well where it says
+    /// more than the name does). Where both are given, this is what is read.
+    #[must_use]
+    pub fn description(mut self, words: impl Into<String>) -> Self {
+        self.meta.description = Some(words.into());
         self
     }
 

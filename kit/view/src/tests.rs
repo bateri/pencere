@@ -2021,6 +2021,45 @@ fn what_a_tip_says_more_than_the_name_the_keys_the_actions_and_the_page_s_name_o
 }
 
 #[test]
+fn a_description_is_what_a_screen_reader_reads_of_an_element_with_no_tip_to_show() {
+    use crate::AccessibleRole::Button;
+    let root = div()
+        // A description alone: read, and no tooltip is made of it.
+        .child(
+            div()
+                .press(Id::named("save"))
+                .h(20.0)
+                .description("Writes the file where it came from")
+                .child(text("Save")),
+        )
+        // With a tip as well, the description is what is read, and the tip stays what the pointer shows.
+        .child(
+            div()
+                .press(Id::named("stop"))
+                .h(20.0)
+                .tip("Ends the process", Some("ctrl+k".to_owned()))
+                .description("Asks the process to end, and kills it after ten seconds")
+                .child(text("Stop")),
+        );
+    let laid = layout(root, Size::new(400.0, 400.0), 1.0, &mut Fixed);
+    let items = laid.accessible();
+    assert_eq!(items[0].role, Button);
+    assert_eq!(
+        items[0].detail.description.as_deref(),
+        Some("Writes the file where it came from")
+    );
+    assert_eq!(items[0].detail.keys, None);
+    assert_eq!(
+        items[1].detail.description.as_deref(),
+        Some("Asks the process to end, and kills it after ten seconds")
+    );
+    assert_eq!(items[1].detail.keys.as_deref(), Some("ctrl+k"));
+    // The pointer is told one thing alone: the tip of the second.
+    let tips: Vec<String> = laid.tips().into_iter().map(|(_, tip)| tip.words).collect();
+    assert_eq!(tips, ["Ends the process"]);
+}
+
+#[test]
 fn the_states_a_page_gives_an_element_are_told_as_it_gave_them() {
     use crate::{AccessibleRole::TreeItem, Sort};
     let item = div()

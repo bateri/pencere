@@ -26,6 +26,7 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 
 ### Added
 
+- **An element can have a description without a tip** (`Element::description`), read by a screen reader as `aria-description` is.
 - **A long list can be as wide as its widest row** (`List::content_width(ContentWidth::Widest)`), and keeps that width as rows come and go.
 - **`Measure::field_baseline`** tells where a host's text field draws its words, so that a label and its field line up; `field_baseline_in` estimates it when the host does not say.
 - **`Element::outline(width, color, offset)`**: a focus ring that takes no room, drawn over the box and what is in it and cut by the boxes around it. It is a quad with a border and no fill, so a host has nothing new to draw.

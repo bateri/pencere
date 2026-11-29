@@ -1329,7 +1329,9 @@ return {
         local row = pencere.div():id("row5"):role("row"):cell_at(5):position(5, 200):h(20):w(200)
             :child(pencere.div():id("mark"):role("checkbox"):mixed():press("mark"):size(16, 16))
         local item = pencere.div():id("src"):role("treeitem"):label("src"):level(2):expanded(false):press("src"):h(20):w(100)
-        return pencere.div():size_full():child(stop):child(table:child(head):child(row)):child(item)
+        local save = pencere.div():id("save"):press("save"):description("Writes the file where it came from"):h(20):w(100)
+            :child(pencere.text("Save"))
+        return pencere.div():size_full():child(stop):child(save):child(table:child(head):child(row)):child(item)
             :child(pencere.text(said))
     end,
     handle = function(event)
@@ -1349,6 +1351,7 @@ return {
     for wanted in [
         "roledescription \"process\"",
         "description \"Ends the process\"",
+        "description \"Writes the file where it came from\"",
         "keys \"ctrl+k\"",
         "action \"Kill\"",
         "action \"Renice\" (disabled)",
@@ -1406,7 +1409,8 @@ for _, name in {{ "ui.list.current", "ui.list.selectable", "ui.list.tip", "ui.li
     "ui.palette.searching", "ui.dialog.tip", "ui.segments.keys", "ui.tabs.trail", "ui.tree.pad",
     "ui.tree.inset", "ui.tree.radius", "ui.palette.slots", "ui.picker.slots", "ui.status.shrink",
     "ui.status.group", "ui.find_bar.source", "ui.find_bar.options", "ui.dialog.keys",
-    "ui.input.description", "ui.toasts.inset", "ui.split.drawer_width", "ui.list.nope" }} do
+    "ui.input.description", "ui.toasts.inset", "ui.split.drawer_width", "ui.spinner", "ui.progress",
+    "ui.list.nope" }} do
     family = family .. tostring(pencere.has(name)) .. ","
 end
 return {{
@@ -1466,7 +1470,7 @@ return {{
         "{text}"
     );
     assert!(
-        text.contains("family=true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,false,"),
+        text.contains("family=true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,false,"),
         "the family of lists names what it took: {text}"
     );
     Ok(())

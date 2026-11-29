@@ -2742,17 +2742,24 @@ impl Laid {
                 {
                     continue;
                 }
-                // What the tip says more than the name does is what the element is for; its keys are
-                // the ones that do what it does; what else the page can do on it is the commands it
-                // defined here (the outermost box's are the page's).
+                // What the page says the element is for (its description), else what the tip says more
+                // than the name does; the tip's keys are the ones that do what it does; what else the
+                // page can do on it is the commands it defined here (the outermost box's are the page's).
                 let said = words.trim();
                 let detail = Detail {
                     description: node
                         .meta
-                        .tip
-                        .as_ref()
-                        .map(|tip| tip.words.trim())
-                        .filter(|tip| !tip.is_empty() && !said.is_empty() && *tip != said)
+                        .description
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|words| !words.is_empty())
+                        .or_else(|| {
+                            node.meta
+                                .tip
+                                .as_ref()
+                                .map(|tip| tip.words.trim())
+                                .filter(|tip| !tip.is_empty() && !said.is_empty() && *tip != said)
+                        })
                         .map(str::to_owned),
                     keys: node
                         .meta
@@ -3487,7 +3494,8 @@ pub enum AccessibleRole {
 /// keys that do it, what the page calls it, and what else can be done with it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Detail {
-    /// What the element is for, where its tip says more than its name does.
+    /// What the element is for: what the page said ([`crate::Element::description`]), else its tip
+    /// where that says more than its name does.
     pub description: Option<String>,
     /// The keys that do what it does, as its tip writes them.
     pub keys: Option<String>,

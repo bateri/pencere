@@ -6980,6 +6980,26 @@ fn a_letter_that_is_the_keys_of_an_action_is_typing_where_a_field_of_the_dialog_
             .as_deref(),
         Some("The name it is saved under.")
     );
+    // Read, and not shown as a tooltip as well: the pointer is told of nothing.
+    assert!(
+        page.outline()
+            .tips
+            .iter()
+            .all(|tip| !tip.words.contains("The name it is saved under.")),
+        "{:?}",
+        page.outline().tips
+    );
+    // What is not words is refused where it is written.
+    assert!(
+        failing(
+            r#"
+view = function(u)
+    return pencere.div():description(5)
+end
+"#
+        )
+        .contains("description takes the words")
+    );
     Ok(())
 }
 

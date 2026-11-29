@@ -39,8 +39,8 @@ local KINDS = { line = true, secret = true, lines = true }
 -- is as tall as, as the host's own line is tall. `text_size` (a page asks `pencere.has("ui.input.text_size")`)
 -- is the size of its text, points: the host sets the field's words, and its hint, in the text of the box
 -- the field is in, and this says the size where the page's box does not.
--- `description` is what the field is for, more than its label says: its tip, which a screen reader reads
--- after the label.
+-- `description` is what the field is for, more than its label says: a screen reader reads it after the
+-- label (it is the field's `description`, and shows no tooltip).
 -- The field's own name is `u:name(id, "field")`; `u:focus(id)` puts the keyboard in it.
 controls.input = core.component("input", {
 	state = function()
@@ -77,7 +77,9 @@ controls.input = core.component("input", {
 		local kind = props.kind or "line"
 		local rows = props.rows ~= nil and { rows = props.rows } or nil
 		local field = pencere.div():text_field(name, kind, rows):focusable():label(props.label):grow(1):min_w(0)
-		u:tip(field, props.description)
+		if props.description ~= nil then
+			field:description(props.description)
+		end
 		-- The host sets the field's words (the hint inside it too) in the text of the box the field is in:
 		-- the size is said on the field, where the page gave one.
 		if props.text_size ~= nil then

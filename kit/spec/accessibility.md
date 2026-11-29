@@ -82,13 +82,14 @@ The roles are those of the web's accessibility vocabulary, by its names:
 - `table_size(rows, columns)`, of the whole table, which is more than the cells the page builds;
 - `cell_at(row, column)`, on a row (a row, nil) and on a cell or a header. A row holds its cells: each is read apart, in its row, as a control is, and its words are in the row's name too;
 - `sorted("ascending" | "descending")` on a header;
+- `description(words)`, what the element is for, which is read after its name and shown in no tooltip;
 - `role_description(words)`, what the page calls the kind of element it is, which is read in place of the role's.[^kinds]
 
 [^kinds]: "process" and "issue card" are two.
 
 ### What its tip says
 
-What an element's tip says more than its name does is what it is for (its `description`). The keys in the tip are the ones that do it.
+What an element's tip says more than its name does is what it is for (its `description`), unless the page gave it a `description(words)`: that is what is read, and the tip stays what the pointer shows. The keys in the tip are the ones that do it.
 
 ### Actions
 
@@ -103,7 +104,7 @@ A host asks a page to **show** something (a screen reader moved to a row that is
 `pencere.has(name)` says whether the kit has a thing, by a name that never changes:
 
 - `"role.<role>"`;
-- `"element.<method>"` for each method that came after the first kit (`layer`, `fallback_name`, `mixed`, `level`, `position`, `table_size`, `cell_at`, `sorted`, `role_description`, `m`, `mx`, `my`, `h_pct`, `scroll_link`, `items_baseline`, `outline`, `scrollbar_width`, `scroll_fade`);
+- `"element.<method>"` for each method that came after the first kit (`layer`, `fallback_name`, `mixed`, `level`, `position`, `table_size`, `cell_at`, `sorted`, `role_description`, `description`, `m`, `mx`, `my`, `h_pct`, `scroll_link`, `items_baseline`, `outline`, `scrollbar_width`, `scroll_fade`);
 - `"text_field.<option>"` for each option of `text_field` that came after the first kit (`rows`);
 - `"layout.<behaviour>"` for a change in how boxes are laid out that the sizes of a page depend on (`"layout.border_box"`: a border takes room in a box, as [the box](layout.md#the-box-of-an-element) says; `"layout.replaced_content_box"`: the room of a browser is its content box and an editor cuts at its padding box and starts its text past the element's padding; `"layout.field_font"`: a host's text field is set in the text of its element, [as the field says](elements.md#the-font-of-its-words); `"layout.grow_bare"`: `grow()` with nothing is `grow(1)`, [as the builders say](elements.md#the-builders); `"layout.list_content_width"`: a long list [as wide as its widest row](layout.md#making-a-list));
 - `"editor.<option>"` for an option or an ability of the editor that came after the first kit (`zone_rows`: a zone that is `rows` rows tall, and the row's height in `scroll_extent`; `fade`: a line that goes past the text thins out at its edge);
@@ -112,6 +113,7 @@ A host asks a page to **show** something (a screen reader moved to a row that is
 - `"event.command"` (a command done on an element);
 - `"command.target"`;
 - `"ui.<component>.<option>"` for the options and abilities of the library's components that came after the first kit (`"ui.list.reveal"`, `"ui.grid.reveal"`, `"ui.list.radius"`, `"ui.split.haptic"`, `"ui.grid.haptic"`, `"ui.tabs.fade"`, `"ui.<component>.scrollbar"` for `tabs`, `list`, `grid`, `tree`, `palette`, `picker`, `completions` and `popover`, `"ui.list.current"`, `"ui.list.selectable"`, `"ui.list.tip"`, `"ui.list.carry"`, `"ui.list.open_with"` and `"ui.list.key_combos"` for what the five lists take of a list, `"ui.<component>.row"` for `palette`, `picker` and `tree`, `"ui.<component>.key_map"` for `palette`, `picker` and `completions`, `"ui.list.content_width"` and `"ui.tree.content_width"`, `"ui.tree.arrows"` and `"ui.tree.indent"`, and `"ui.palette.positions"` and `"ui.palette.searching"`, `"ui.dialog.tip"` (the `tip` of a dialog's action), `"ui.segments.keys"`, `"ui.tabs.trail"`, `"ui.tree.pad"`, `"ui.tree.inset"` and `"ui.tree.radius"`, and `"ui.palette.slots"` and `"ui.picker.slots"` for an element where a palette's `empty` and `footer` and a picker's `empty` take words, `"ui.status.shrink"` and `"ui.status.group"`, `"ui.find_bar.source"` and `"ui.find_bar.options"`, `"ui.dialog.keys"`, `"ui.input.description"`, `"ui.toasts.inset"` and `"ui.split.drawer_width"`);
+- `"ui.<component>"` for a component of the library that came after the first kit (`"ui.spinner"` and `"ui.progress"`);
 - `"library.<module>"` for a module of the [kit's library](library.md) that is named so (`"library.query"`), and `"query.<option>"` for an option of `@pencere/query` that came after the module's first kit (it has none yet). A page asks for such a module before it requires it ([the query module's example](library.md#a-kit-that-has-no-query-module) does).
 
 `pencere.roles` is the set of the roles.

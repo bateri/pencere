@@ -44,7 +44,7 @@ What an element says of itself, in this order:
 
 - `checked` or `unchecked`, `mixed`, `selected`, `expanded` or `collapsed`, `disabled`, `value "…"`;
 - `level N`, `N of M`, `rows R, columns C`, `row N`, `column N`, `sorted ascending` or `sorted descending`;
-- `roledescription "…"`, `description "…"` where the tip says more than the name, `keys "…"` of the tip, and `action "…"` for each command defined on the element ([Actions](accessibility.md#actions)).
+- `roledescription "…"`, `description "…"` where the page gave one or the tip says more than the name, `keys "…"` of the tip, and `action "…"` for each command defined on the element ([Actions](accessibility.md#actions)).
 
 ## The names
 
