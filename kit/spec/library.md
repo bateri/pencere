@@ -570,7 +570,7 @@ A field of `lines` with no `lead` and no `trail` is the field element itself: th
 
 `u:picker(id, { anchor =, items =, multi =, state =, label = })` is a card by the control that opened it (`anchor`, an element's name) with a field that narrows its items and the items under it. It is there to choose one or, with `multi`, several, as a field of labels or the values of a filter does. The host's menu closes at every pick; the picker stays.
 
-Its `items` are `{ key, title, hint, icon, on, enabled }`, `on` what is chosen now, which the page holds.
+Its `items` are `{ key, title, hint, icon, on, enabled }` and a list's own (`selectable`, `tip`, `carry`), `on` what is chosen now, which the page holds.
 
 A row of one is `pick { item }` (and the page stops drawing it), a row of several `toggle { item, on }` with `on` what it is to become, each a click or enter.
 

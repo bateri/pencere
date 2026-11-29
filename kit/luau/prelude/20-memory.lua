@@ -363,8 +363,9 @@ end
 
 -- What is kept of each long list a page builds with `:list`, by the box's name: its `Built`, the
 -- rows as they stood (`rows`), the window it was built for (`view`), the rows made (`first`,
--- `last`), its box, and whether this render built it (`seen`). A list the page stops building is
--- forgotten.
+-- `last`), its box, and whether this render built it (`seen`). For a list whose content is as wide
+-- as its widest row: `content`, the name of the box that holds the rows, and `widest`, how wide the
+-- widest row was that the layout has shown. A list the page stops building is forgotten.
 local lists = {}
 -- How tall the page is: the window of a list that has not been laid out yet.
 local page_h = 0
@@ -388,6 +389,11 @@ end
 -- has a name (`:id`, before `:list`), scrolls (`:scroll()`), is a column, and has no padding above
 -- and no gap between its children: room above the rows is `rows:padded(lead, trail)`.
 --
+-- A third argument says how wide the content is: `{ content_width = "widest" }` makes it as wide as
+-- the widest row the list has made (and no narrower as rows come and go), so that a row is not cut
+-- and the box scrolls across to the end of it; the rows stand in a box of their own that is the
+-- list's only child. `"view"` (the default) is as wide as the box.
+--
 -- The host scrolls the rows made at once; the page is drawn again only when what is in view comes
 -- near the end of what was made (a `scrolled` event asks for the frame whatever `handle` answers),
 -- when the box was laid out taller than the rows made can fill, and when it was laid out a good
@@ -395,7 +401,7 @@ end
 --
 --   pencere.div():id("log"):grow(1):min_h(0):scroll()
 --       :list(pencere.Rows.even(#lines, 18), function(i) return line(lines[i]) end)
-function pencere.Element:list(rows, make)
+function pencere.Element:list(rows, make, options)
 	if getmetatable(rows) ~= Rows then
 		refuse("list takes the rows of the list (a pencere.Rows), then a function that makes row i")
 	end
@@ -412,23 +418,53 @@ function pencere.Element:list(rows, make)
 		refuse("a long list does not zoom: the box that zooms holds it (or builds its pages itself)")
 	end
 	-- (`:zoom` after `:list` is refused the same way.)
+	if options ~= nil and type(options) ~= "table" then
+		refuse("the third thing a long list takes is a table of options ({ content_width = \"widest\" }), not a " .. type(options))
+	end
+	local width = options ~= nil and options.content_width or "view"
+	if width ~= "view" and width ~= "widest" then
+		refuse('the content_width of a long list is "view" or "widest", not ' .. tostring(width))
+	end
 	self.listed = true
 	local list = lists[id]
 	if list == nil then
-		list = { built = Built.new() }
+		list = { built = Built.new(), widest = 0 }
 		lists[id] = list
 	end
+	-- Said again with another width, what is remembered of the rows' widths is forgotten.
+	if (width == "widest") ~= (list.content ~= nil) then
+		list.widest = 0
+	end
+	-- (The name has a character no page writes in one, so that it is no element's of the page's.)
+	list.content = width == "widest" and (tostring(id) .. "\1content") or nil
 	local extent = layout.scroll_extent(id)
 	local view = extent and extent.view or page_h
 	local first, last = list.built:span(rows, list_offset(id, rows, view), view)
 	list.rows, list.view, list.first, list.last, list.box, list.seen = rows, view, first, last, self, true
 	-- Where the page made it, for the mistakes found once the tree is made (`internal.lists.finish`).
 	list.place = where()
-	self:child(list_spacer(rows:top(first)))
-	for index = first, last do
-		self:child(make(index))
+	-- A spacer is as wide as the widest row was, so that the content is no narrower once the row is
+	-- not made.
+	local function spacer(height)
+		local made = list_spacer(height)
+		if list.widest > 0 then
+			made:min_w(list.widest)
+		end
+		return made
 	end
-	self:child(list_spacer(rows:total() - rows:top(last + 1)))
+	local into = self
+	if list.content ~= nil then
+		-- The rows' box is as wide as its widest row and no narrower than the list's box: it stands
+		-- at the start of the list's box, not stretched to it, and so is as wide as the rows want to be.
+		into = pencere.div():id(list.content):col():no_shrink()
+		into.style.min_width = { percent = 100 }
+		self:items_start():child(into)
+	end
+	into:child(spacer(rows:top(first)))
+	for index = first, last do
+		into:child(make(index))
+	end
+	into:child(spacer(rows:total() - rows:top(last + 1)))
 	return self
 end
 
@@ -511,6 +547,22 @@ function list_hooks.settle()
 	for id, list in pairs(lists) do
 		local extent = layout.scroll_extent(id)
 		if extent then
+			-- The rows are as wide as the widest of them where the box scrolls across: that width is
+			-- the box of the rows' own, which no row is wider than. Where the box does not, the rows
+			-- fit it, and what the box is says nothing of them.
+			if list.content ~= nil and extent.content_w > extent.view_w + 0.5 then
+				local at = layout.bounds(list.content)
+				if at then
+					-- In the points of the list: a box above it that zooms lays it out larger.
+					local zoom = 1
+					local path = layout.path_of(id)
+					for index = 2, #path do
+						local above = layout.scroll_extent(path[index])
+						zoom = zoom * (above and above.zoom or 1)
+					end
+					list.widest = math.max(list.widest, at.w / zoom)
+				end
+			end
 			list.view = extent.view
 			again = list.built:stale(list.rows, list_offset(id, list.rows, extent.view), extent.view) or again
 		end

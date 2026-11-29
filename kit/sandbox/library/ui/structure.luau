@@ -65,7 +65,12 @@ end
 -- `row(item, index, look)` makes what is in a row as a list's does, in place of the arrow, the guides and
 -- the words the tree draws (`item` is what `item(key)` said, with its `key`; `look` has `level` and
 -- `expanded` too), and `current` is the key of the item that is the page's current.
--- `scrollbar` is `"auto"` (the system's) or `"none"`: a tree with no bar.
+-- `arrows = false` leaves the arrow's cell out (a tree that says what is open by the icon of the item, which
+-- the page chooses by what it keeps in `state.expanded`: a folder that is open and one that is shut), and
+-- `indent` is how far in each level is, in points (12). `scrollbar` is `"auto"` (the system's) or `"none"`:
+-- a tree with no bar. `content_width` is `"view"` (the
+-- default: a row is as wide as the tree is, and the name is cut) or `"widest"`: a row is as wide as it is, and
+-- the tree goes across to the end of the widest row it has built, as a list's does.
 local Tree = core.component("tree", {
 	state = function()
 		return { expanded = {}, cursor = nil, marks = {} }
@@ -74,7 +79,13 @@ local Tree = core.component("tree", {
 		if type(props.roots) ~= "table" or type(props.children) ~= "function" then
 			return "a tree has roots and a way to their children: tree(id, { roots = { key }, children = function(key) … end, item = … })"
 		end
-		return core.scrollbar_check(props, "a tree")
+		if props.arrows ~= nil and type(props.arrows) ~= "boolean" then
+			return "a tree's arrows is true or false: tree(id, { arrows = false })"
+		end
+		if props.indent ~= nil and (type(props.indent) ~= "number" or props.indent < 0) then
+			return "a tree's indent is the points each level of depth goes in (a number, none or more)"
+		end
+		return core.scrollbar_check(props, "a tree") or lists.content_width_check(props, "a tree")
 	end,
 	view = function(u, id, props, state)
 		local t = u.theme
@@ -98,6 +109,12 @@ local Tree = core.component("tree", {
 		end
 		state.flat = flat
 		local guides = props.guides ~= false
+		local arrows = props.arrows ~= false
+		local indent = props.indent or INDENT
+		-- The guide of a level goes through the middle of what the node above starts with: its arrow, or
+		-- its icon where the tree has no arrows.
+		local lead = arrows and ARROW or (t.size.icon - 1)
+		local guide_at = math.max(math.min(lead / 2 - 0.5, indent - 1), 0)
 		return pencere.div():grow(1):min_h(0):child(u:list(u:part(id, "list"), {
 			items = flat,
 			state = state,
@@ -107,6 +124,7 @@ local Tree = core.component("tree", {
 			container_role = "tree",
 			container_name = "Tree",
 			scrollbar = props.scrollbar,
+			content_width = props.content_width,
 			current = props.current,
 			positions = false,
 			row = function(row, index, look_of)
@@ -118,24 +136,25 @@ local Tree = core.component("tree", {
 				local shown = row.shown
 				local line = pencere.div():row():items_center():w_full():h_full()
 				for _ = 1, row.depth do
-					-- The guide of a level goes through the middle of the arrow of the node above (an arrow
-					-- is a cell of ARROW points, and a level a cell of INDENT, from the same edge).
+					-- (an arrow is a cell of ARROW points, and a level a cell of `indent`, from the same edge).
 					line:child(
-						pencere.div():w(INDENT):h_full():no_shrink():row():pl(ARROW / 2 - 0.5):child(
+						pencere.div():w(indent):h_full():no_shrink():row():pl(guide_at):child(
 							guides and pencere.div():w(1):h_full():bg(alpha(t.line, 0.6)) or pencere.div()
 						)
 					)
 				end
-				local chevron = pencere.div():size(ARROW, ARROW):no_shrink():items_center():justify_center()
-				if row.open ~= nil then
-					if row.enabled ~= false then
-						chevron:press(u:part(id, "chevron", row.key))
-							:role("button")
-							:label((row.open and "Collapse " or "Expand ") .. row.label)
+				if arrows then
+					local chevron = pencere.div():size(ARROW, ARROW):no_shrink():items_center():justify_center()
+					if row.open ~= nil then
+						if row.enabled ~= false then
+							chevron:press(u:part(id, "chevron", row.key))
+								:role("button")
+								:label((row.open and "Collapse " or "Expand ") .. row.label)
+						end
+						chevron:child(look.glyph(row.open and "chevron_down" or "chevron_right", 12, t.ink_dim))
 					end
-					chevron:child(look.glyph(row.open and "chevron_down" or "chevron_right", 12, t.ink_dim))
+					line:child(chevron)
 				end
-				line:child(chevron)
 				local tone = shown.tone and theme.tone(t, shown.tone) or nil
 				local ink = tone or t.ink
 				if shown.icon ~= nil then
@@ -178,7 +197,7 @@ local Tree = core.component("tree", {
 			if row.open == false and row.enabled ~= false then
 				state.expanded[row.key] = true
 				return true, { kind = "expand", key = row.key, open = true }
-			elseif row.open and flat[at + 1] and flat[at + 1].parent == row.key then
+			elseif row.open and flat[at + 1] and flat[at + 1].parent == row.key and flat[at + 1].selectable ~= false then
 				state.cursor = flat[at + 1].key
 				return true, { kind = "select", key = state.cursor, how = "key" }
 			end
@@ -188,8 +207,13 @@ local Tree = core.component("tree", {
 			state.expanded[row.key] = nil
 			return true, { kind = "expand", key = row.key, open = false }
 		elseif row.parent ~= nil then
-			state.cursor = row.parent
-			return true, { kind = "select", key = row.parent, how = "key" }
+			-- Out to the folder this one is in, unless that is a heading, where the cursor does not stop.
+			for _, above in flat do
+				if above.key == row.parent and above.selectable ~= false then
+					state.cursor = row.parent
+					return true, { kind = "select", key = row.parent, how = "key" }
+				end
+			end
 		end
 		return false
 	end,

@@ -97,7 +97,7 @@ pub use layout::{
 pub use motion::{Cycle, Ease, Motion, Motions, Shift, Tip};
 pub use paint::{BrowserSlot, DrawList, EditorSlot, Figure, Paint, Picture, Quad, Run};
 pub use rich::{Span, span};
-pub use rows::{Built, List, Rows};
+pub use rows::{Built, ContentWidth, List, Rows};
 pub use scrolls::{Bars, Phase, ScrollTo, Scrolls, Wheeled};
 pub use spring::spring_step;
 pub use style::{
@@ -147,6 +147,8 @@ mod outline_tests;
 mod overlay_tests;
 #[cfg(test)]
 mod rich_tests;
+#[cfg(test)]
+mod rows_tests;
 #[cfg(test)]
 mod scroll_tests;
 #[cfg(test)]

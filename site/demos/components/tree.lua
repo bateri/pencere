@@ -15,8 +15,16 @@ return page(function(u)
 			roots = { "src", "docs", "README.md" },
 			children = function(key) return files[key] end,
 			item = function(key)
-				return { title = string.match(key, "[^/]+$"), badge = key == "src/notes.md" and "M" or nil }
+				-- With no arrows a folder says whether it is open by its icon.
+				local icon = files[key] and (state.expanded[key] and "dash" or "plus") or "dot"
+				return {
+					title = string.match(key, "[^/]+$"),
+					icon = icon,
+					badge = key == "src/notes.md" and "M" or nil,
+				}
 			end,
 			state = state,
+			arrows = false,
+			indent = 16,
 		}))
 end, { width = 240 })

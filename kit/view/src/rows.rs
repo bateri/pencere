@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::ops::Range;
 
 use crate::element::{Element, div};
-use crate::style::{Direction, Display};
+use crate::style::{Direction, Display, Length};
 use crate::{Id, Point, Queries, ScrollTo};
 
 /// The heights of a list's rows, and the sums of them.
@@ -194,6 +194,9 @@ const NEAR: f32 = 1.0;
 /// built again for it. A list is first built before its box is laid out, for a window as tall as
 /// the page, and the rows made for that would be made again at every build of the page.
 const SHORTER: f32 = 0.75;
+/// How far past a box's width its content is for the box to scroll across, points: less is the
+/// rounding of a layout.
+const WITHIN: f32 = 0.5;
 
 /// Which rows of a long list a page built, and which way the list goes: kept between frames, so
 /// that the page builds two views of rows ahead of what is in view and half a view behind it, and
@@ -286,6 +289,23 @@ impl Built {
     }
 }
 
+/// How wide the content of a long list is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ContentWidth {
+    /// As wide as the box: a row is as wide as the box is, and what is wider than that is cut or
+    /// wraps, as the page's row says.
+    #[default]
+    View,
+    /// As wide as the widest row the list has made since it was last forgotten, and no narrower
+    /// as rows come and go: a row is not cut, the box scrolls across to the end of it, and the
+    /// ground of every row goes as far as the content does.
+    Widest,
+}
+
+/// The role of the list's name that is its content's ([`Id::role`]), the box that holds the rows
+/// of a list as wide as its widest row.
+const CONTENT: u8 = 0xc1;
+
 /// A long list in a box the host scrolls, as a page keeps it between frames: its name, which rows
 /// it made and which way it goes ([`Built`]), where its rows stood, the window it was laid out in
 /// and how far the host has it scrolled.
@@ -316,6 +336,10 @@ struct State {
     /// before that, as it was laid out.
     told: Option<f32>,
     laid: f32,
+    /// How wide the content is to be, and, for [`ContentWidth::Widest`], how wide the widest
+    /// row was that the layout has shown: the points a row of the content is at least as wide as.
+    width: ContentWidth,
+    widest: f32,
 }
 
 impl State {
@@ -348,6 +372,8 @@ impl List {
                 before_laid: 0.0,
                 told: None,
                 laid: 0.0,
+                width: ContentWidth::View,
+                widest: 0.0,
             }),
         }
     }
@@ -355,6 +381,29 @@ impl List {
     /// The name of the list's box.
     pub fn id(&self) -> Id {
         self.id
+    }
+
+    /// How wide the content of the list is ([`ContentWidth::View`] until it is said). With
+    /// [`ContentWidth::Widest`] the rows stand in a box of their own, named [`List::content`], which
+    /// is as wide as the box or as the widest row, whichever is wider, and a row is as wide as it
+    /// is. Said again with another width, what the list remembers of its rows' widths is forgotten.
+    pub fn content_width(&self, width: ContentWidth) {
+        let mut state = self.state.borrow_mut();
+        if state.width != width {
+            state.width = width;
+            state.widest = 0.0;
+        }
+    }
+
+    /// The name of the box that holds the rows of a list as wide as its widest row.
+    pub fn content(&self) -> Id {
+        self.id.role(CONTENT)
+    }
+
+    /// How wide the widest row was that the layout has shown, points: 0 for a list that is not
+    /// [`ContentWidth::Widest`], and for one whose rows have not been wider than its box.
+    pub fn widest(&self) -> f32 {
+        self.state.borrow().widest
     }
 
     /// How far the host has the list scrolled down, points: what the page was last told or asked
@@ -376,7 +425,9 @@ impl List {
     /// The list's box: `body`, named and scrolling, with a spacer, the rows of `rows` near what is
     /// in view (`make(i)` makes row i) and a spacer. `page_h` is the window taken before the box
     /// is laid out: the page's height. The box is a column with no padding above and no gap
-    /// between its children; room above the rows is [`Rows::padded`].
+    /// between its children; room above the rows is [`Rows::padded`]. With
+    /// [`ContentWidth::Widest`] the spacers and the rows are in one box, [`List::content`], which
+    /// is the box's only child.
     pub fn build(
         &self,
         body: Element,
@@ -400,15 +451,38 @@ impl List {
             state.built.span(&rows, offset, view)
         };
         // The rows are made with nothing of the list held: a row may ask it how far it is scrolled.
-        let spacer = |height: f32| div().h(height.max(0.0)).no_shrink();
-        let mut body = body
-            .id(self.id)
-            .scroll()
-            .child(spacer(rows.top(made.start)));
+        let (width, widest) = {
+            let state = self.state.borrow();
+            (state.width, state.widest)
+        };
+        // A spacer is as wide as the widest row was, so that the content is no narrower once the
+        // row is not made: it is the only thing of the list that the rows made before stand for.
+        let spacer = |height: f32| {
+            let spacer = div().h(height.max(0.0)).no_shrink();
+            if widest > 0.0 {
+                spacer.min_w(widest)
+            } else {
+                spacer
+            }
+        };
+        let mut kids = vec![spacer(rows.top(made.start))];
         for index in made.clone() {
-            body = body.child(make(index));
+            kids.push(make(index));
         }
-        body = body.child(spacer(rows.total() - rows.top(made.end)));
+        kids.push(spacer(rows.total() - rows.top(made.end)));
+        let body = body.id(self.id).scroll();
+        let body = match width {
+            ContentWidth::View => kids.into_iter().fold(body, Element::child),
+            // The rows' box is as wide as its widest row and no narrower than the list's box: it
+            // stands at the start of the list's box, not stretched to it, and so is as wide as the
+            // rows want to be.
+            ContentWidth::Widest => {
+                let mut content = div().id(self.content()).col().no_shrink();
+                content.style.min_width = Length::Percent(100.0);
+                body.items_start()
+                    .child(kids.into_iter().fold(content, Element::child))
+            }
+        };
         let mut state = self.state.borrow_mut();
         state.shown = true;
         state.rows = rows;
@@ -426,6 +500,23 @@ impl List {
         let state = self.state.get_mut();
         state.view = Some(extent.view.h);
         state.laid = extent.offset.y;
+        // The rows are as wide as the widest of them where the box scrolls across: that width is
+        // the box of the rows' own, which no row is wider than. Where the box does not, the rows
+        // fit it, and what the box is says nothing of them.
+        if state.width == ContentWidth::Widest
+            && extent.content.w > extent.view.w + WITHIN
+            && let Some(content) = laid.bounds(self.id.role(CONTENT))
+        {
+            // In the points of the list: a box above it that zooms lays it out larger.
+            let zoom: f32 = laid
+                .path_of(self.id)
+                .into_iter()
+                .skip(1)
+                .filter_map(|above| laid.scroll_extent(above))
+                .map(|above| above.zoom)
+                .product();
+            state.widest = state.widest.max(content.w / zoom);
+        }
         let offset = within(state.offset(), &state.rows, extent.view.h);
         state.shown && state.built.stale(&state.rows, offset, extent.view.h)
     }
@@ -476,6 +567,7 @@ impl List {
         state.made = 0..0;
         state.view = None;
         state.before_laid = 0.0;
+        state.widest = 0.0;
     }
 }
 

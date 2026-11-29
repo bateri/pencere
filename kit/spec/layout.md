@@ -191,6 +191,8 @@ A long list builds only the rows near what is in view, and keeps the rest of its
 
 A box that cannot hold a long list (no name, no scroll, a row or a grid, padding above, a gap) is refused by name when the page is made.
 
+`box:list(rows, make, { content_width = "widest" })` makes the content as wide as the widest row the list has made, and no narrower as rows come and go (`"view"`, the default, is as wide as the box, and a row is as wide as the box). The rows stand in one box of their own, the list's only child, as wide as the widest row or as the box, whichever is wider, so that every row's ground goes as far as the content does. The width is the layout's own: the list asks for no frame for it, and forgets it with the list. A page asks `pencere.has("layout.list_content_width")` ([Accessibility](accessibility.md#asking-whether-the-kit-has-what-a-page-needs)).
+
 ### How far ahead rows are made
 
 The host moves what is built at once. The page builds what comes into view a frame or two later.

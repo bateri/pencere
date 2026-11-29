@@ -5522,3 +5522,431 @@ end
     );
     assert!(why.contains("key_map") && why.contains("ctrl+"), "{why}");
 }
+
+// --- A long list as wide as its widest row ---------------------------------------------------------------
+
+/// A box of 200 × 100 points (`PAD` points of padding on its sides) with a thousand rows of 20, row 3
+/// as wide as 420 points and the others 120; each is named `r` and its number.
+const WIDE_ROWS: &str = r#"
+local ROWS = pencere.Rows.even(1000, 20)
+local function row(index)
+    local width = index == 3 and 420 or 120
+    return pencere.div():id("r" .. index):row():h(20):no_shrink():child(pencere.div():w(width):h(20):no_shrink())
+end
+view = function(u)
+    return pencere.div():col():id("L"):w(S.w or 200):h(100):px(PAD):min_h(0):scroll()
+        :list(ROWS, row, WIDTH)
+end
+"#;
+
+fn wide_rows(pad: u32, width: &str) -> String {
+    WIDE_ROWS
+        .replace("PAD", &pad.to_string())
+        .replace("WIDTH", width)
+}
+
+fn content_width_of(page: &Headless, name: &str) -> f32 {
+    page.scroll_extent(name).expect("it scrolls").content.w
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_long_list_is_as_wide_as_its_widest_row_and_no_narrower_once_the_row_is_not_made()
+-> Result<(), Error> {
+    let mut page = open(&wide_rows(0, "{ content_width = 'widest' }"))?;
+    assert_eq!(
+        content_width_of(&page, "L"),
+        420.0,
+        "row 3 is made, as wide as it is"
+    );
+    page.scroll_to("L", 10_000.0)?;
+    assert!(page.bounds("r3").is_none(), "row 3 is not made now");
+    assert_eq!(
+        content_width_of(&page, "L"),
+        420.0,
+        "and the content is as wide as it was"
+    );
+    // The rows are one box, and every row's ground goes as far as the content does.
+    let made = page.bounds("r500").expect("a row in view");
+    assert_eq!(made.w, 420.0);
+    // A list that is not asked for it is as wide as its box, and a row is as wide as it is.
+    let page = open(&wide_rows(0, "nil"))?;
+    assert_eq!(content_width_of(&page, "L"), 200.0);
+    let page = open(&wide_rows(0, "{ content_width = 'view' }"))?;
+    assert_eq!(content_width_of(&page, "L"), 200.0);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_width_a_long_list_keeps_does_not_grow_with_its_builds_in_a_box_that_has_padding()
+-> Result<(), Error> {
+    let mut page = open(&wide_rows(10, "{ content_width = 'widest' }"))?;
+    page.scroll_to("L", 10_000.0)?;
+    let first = content_width_of(&page, "L");
+    assert_eq!(first, 440.0, "the row and the padding of the box");
+    for step in 0..14 {
+        let at = if step % 2 == 0 {
+            0.0
+        } else {
+            10_000.0 + 40.0 * step as f32
+        };
+        page.scroll_to("L", at)?;
+        assert_eq!(content_width_of(&page, "L"), first, "build {step}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_long_list_whose_rows_fit_its_box_says_nothing_of_the_box_and_goes_as_wide_as_the_box_does()
+-> Result<(), Error> {
+    // The box is the page's width, which the rows fit (row 3 is the one that does not).
+    let body = wide_rows(0, "{ content_width = 'widest' }").replace(":w(S.w or 200)", ":w_full()");
+    let mut page = open(&body)?;
+    page.scroll_to("L", 10_000.0)?;
+    let view = page.scroll_extent("L").expect("it scrolls").view.w;
+    assert_eq!(content_width_of(&page, "L"), view);
+    // The pane is narrowed past row 3's width and widened again: the box was never wider than its
+    // rows were, so it is as wide as the pane is.
+    page.scroll_to("L", 0.0)?;
+    page.resize(300.0, 500.0)?;
+    assert!(content_width_of(&page, "L") >= 420.0);
+    page.scroll_to("L", 10_000.0)?;
+    page.resize(800.0, 500.0)?;
+    let view = page.scroll_extent("L").expect("it scrolls").view.w;
+    assert_eq!(content_width_of(&page, "L"), view.max(420.0));
+    let again = open(&wide_rows(0, "nil").replace(":w(S.w or 200)", ":w_full()"))?;
+    let mut again = again;
+    again.resize(300.0, 500.0)?;
+    again.resize(800.0, 500.0)?;
+    let view = again.scroll_extent("L").expect("it scrolls").view.w;
+    assert_eq!(
+        content_width_of(&again, "L"),
+        view,
+        "a list that is not asked is the box's"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_long_list_is_told_when_its_width_is_not_one() {
+    let why = failing(&wide_rows(0, "{ content_width = 'wide' }"));
+    assert!(why.contains("content_width"), "{why}");
+    let why = failing(&wide_rows(0, "'widest'"));
+    assert!(why.contains("table of options"), "{why}");
+}
+
+/// A list and a tree of the library, each in a box of 200 × 100 points, whose rows say a long name.
+const WIDE_LIBRARY: &str = r#"
+local NAME = "a name that is a good deal wider than the box that holds it, as long names are"
+S.items = {}
+for index = 1, 400 do
+    table.insert(S.items, { key = "k" .. index, title = index == 3 and NAME or ("Row " .. index) })
+end
+S.state = { cursor = "k2", marks = {} }
+S.tree = { expanded = { a = true }, cursor = "b" }
+local nodes = { a = { "b", "long" }, b = nil, long = nil }
+local titles = { a = "Folder", b = "b.txt", long = NAME }
+view = function(u)
+    local box = pencere.div():col():w(200):h(100)
+    if S.tree_page then
+        return box:child(u:tree("w", {
+            roots = { "a" },
+            children = function(key) return nodes[key] end,
+            item = function(key) return { title = titles[key] } end,
+            state = S.tree,
+            height = 24,
+            content_width = WIDTH,
+        }))
+    end
+    return box:child(u:list("w", { items = S.items, state = S.state, height = 24, content_width = WIDTH }))
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_and_a_tree_of_the_library_are_as_wide_as_their_widest_row_when_they_say_so()
+-> Result<(), Error> {
+    for tree in [false, true] {
+        let setup = if tree { "S.tree_page = true\n" } else { "" };
+        let name = if tree { "tree" } else { "list" };
+        let page = open(&format!(
+            "{setup}{}",
+            WIDE_LIBRARY.replace("WIDTH", "'widest'")
+        ))?;
+        let list = page
+            .scroll_extent("w/list")
+            .or_else(|| page.scroll_extent("w"));
+        let extent = list.expect("it scrolls");
+        assert!(extent.content.w > extent.view.w, "{name}: {extent:?}");
+        let page = open(&format!("{setup}{}", WIDE_LIBRARY.replace("WIDTH", "nil")))?;
+        let extent = page
+            .scroll_extent("w/list")
+            .or_else(|| page.scroll_extent("w"))
+            .expect("it scrolls");
+        assert_eq!(
+            extent.content.w, extent.view.w,
+            "{name}: a row is as wide as the list"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_of_the_library_that_goes_across_keeps_the_ground_of_its_rows_as_wide_as_the_content()
+-> Result<(), Error> {
+    let mut page = open(&WIDE_LIBRARY.replace("WIDTH", "'widest'"))?;
+    let content = content_width_of(&page, "w");
+    let cursor = page.bounds("w/row/k2").expect("the row chosen");
+    assert_eq!(
+        cursor.w, content,
+        "the row chosen goes as far as the content does"
+    );
+    page.scroll_to("w", 4000.0)?;
+    assert!(
+        page.bounds("w/row/k3").is_none(),
+        "the long name is not made now"
+    );
+    assert_eq!(
+        content_width_of(&page, "w"),
+        content,
+        "and the content is as wide as it was"
+    );
+    let shown = page.bounds("w/row/k170").expect("a row in view");
+    assert_eq!(shown.w, content);
+    assert_eq!(page.audit(), [], "{}", crate::audit::report(&page.audit()));
+    Ok(())
+}
+
+// --- A tree with no arrows, its levels, and the palette's own search -------------------------------------
+
+const TREE_SHAPE: &str = r#"
+local nodes = { a = { "b" } }
+local titles = { a = "Folder", b = "b.txt" }
+S.tree = { expanded = { a = true }, cursor = "b" }
+view = function(u)
+    return pencere.div():w(300):h(120):child(u:tree("w", {
+        roots = { "a" },
+        children = function(key) return nodes[key] end,
+        item = function(key) return { title = titles[key] } end,
+        state = S.tree,
+        height = 24,
+        OPTIONS
+    }))
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_tree_has_an_arrow_for_a_folder_and_a_level_goes_in_by_the_indent_unless_it_is_told_otherwise()
+-> Result<(), Error> {
+    let level = |page: &Headless| words_at(page, "b.txt").x - words_at(page, "Folder").x;
+    let page = open(&TREE_SHAPE.replace("OPTIONS", ""))?;
+    assert!(
+        page.bounds("w/chevron/a").is_some(),
+        "an arrow for the folder"
+    );
+    assert_eq!(level(&page), 12.0, "a level goes in by 12 points");
+    let arrow_start = words_at(&page, "Folder").x;
+    let mut page = open(&TREE_SHAPE.replace("OPTIONS", "arrows = false, indent = 16,"))?;
+    assert!(page.bounds("w/chevron/a").is_none(), "no arrow");
+    assert_eq!(level(&page), 16.0, "a level goes in by the indent");
+    assert!(
+        words_at(&page, "Folder").x < arrow_start,
+        "the words start where the arrow was"
+    );
+    assert_eq!(page.audit(), [], "{}", crate::audit::report(&page.audit()));
+    // A press on the folder opens and shuts it as it did, and so does a key.
+    page.click("w/list/row/a")?;
+    assert!(
+        log(&page)
+            .iter()
+            .any(|line| line.starts_with("w/list expand") || line.contains("expand")),
+        "{:?}",
+        log(&page)
+    );
+    let why = failing(&TREE_SHAPE.replace("OPTIONS", "arrows = 1,"));
+    assert!(why.contains("arrows"), "{why}");
+    let why = failing(&TREE_SHAPE.replace("OPTIONS", "indent = -2,"));
+    assert!(why.contains("indent"), "{why}");
+    // A tree with no indent is one level over another, with its guide at the edge of the cell.
+    open(&TREE_SHAPE.replace("OPTIONS", "indent = 0,"))?;
+    Ok(())
+}
+
+const PALETTE_SEARCH: &str = r#"
+S.items = { { key = "save", title = "Save File" }, { key = "close", title = "Close Tab" } }
+S.state = { query = "", cursor = nil }
+view = function(u)
+    return u:palette("palette", {
+        items = S.items, state = S.state, label = "Command palette",
+        filter = function(query, items)
+            if query == "" then return {} end
+            return { { item = items[1], positions = { 1, 3 } }, items[2] }
+        end,
+        row = function(item, index, look)
+            return pencere.text(item.title .. ":" .. table.concat(look.positions or {}, ","))
+        end,
+        OPTIONS
+    })
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_palettes_filter_says_where_the_query_is_in_the_items_it_gives_and_the_page_says_it_is_still_searching()
+-> Result<(), Error> {
+    let mut page = open(&PALETTE_SEARCH.replace("OPTIONS", ""))?;
+    page.advance(0.3)?;
+    assert!(said(&page, "No results"), "{:?}", page.words());
+    page.type_text("s")?;
+    assert!(said(&page, "Save File:1,3"), "{:?}", page.words());
+    assert!(
+        said(&page, "Close Tab:"),
+        "an item with no places: {:?}",
+        page.words()
+    );
+    assert_eq!(page.audit(), [], "{}", crate::audit::report(&page.audit()));
+    // Still searching, with nothing yet: it says so in place of "No results".
+    let mut page = open(&PALETTE_SEARCH.replace("OPTIONS", "searching = true,"))?;
+    page.advance(0.3)?;
+    assert!(said(&page, "Searching…"), "{:?}", page.words());
+    assert!(!said(&page, "No results"));
+    let mut page = open(&PALETTE_SEARCH.replace("OPTIONS", "searching = 'Looking in the files',"))?;
+    page.advance(0.3)?;
+    assert!(said(&page, "Looking in the files"), "{:?}", page.words());
+    let mut page = open(&PALETTE_SEARCH.replace("OPTIONS", "searching = false,"))?;
+    page.advance(0.3)?;
+    assert!(said(&page, "No results"), "{:?}", page.words());
+    let why = failing(&PALETTE_SEARCH.replace("OPTIONS", "searching = 3,"));
+    assert!(why.contains("searching"), "{why}");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_width_a_long_list_keeps_is_in_its_own_points_in_a_box_that_zooms() -> Result<(), Error> {
+    let body = wide_rows(0, "{ content_width = 'widest' }")
+        .replace(
+            "return pencere.div():col():id(\"L\")",
+            "return pencere.div():id(\"Z\"):w(300):h(150):scroll():zoom({ max = 3 }):child(pencere.div():col():id(\"L\")",
+        )
+        .replace(
+            ":list(ROWS, row, { content_width = 'widest' })",
+            ":list(ROWS, row, { content_width = 'widest' }))",
+        );
+    let mut page = open(&body)?;
+    page.pinch("Z", 0.5)?;
+    let zoom = page.zoom_of("Z")?;
+    let first = content_width_of(&page, "L");
+    assert!((first - 420.0 * zoom).abs() < 1.0, "{first} at {zoom}");
+    for step in 0..8 {
+        let at = if step % 2 == 0 { 10_000.0 } else { 0.0 };
+        page.scroll_to("L", at)?;
+        assert_eq!(content_width_of(&page, "L"), first, "build {step}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_rows_place_in_a_list_counts_the_rows_that_are_one_and_not_the_headings() -> Result<(), Error> {
+    let page = open(KEYED_LIST)?;
+    let place = |name: &str| {
+        let row = accessible(&page, name);
+        (row.state.posinset, row.state.setsize)
+    };
+    // Three rows (a, the one that is off, c) and two headings around them.
+    assert_eq!(place("results/row/a"), (Some(1), Some(3)));
+    assert_eq!(place("results/row/c"), (Some(3), Some(3)));
+    Ok(())
+}
+
+const COMPLETE: &str = r#"
+S.items = {
+    { key = "a", title = "Alpha" },
+    { key = "off", title = "Beta", enabled = false },
+}
+S.state = { cursor = "off", marks = {} }
+view = function(u)
+    return pencere.div():size_full():gap(6):child(pencere.editor("doc", {}):label("Notes"):w_full():h(120))
+        :child(u:completions("w", { editor = "doc", items = S.items, state = S.state, KEYS }))
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn completions_do_not_pick_a_row_that_is_off_and_take_only_shortcuts_for_their_own_keys()
+-> Result<(), Error> {
+    let mut page = open(&COMPLETE.replace("KEYS", ""))?;
+    page.focus_editor("doc")?;
+    page.advance(0.3)?;
+    page.press("enter")?;
+    page.press("tab")?;
+    page.click("w/list/row/off")?;
+    assert_eq!(lines_that_start(&page, "w pick"), 0, "{:?}", log(&page));
+    page.click("w/list/row/a")?;
+    assert_eq!(lines_that_start(&page, "w pick"), 1, "{:?}", log(&page));
+    // The editor has the keys that type: a key with no modifier is not for the card.
+    let why = failing(&COMPLETE.replace("KEYS", "key_map = { j = \"down\" },"));
+    assert!(why.contains("key_map") && why.contains("j"), "{why}");
+    open(&COMPLETE.replace("KEYS", "key_map = { [\"ctrl+n\"] = \"down\" },"))?;
+    Ok(())
+}
+
+const TREE_WITH_HEADINGS: &str = r#"
+local nodes = { top = { "head", "leaf" }, head = { "inner" } }
+local items = {
+    top = { title = "Top" },
+    head = { title = "Group", selectable = false },
+    inner = { title = "Inner" },
+    leaf = { title = "Leaf" },
+}
+S.tree = { expanded = { top = true, head = true }, cursor = "top" }
+view = function(u)
+    return pencere.div():w(300):h(160):gap(4)
+        :child(pencere.text("at " .. tostring(S.tree.cursor)))
+        :child(u:tree("w", {
+            roots = { "top" },
+            children = function(key) return nodes[key] end,
+            item = function(key) return items[key] end,
+            state = S.tree,
+            height = 24,
+        }))
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_arrows_of_a_tree_go_past_a_heading_and_never_stop_on_one() -> Result<(), Error> {
+    let mut page = open(TREE_WITH_HEADINGS)?;
+    page.press("tab")?;
+    assert!(said(&page, "at top"), "{:?}", page.words());
+    // The first thing in the folder is a heading: the right arrow does not put the cursor on it.
+    page.press("right")?;
+    assert!(said(&page, "at top"), "{:?}", page.words());
+    // From a row in a heading, the left arrow does not go out to the heading either.
+    page.click("w/list/row/inner")?;
+    assert!(said(&page, "at inner"), "{:?}", page.words());
+    page.press("left")?;
+    assert!(said(&page, "at inner"), "{:?}", page.words());
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_whose_rows_are_read_as_they_are_shown_counts_its_places_as_they_are() -> Result<(), Error>
+{
+    // The rows not read yet may be headings: the places are the rows' own, of all the list says it has.
+    let page = open(
+        &KEYED_LIST
+            .replace("S.state =", "S.count = 50\nS.state =")
+            .replace("key_map = S.map }", "key_map = S.map, count = S.count }"),
+    )?;
+    let row = accessible(&page, "results/row/a");
+    assert_eq!((row.state.posinset, row.state.setsize), (Some(2), Some(50)));
+    Ok(())
+}

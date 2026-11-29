@@ -45,6 +45,30 @@ local function index_of(props, count, key)
 	return nil
 end
 
+-- The headings among a list's items (`selectable = false`), for a row's place in the list to count only the
+-- rows that are one: `{ before[index], total }`, or none where the list has no heading. Read once for the
+-- items a render gave, and not at all for a list whose rows are read as they are shown (`count`: the page
+-- has not read the rows that are not shown, so that it is not known how many of them are headings).
+local heading_counts = setmetatable({}, { __mode = "k" })
+local function headings_of(props)
+	if props.count ~= nil then
+		return nil
+	end
+	local kept = heading_counts[props]
+	if kept == nil then
+		local before, total = {}, 0
+		for index, item in props.items do
+			if item.selectable == false then
+				total += 1
+			end
+			before[index] = total
+		end
+		kept = { counts = total > 0 and { before = before, total = total } or false }
+		heading_counts[props] = kept
+	end
+	return kept.counts or nil
+end
+
 local function count_of(props)
 	return props.count or #props.items
 end
@@ -98,6 +122,15 @@ local function key_name(props, event)
 	return event.key, words
 end
 lists.key_name = key_name
+
+-- Why `props.content_width` is not a width a list has: it is "view" or "widest", or nothing.
+function lists.content_width_check(props, what)
+	local width = props.content_width
+	if width ~= nil and width ~= "view" and width ~= "widest" then
+		return what .. "'s content_width is \"view\" or \"widest\", not " .. tostring(width)
+	end
+	return nil
+end
 
 -- The rows of a list as the page draws them: all of one height, with `inset` points around them.
 local function rows_of(u, props)
@@ -262,7 +295,10 @@ lists.move = move
 -- `hover_selects` has the cursor follow the pointer. Rows the page has not read yet (`count` past
 -- the rows of `items`, which hold a place with nil) say `need { first, last }` as they come into view.
 -- An item's `checked` (true or false) is said to a screen reader of a row whose `role` is a checkbox.
--- `scrollbar` is `"auto"` (the system's) or `"none"`: a list with no bar.
+-- `scrollbar` is `"auto"` (the system's) or `"none"`: a list with no bar. `content_width` is `"view"` (the
+-- default: a row is as wide as the list is, and what is wider is cut where the row cuts it) or `"widest"`: a
+-- row is as wide as it is, the list goes across to the end of the widest row it has made (and is no narrower
+-- as rows come and go), and the ground of every row goes as far as the list does.
 local List = core.component("list", {
 	state = function()
 		return { cursor = nil, marks = {} }
@@ -275,6 +311,10 @@ local List = core.component("list", {
 			return "a list's row is a function (item, index, look) that makes what is in the row"
 		end
 		local bad = core.scrollbar_check(props, "a list")
+		if bad then
+			return bad
+		end
+		bad = lists.content_width_check(props, "a list")
 		if bad then
 			return bad
 		end
@@ -388,7 +428,12 @@ local List = core.component("list", {
 				row:rounded(radius)
 			end
 			if not heading and props.positions ~= false then
-				row:position(index, count_of(props))
+				local heads = headings_of(props)
+				if heads ~= nil then
+					row:position(index - (heads.before[index] or heads.total), count_of(props) - heads.total)
+				else
+					row:position(index, count_of(props))
+				end
 			end
 			if item.level ~= nil then
 				row:level(item.level)
@@ -407,7 +452,7 @@ local List = core.component("list", {
 			end
 			u:tip(row, item.tip)
 			return row
-		end)
+		end, { content_width = props.content_width })
 	end,
 	press = function(u, id, props, state, part, key, event)
 		if part ~= "row" then
@@ -569,8 +614,14 @@ local function found(u, id, props, state)
 	local rows = {}
 	local items = props.items
 	if type(props.filter) == "function" then
-		for _, item in props.filter(query, items) do
-			table.insert(rows, list_row(item))
+		-- The page says an item, or `{ item, positions }` (what `fuzzy.filter` says of a match) where it
+		-- knows where the query is in its title.
+		for _, entry in props.filter(query, items) do
+			if entry.key == nil and type(entry.item) == "table" then
+				table.insert(rows, list_row(entry.item, entry.positions))
+			else
+				table.insert(rows, list_row(entry))
+			end
 		end
 	elseif query == "" then
 		for index = 1, math.min(#items, props.limit or 200) do
@@ -606,8 +657,9 @@ local function found(u, id, props, state)
 end
 
 -- A palette: a field and under it the items that its query is in (fuzzily: `@pencere/fuzzy`; with
--- `filter`, a function (query, items) → items, the page's own way: its modes, its prefixes), the
--- best first, the first one chosen. `items` are `{ key, title, hint, keys, enabled, icon, selectable, tip, carry }`
+-- `filter`, a function (query, items) → items, the page's own way: its modes, its prefixes, where each
+-- item may be `{ item, positions }` for the places the query is in its title, which are drawn
+-- as they are where it is fuzzy), the best first, the first one chosen. `items` are `{ key, title, hint, keys, enabled, icon, selectable, tip, carry }`
 -- (commands, files …; a list's items, a heading among them: its `selectable = false`): pass the same table while they are the same (or `version`), or the search is made again
 -- at every frame. Over a few thousand items the search goes on a step to a frame while the person
 -- types. `state` is `{ query, cursor }`: the page keeps it (a palette opened again has its query
@@ -620,7 +672,10 @@ end
 -- points around the rows (4). On the cells of a terminal (`pencere.draws().cells`) a row is the theme's
 -- row, which is one, and there is no inset, unless the page says: a row of 32 points is two rows of
 -- cells, and four points are none.
--- `scrollbar` is `"auto"` (the system's) or `"none"`: a palette with no bar. `row(item, index, look)`
+-- `width` is how wide the card is (560 points). `searching` says the page is still finding what it will
+-- give (`true`, or the words that say so): a palette with no rows says "Searching…" or those words, in place
+-- of the "No results" (or `empty`) that it says of a search that is done, and the page gives its results as
+-- it finds them (another `version` of its items, or another `filter`). `scrollbar` is `"auto"` (the system's) or `"none"`: a palette with no bar. `row(item, index, look)`
 -- makes what is in a row as a list's does (`item` is the page's, `look.positions` where the query is in
 -- its title: `fuzzy.spans` draws them), `current` is the key of the item that is the page's current and
 -- `key_map` the keys of its own, written as a list's: `{ ["ctrl+n"] = "down", ["ctrl+p"] = "up" }`.
@@ -634,6 +689,9 @@ local Palette = core.component("palette", {
 		end
 		if type(props.label) ~= "string" then
 			return "a palette says what it is in words: palette(id, { label = \"Command palette\" })"
+		end
+		if props.searching ~= nil and type(props.searching) ~= "boolean" and type(props.searching) ~= "string" then
+			return "a palette's searching is true or false, or the words it says while the page finds: palette(id, { searching = true })"
 		end
 		return core.scrollbar_check(props, "a palette") or icons_check(props.items)
 	end,
@@ -673,9 +731,15 @@ local Palette = core.component("palette", {
 		local inset = props.inset or (cells and 0 or 4)
 		local list_height = math.min(math.max(#rows, 1), props.rows or 8) * row_height + 2 * inset
 		if #rows == 0 then
+			local words = props.empty or "No results"
+			if props.searching == true then
+				words = "Searching…"
+			elseif type(props.searching) == "string" then
+				words = props.searching
+			end
 			body:child(
 				pencere.div():h(props.height or (cells and t.size.row or 40)):items_center():justify_center():child(
-					pencere.text(props.empty or "No results"):color(t.ink_quiet)
+					pencere.text(words):color(t.ink_quiet)
 				)
 			)
 		else
@@ -1121,6 +1185,17 @@ local Completions = core.component("completions", {
 		if type(props.items) ~= "table" then
 			return "completions are items: completions(id, { editor =, items = { { key =, title = } } })"
 		end
+		if props.key_map ~= nil then
+			if type(props.key_map) ~= "table" then
+				return "completions' key_map is a table of shortcuts and what they do: { [\"ctrl+n\"] = \"down\" }"
+			end
+			for words in props.key_map do
+				local parsed = type(words) == "string" and string.find(words, "+", 2, true) ~= nil and keys.parse(words)
+				if not parsed then
+					return "completions' key_map names shortcuts held with a modifier, as { [\"ctrl+n\"] = \"down\" }: the editor has the keys that type, not " .. tostring(words)
+				end
+			end
+		end
 		return core.scrollbar_check(props, "completions") or icons_check(props.items)
 	end,
 	view = function(u, id, props, state)
@@ -1188,7 +1263,7 @@ local Completions = core.component("completions", {
 			return reply or false
 		elseif part == "pick" or part == "tab" then
 			for _, item in props.items do
-				if item.key == state.cursor then
+				if item.key == state.cursor and item.enabled ~= false then
 					return true, { kind = "pick", item = item }
 				end
 			end
@@ -1203,7 +1278,7 @@ local Completions = core.component("completions", {
 		end
 		if act.kind == "select" and act.how == "pointer" or act.kind == "open" then
 			for _, item in props.items do
-				if item.key == act.key then
+				if item.key == act.key and item.enabled ~= false then
 					return true, { kind = "pick", item = item }
 				end
 			end

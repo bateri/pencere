@@ -26,6 +26,7 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 
 ### Added
 
+- **`List::content_width(ContentWidth::Widest)`**: the content of a long list is as wide as the widest row the list has made and no narrower as rows come and go; the rows stand in one box, `List::content()`, and `List::widest()` says how wide the widest was.
 - **`Measure::field_baseline`** tells where a host's text field draws its words, so that a label and its field line up; `field_baseline_in` estimates it when the host does not say.
 - **`Element::outline(width, color, offset)`**: a focus ring that takes no room, drawn over the box and what is in it and cut by the boxes around it. It is a quad with a border and no fill, so a host has nothing new to draw.
 - **`Element::items_baseline()`** lines up a row's children on the baseline of their first line of words.

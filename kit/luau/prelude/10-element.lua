@@ -1212,6 +1212,8 @@ local HAS = {
 	["layout.field_font"] = true,
 	-- `grow()` with nothing is `grow(1)`: a kit without this does nothing for it.
 	["layout.grow_bare"] = true,
+	-- A long list whose content is as wide as its widest row: `box:list(rows, make, { content_width = "widest" })`.
+	["layout.list_content_width"] = true,
 	-- Boxes that scroll together: `scroll_link(name, axis)`.
 	["element.scroll_link"] = true,
 	-- A box that scrolls with no bars: `scrollbar_width("none")`.
@@ -1248,6 +1250,12 @@ local HAS = {
 	["ui.list.open_with"] = true, ["ui.list.key_combos"] = true,
 	["ui.palette.row"] = true, ["ui.picker.row"] = true, ["ui.tree.row"] = true,
 	["ui.palette.key_map"] = true, ["ui.picker.key_map"] = true, ["ui.completions.key_map"] = true,
+	-- The width of the content of a list and a tree (`content_width`), a tree with no arrows and the
+	-- width of its levels (`arrows`, `indent`), and what a palette's `filter` can say of the words it
+	-- finds (`positions`) and of a search that is not done (`searching`).
+	["ui.list.content_width"] = true, ["ui.tree.content_width"] = true,
+	["ui.tree.arrows"] = true, ["ui.tree.indent"] = true,
+	["ui.palette.positions"] = true, ["ui.palette.searching"] = true,
 	-- The `rows` of an input of lines, and the size of the text of an input.
 	["ui.input.rows"] = true, ["ui.input.text_size"] = true,
 	-- The modules of the library that a page asks for before it requires them.
