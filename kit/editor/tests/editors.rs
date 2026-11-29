@@ -43,6 +43,7 @@ impl Measure for Fake {
         Metrics {
             width: text.chars().map(width_of).sum(),
             height: 16.0,
+            ascent: 12.0,
         }
     }
 }
@@ -3350,6 +3351,8 @@ fn the_group_says_when_a_widget_shows_by_the_modifiers_and_one_at_a_lines_end_is
                 ..pencere_view::edit::WidgetGroup::default()
             },
         )],
+        // An editor that does not fade, so that what goes past its room is cut with an ellipsis.
+        fade: 0.0,
         ..plain()
     };
     let mut host = Host::new(page_with(options));
@@ -3489,6 +3492,7 @@ fn a_gap_above_a_line_is_between_it_and_the_line_before_or_over_the_first_and_go
                 id: lens,
                 height: ROW,
                 side: ZoneSide::Above,
+                ..Zone::default()
             }),
         )]
     };
@@ -4564,5 +4568,753 @@ fn a_wrapped_line_scrolled_above_the_room_leaves_the_lines_below_it_drawn() {
         shown.sort_unstable();
         shown.dedup();
         assert_eq!(shown.len(), 11, "scrolled {y}: rows drawn at {shown:?}");
+    }
+}
+
+// --- Zones that are rows, and editors that scroll together -----------------------------------
+
+/// The page of a zone: an editor with a zone's element that says no height.
+fn page_of_a_zone(
+    zone: Id,
+    line_height: std::rc::Rc<std::cell::Cell<f32>>,
+) -> impl Fn() -> Element {
+    move || {
+        div().child(
+            div()
+                .editor(
+                    EDITOR,
+                    EditorOptions {
+                        line_height: line_height.get(),
+                        ..EditorOptions::default()
+                    },
+                )
+                .size_full()
+                .child(div().id(zone).zone(zone).bg(Role::Red.solid())),
+        )
+    }
+}
+
+impl Host {
+    /// The editor's text drawn at a line, by what the line says: the top of it.
+    fn line_top(&mut self, line: &str) -> f32 {
+        self.texts()
+            .iter()
+            .find(|(text, _, _)| text == line)
+            .map(|(_, at, _)| at.y)
+            .unwrap_or_else(|| panic!("{line} is not drawn"))
+    }
+
+    fn row(&self) -> f32 {
+        self.laid
+            .scroll_extent(EDITOR)
+            .and_then(|extent| extent.row)
+            .expect("the editor has been laid out")
+    }
+}
+
+#[test]
+fn a_zone_of_rows_is_as_tall_as_that_many_rows_and_its_element_with_it() {
+    let zone = Id::named("peek");
+    let height = std::rc::Rc::new(std::cell::Cell::new(1.6));
+    let mut host = Host::new(page_of_a_zone(zone, height.clone()));
+    host.load("a\nb\nc");
+    assert_eq!(host.row(), ROW, "the editor says how tall its row is");
+    let before = host.editors.metrics(EDITOR).expect("laid out").content.h;
+    host.decorate(
+        "peek",
+        vec![Decoration::new(
+            2,
+            2,
+            Mark::Zone(Zone {
+                id: zone,
+                rows: Some(3),
+                ..Zone::default()
+            }),
+        )],
+    );
+    let after = host.editors.metrics(EDITOR).expect("laid out").content.h;
+    assert_eq!(after - before, 3.0 * ROW);
+    assert_eq!(
+        host.editors.zones(EDITOR),
+        vec![(zone, Rect::new(0.0, 4.0 + 2.0 * ROW, 400.0, 3.0 * ROW))]
+    );
+    // The element says no height and is as tall as the gap.
+    let bounds = host.laid.bounds(zone).expect("the element is on the page");
+    assert_eq!((bounds.y, bounds.h), (4.0 + 2.0 * ROW, 3.0 * ROW));
+    // `c` is three rows lower.
+    assert_eq!(host.line_top("c"), 4.0 + 2.0 * ROW + 3.0 * ROW + 2.0);
+
+    // A taller row (the line height the page says) makes the gap and the element taller, with the page
+    // doing nothing.
+    height.set(2.0);
+    host.frame();
+    host.settle();
+    let row = host.row();
+    assert!(row > ROW, "{row}");
+    let bounds = host.laid.bounds(zone).expect("the element is on the page");
+    assert_eq!(bounds.h, 3.0 * row);
+    assert_eq!(host.editors.zones(EDITOR)[0].1.h, 3.0 * row);
+}
+
+#[test]
+fn a_zone_of_points_stays_as_tall_as_the_page_said_when_the_row_changes() {
+    let zone = Id::named("peek");
+    let height = std::rc::Rc::new(std::cell::Cell::new(1.6));
+    let line_height = height.clone();
+    let page = move || {
+        div().child(
+            div()
+                .editor(
+                    EDITOR,
+                    EditorOptions {
+                        line_height: line_height.get(),
+                        ..EditorOptions::default()
+                    },
+                )
+                .size_full()
+                .child(div().id(zone).zone(zone).h(3.0 * ROW)),
+        )
+    };
+    let mut host = Host::new(page);
+    host.load("a\nb\nc");
+    host.decorate(
+        "peek",
+        vec![Decoration::new(
+            2,
+            2,
+            Mark::Zone(Zone {
+                id: zone,
+                height: 3.0 * ROW,
+                ..Zone::default()
+            }),
+        )],
+    );
+    height.set(2.0);
+    host.frame();
+    host.settle();
+    // What the page said in points is that many points however tall a row is now.
+    assert_eq!(host.laid.bounds(zone).expect("the element").h, 3.0 * ROW);
+    assert_eq!(host.editors.zones(EDITOR)[0].1.h, 3.0 * ROW);
+}
+
+/// Two editors side by side, as a diff has them, that scroll together: the left one has a zone of rows
+/// where the right one has the lines it is blank for.
+fn diff_page(line_height: std::rc::Rc<std::cell::Cell<f32>>) -> impl Fn() -> Element {
+    move || {
+        let options = EditorOptions {
+            line_height: line_height.get(),
+            gutter: false,
+            ..EditorOptions::default()
+        };
+        div()
+            .row()
+            .size_full()
+            .child(
+                div()
+                    .editor(EDITOR, options.clone())
+                    .scroll_link(Id::named("diff"), pencere_view::LinkAxis::Y)
+                    .w(200.0)
+                    .h_full()
+                    .child(
+                        div()
+                            .id(Id::named("blank"))
+                            .zone(Id::named("blank"))
+                            .bg(Role::Red.solid()),
+                    ),
+            )
+            .child(
+                div()
+                    .editor(OTHER, options)
+                    .scroll_link(Id::named("diff"), pencere_view::LinkAxis::Y)
+                    .w(200.0)
+                    .h_full(),
+            )
+    }
+}
+
+const OTHER: Id = Id::new(30);
+
+impl Host {
+    fn load_other(&mut self, text: &str) {
+        let laid = self.laid.clone();
+        self.editors.ask(
+            &laid,
+            OTHER,
+            EditorAsk::Load {
+                text: text.into(),
+                more: false,
+            },
+            &mut Fake,
+            self.now,
+        );
+        self.settle();
+    }
+
+    fn offsets(&self) -> (f32, f32) {
+        let at = |id| {
+            self.laid
+                .scroll_extent(id)
+                .map(|extent| extent.offset.y)
+                .expect("an editor that scrolls")
+        };
+        (at(EDITOR), at(OTHER))
+    }
+}
+
+/// Whether the fourth line of the left editor and of the right one are level, before and after the
+/// line height changes, the left holding a gap of `zone` where the right has two lines of its own.
+fn levels_before_and_after_the_row_changes(zone: Zone) -> (bool, bool) {
+    let height = std::rc::Rc::new(std::cell::Cell::new(1.6));
+    let mut host = Host::new(diff_page(height.clone()));
+    let left: String = (1..=20).map(|n| format!("l{n}\n")).collect();
+    let mut right = String::new();
+    for n in 1..=20 {
+        right.push_str(&format!("r{n}\n"));
+        if n == 3 {
+            right.push_str("r3a\nr3b\n");
+        }
+    }
+    host.load(&left);
+    host.load_other(&right);
+    // After the line 3, which starts at the sixth character.
+    host.decorate("blank", vec![Decoration::new(6, 6, Mark::Zone(zone))]);
+    let level = |host: &mut Host| {
+        let texts = host.texts();
+        let top = |name: &str| {
+            texts
+                .iter()
+                .find(|(text, _, _)| text == name)
+                .map(|(_, at, _)| at.y)
+        };
+        let (left, right) = (top("l4"), top("r4"));
+        assert!(left.is_some() && right.is_some(), "line 4 is in view");
+        left == right
+    };
+    let before = level(&mut host);
+    height.set(2.0);
+    host.frame();
+    host.settle();
+    (before, level(&mut host))
+}
+
+#[test]
+fn lines_of_two_editors_stay_level_as_the_row_changes_where_the_gap_is_said_in_rows() {
+    let zone = Zone {
+        id: Id::named("blank"),
+        rows: Some(2),
+        ..Zone::default()
+    };
+    assert_eq!(levels_before_and_after_the_row_changes(zone), (true, true));
+}
+
+#[test]
+fn a_gap_said_in_points_drifts_from_the_lines_it_stands_for_as_the_row_changes() {
+    // What a page that works the row out and says it in points has to do; it works it out again each
+    // time the row changes.
+    let zone = Zone {
+        id: Id::named("blank"),
+        height: 2.0 * ROW,
+        ..Zone::default()
+    };
+    assert_eq!(levels_before_and_after_the_row_changes(zone), (true, false));
+}
+
+#[test]
+fn editors_that_scroll_together_are_at_one_offset_in_the_frame_one_of_them_moves() {
+    let height = std::rc::Rc::new(std::cell::Cell::new(1.6));
+    let mut host = Host::new(diff_page(height));
+    let lines: String = (1..=40).map(|n| format!("line {n}\n")).collect();
+    host.load(&lines);
+    host.load_other(&lines);
+    // The wheel over the right one, which is painted after the left: both move in that frame, and
+    // the page is told of both.
+    let laid = host.laid.clone();
+    let took = host.scrolls.wheel(
+        &laid,
+        Point::new(300.0, 100.0),
+        0.0,
+        57.0,
+        pencere_view::Phase::Wheel,
+        host.now,
+    );
+    assert!(took.took);
+    let told = host.scrolls.take_moved();
+    assert_eq!(told.len(), 2, "the page is told of both: {told:?}");
+    host.frame();
+    let (left, right) = host.offsets();
+    assert_eq!(left, right);
+    assert!(left > 0.0, "{left}");
+    // An ask of the page for one takes both, and the page asks for nothing of the other.
+    host.scrolls.ask(pencere_view::ScrollTo {
+        id: EDITOR,
+        x: None,
+        y: Some(0.0),
+        animate: false,
+        zoom: None,
+        at: None,
+    });
+    host.frame();
+    assert_eq!(host.offsets(), (0.0, 0.0));
+    host.scrolls.ask(pencere_view::ScrollTo {
+        id: OTHER,
+        x: None,
+        y: Some(80.0),
+        animate: false,
+        zoom: None,
+        at: None,
+    });
+    host.frame();
+    assert_eq!(host.offsets(), (80.0, 80.0));
+}
+
+// --- A line that goes past the text thins out ----------------------------------------------------
+
+/// The clips the editor's text is drawn through, one for each line of text drawn.
+fn text_clips(host: &mut Host) -> Vec<(String, pencere_view::Clip)> {
+    host.paint(true)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Paint::Text(run) if !run.text.trim().is_empty() => Some((run.text.clone(), run.clip)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn scroll_across(host: &mut Host, x: f32) {
+    host.scrolls.ask(pencere_view::ScrollTo {
+        id: EDITOR,
+        x: Some(x),
+        y: None,
+        animate: false,
+        zoom: None,
+        at: None,
+    });
+    host.settle();
+}
+
+#[test]
+fn a_line_that_goes_past_the_text_thins_out_at_its_right_and_one_that_fits_does_not() {
+    // 400 across, no gutter: 50 `m` are 550 wide, past the room.
+    let mut host = Host::new(page_with(plain()));
+    host.load(&format!("ab\n{}\n", "m".repeat(50)));
+    let clips = text_clips(&mut host);
+    assert!(clips.len() >= 2, "{clips:?}");
+    for (text, clip) in &clips {
+        let fade = clip.fade.unwrap_or_else(|| panic!("{text}: the soft edge"));
+        assert_eq!(fade.widths, [0.0, 0.0, 22.0, 0.0], "{text}");
+        assert_eq!(fade.rect, Rect::new(0.0, 0.0, 400.0, 200.0), "{text}");
+    }
+    // Only lines that fit: nothing to thin out.
+    let mut host = Host::new(page_with(plain()));
+    host.load("ab\nmmmm\n");
+    for (text, clip) in text_clips(&mut host) {
+        assert_eq!(clip.fade, None, "{text}");
+    }
+}
+
+#[test]
+fn a_room_scrolled_across_thins_out_at_the_left_of_its_text_and_not_at_its_gutter() {
+    let options = EditorOptions {
+        gutter: true,
+        ..EditorOptions::default()
+    };
+    let mut host = Host::new(page_with(options));
+    host.load(&format!("ab\n{}\n", "m".repeat(50)));
+    let gutter = host
+        .paint(true)
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Paint::Text(run) if run.text == "1" => Some(run.clip),
+            _ => None,
+        })
+        .expect("a number in the gutter");
+    assert_eq!(gutter.fade, None, "the gutter is not faded");
+    // Not yet scrolled: only the right fades.
+    let clips = text_clips(&mut host);
+    let (_, clip) = clips.iter().find(|(text, _)| text == "ab").expect("a line");
+    let fade = clip.fade.expect("a soft edge at the right");
+    assert_eq!(fade.widths[0], 0.0);
+    assert_eq!(fade.widths[2], 22.0);
+    let start = fade.rect.x;
+    assert!(start > 0.0, "the text starts past the gutter: {start}");
+    scroll_across(&mut host, 60.0);
+    let clips = text_clips(&mut host);
+    let (_, clip) = clips.iter().find(|(text, _)| text == "ab").expect("a line");
+    let fade = clip.fade.expect("a soft edge");
+    assert_eq!(fade.widths[0], 22.0, "and now the left");
+    assert_eq!(
+        fade.rect.x, start,
+        "from where the text begins, past the gutter"
+    );
+}
+
+#[test]
+fn what_the_fade_of_an_editor_is_the_page_says_and_a_room_that_wraps_has_none() {
+    let long = format!("{}\n", "m".repeat(50));
+    // 48 points, wider than the default.
+    let mut host = Host::new(page_with(EditorOptions {
+        fade: 48.0,
+        ..plain()
+    }));
+    host.load(&long);
+    let widths = text_clips(&mut host)[0].1.fade.map(|fade| fade.widths);
+    assert_eq!(widths, Some([0.0, 0.0, 48.0, 0.0]));
+    // None at all: the line is cut where it is.
+    let mut host = Host::new(page_with(EditorOptions {
+        fade: 0.0,
+        ..plain()
+    }));
+    host.load(&long);
+    assert_eq!(text_clips(&mut host)[0].1.fade, None);
+    // A room that wraps goes past nothing.
+    let mut host = Host::new(page_with(EditorOptions {
+        wrap: true,
+        ..plain()
+    }));
+    host.load(&long);
+    for (text, clip) in text_clips(&mut host) {
+        assert_eq!(clip.fade, None, "{text}");
+    }
+    // Past what an editor takes, the default.
+    let held = EditorOptions {
+        fade: 900.0,
+        ..EditorOptions::default()
+    }
+    .held();
+    assert_eq!(held.fade, 64.0);
+    let held = EditorOptions {
+        fade: f32::NAN,
+        ..EditorOptions::default()
+    }
+    .held();
+    assert_eq!(held.fade, 22.0);
+}
+
+// --- The room of an editor in a box with a border and a padding -----------------------------------
+
+/// An editor filling the page, 400 by 200, in an element with a border of 2 and a padding of 4, and
+/// no gutter: its padding box is 2 in from the page's edge, its content box 6.
+fn boxed_page(options: EditorOptions) -> impl Fn() -> Element {
+    move || {
+        div().child(
+            div()
+                .editor(EDITOR, options.clone())
+                .size_full()
+                .border(2.0, Role::Border)
+                .p(4.0),
+        )
+    }
+}
+
+#[test]
+fn the_text_of_an_editor_starts_past_the_border_and_the_padding_of_its_element_and_is_cut_at_its_padding_box()
+ {
+    let mut host = Host::new(boxed_page(plain()));
+    host.load(&"mmm iii\n".repeat(30));
+    // 2 of border, 4 of the element's padding and the editor's own 4 of padding: 10 across; down it is
+    // the same and the row's 2 above its line.
+    let drawn: Vec<_> = host
+        .paint(true)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Paint::Text(run) if !run.text.trim().is_empty() => Some((run.origin, run.clip)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(drawn[0].0, Point::new(10.0, 10.0 + LEAD));
+    assert_eq!(drawn[0].1.rect, Rect::new(2.0, 2.0, 396.0, 196.0));
+    // A press 1 pixel before the end of the first `m` (11 across) is at the boundary after it: the
+    // text is where the element's box model says and not where the whole box would put it.
+    assert!(host.press(Point::new(20.0, 14.0), none(), 1));
+    assert_eq!(host.ranges(), vec![Range::caret(1)]);
+    // The element's padding goes with the text: scrolled down 10, the first line is 10 higher.
+    host.scrolls.ask(pencere_view::ScrollTo {
+        id: EDITOR,
+        x: None,
+        y: Some(10.0),
+        animate: false,
+        zoom: None,
+        at: None,
+    });
+    host.settle();
+    let scrolled = host
+        .paint(true)
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Paint::Text(run) if run.text.starts_with("mmm") => Some(run.origin),
+            _ => None,
+        })
+        .expect("the first line");
+    assert_eq!(scrolled, Point::new(10.0, 10.0 + LEAD - 10.0));
+    // Its content has the padding of the element above and below the rows, and the view the border:
+    // thirty rows and a last, empty one, 8 above and 8 below (the element's 4 and the editor's 4), and
+    // the end is where the padding box is filled.
+    let extent = host.laid.scroll_extent(EDITOR).expect("the room scrolls");
+    let rows = 31.0 * ROW;
+    assert_eq!(extent.content.h, 8.0 + rows + 8.0 + 4.0);
+    assert_eq!(extent.max_offset(), 8.0 + rows + 8.0 - 196.0);
+}
+
+#[test]
+fn what_the_element_has_of_padding_on_the_right_leaves_less_room_for_a_line_that_wraps() {
+    // 35 `m` are 385 across: they fit the 392 a plain editor leaves between its padding, and not the
+    // 380 left in an element that has 4 and 2 of its own on each side.
+    let line = "m".repeat(35);
+    let wrapping = EditorOptions {
+        wrap: true,
+        ..plain()
+    };
+    let mut host = Host::new(page_with(wrapping.clone()));
+    host.load(&line);
+    // The rows the content is as tall as, less the room above and below them.
+    let rows = |host: &Host, around: f32| {
+        let height = host.editors.metrics(EDITOR).expect("laid out").content.h;
+        ((height - around) / ROW).round()
+    };
+    assert_eq!(rows(&host, 8.0), 1.0);
+    let mut host = Host::new(boxed_page(wrapping));
+    host.load(&line);
+    assert_eq!(rows(&host, 16.0), 2.0);
+}
+
+#[test]
+fn a_caret_at_the_end_of_a_long_line_is_brought_past_the_room_the_padding_of_its_element_keeps() {
+    // 60 of padding on every side: more than the four spaces the caret is kept from the edge.
+    let page = || div().child(div().editor(EDITOR, plain()).size_full().p(60.0));
+    let mut host = Host::new(page);
+    host.load(&"m".repeat(100));
+    host.editors.set_focus(Some(EDITOR));
+    let laid = host.laid.clone();
+    let select = |host: &mut Host, laid: &Laid| {
+        host.editors.ask(
+            laid,
+            EDITOR,
+            EditorAsk::Select {
+                version: 1,
+                ranges: vec![Range::caret(100)],
+                main: 0,
+            },
+            &mut Fake,
+            0.0,
+        );
+    };
+    select(&mut host, &laid);
+    for ask in host.editors.take_scrolls() {
+        host.scrolls.ask(ask);
+    }
+    host.settle();
+    let caret = host
+        .laid
+        .bounds(EDITOR.caret())
+        .expect("the caret is in view");
+    // The end of the room is 400 and the editor keeps 4 and the element 60 past the text.
+    assert!(caret.right() + 64.0 <= 400.0 + 0.5, "{caret:?}");
+    // Where it is, it is not asked to scroll again.
+    let laid = host.laid.clone();
+    select(&mut host, &laid);
+    assert!(host.editors.take_scrolls().is_empty());
+}
+
+/// A page with an editor of `options` that fills it, 400 by 200, its box rounded `radius`.
+fn rounded_page(options: EditorOptions, radius: f32) -> impl Fn() -> Element {
+    move || {
+        div().child(
+            div()
+                .editor(EDITOR, options.clone())
+                .size_full()
+                .rounded(radius),
+        )
+    }
+}
+
+#[test]
+fn a_rounded_editor_cuts_its_gutter_and_the_line_of_its_caret_in_its_corners_as_it_cuts_its_text() {
+    let options = EditorOptions {
+        gutter: true,
+        current_line: LineHighlight::All,
+        ..EditorOptions::default()
+    };
+    let mut host = Host::new(rounded_page(options, 8.0));
+    host.load("ab\ncd\n");
+    host.caret_at(0);
+    let list = host.paint(true);
+    let room = Rect::new(0.0, 0.0, 400.0, 200.0);
+    let cut = |clip: pencere_view::Clip, what: &str| {
+        let round = clip
+            .round
+            .unwrap_or_else(|| panic!("{what} is cut at a square corner"));
+        assert_eq!(round.radii, [8.0; 4], "{what}");
+        assert_eq!(round.rect, room, "{what}");
+    };
+    // The ground of the gutter, from the top of the room to its bottom, and the line of the caret in
+    // it and across the text.
+    let quads: Vec<_> = list
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Paint::Quad(quad) if quad.rect.x == 0.0 && quad.rect.h >= 18.0 => Some(quad),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        quads.iter().any(|quad| quad.rect.h == 200.0),
+        "the gutter's ground: {:?}",
+        quads.iter().map(|quad| quad.rect).collect::<Vec<_>>()
+    );
+    for quad in &quads {
+        cut(quad.clip, &format!("the box at {:?}", quad.rect));
+    }
+    let band = list.items.iter().find_map(|item| match item {
+        Paint::Quad(quad) if quad.rect.h == ROW && quad.rect.x > 0.0 && quad.rect.w > 100.0 => {
+            Some(quad)
+        }
+        _ => None,
+    });
+    cut(
+        band.expect("the line of the caret across the text").clip,
+        "the line of the caret",
+    );
+    // The words are cut as the grounds are.
+    for item in &list.items {
+        if let Paint::Text(run) = item {
+            cut(run.clip, &format!("{:?}", run.text));
+        }
+    }
+}
+
+#[test]
+fn a_hint_at_the_end_of_a_line_that_goes_past_the_room_thins_out_with_the_text_and_is_cut_with_an_ellipsis_where_nothing_does()
+ {
+    let long = "x".repeat(120);
+    let hinted = |options: EditorOptions| {
+        let mut host = Host::new(page_with(options));
+        host.load("ab\n");
+        host.decorate(
+            "hints",
+            vec![Decoration::new(0, 0, hint(WidgetSide::End, &long))],
+        );
+        host
+    };
+    // The text fits and its hint does not: the room thins out at its right for both.
+    let mut host = hinted(plain());
+    let clips = text_clips(&mut host);
+    let (words, clip) = clips
+        .iter()
+        .find(|(text, _)| text.starts_with('x'))
+        .expect("the hint");
+    assert_eq!(words, &long, "all of it, not cut with an ellipsis");
+    let fade = clip.fade.expect("the hint thins out");
+    assert_eq!(fade.widths, [0.0, 0.0, 22.0, 0.0]);
+    let (_, line) = clips
+        .iter()
+        .find(|(text, _)| text == "ab")
+        .expect("the line");
+    assert_eq!(line.fade, clip.fade, "as the line's own words do");
+    // A hint that fits has nothing to thin out.
+    let mut host = Host::new(page_with(plain()));
+    host.load("ab\n");
+    host.decorate(
+        "hints",
+        vec![Decoration::new(0, 0, hint(WidgetSide::End, "short"))],
+    );
+    for (text, clip) in text_clips(&mut host) {
+        assert_eq!(clip.fade, None, "{text}");
+    }
+    // An editor that does not fade cuts it where the room ends, with an ellipsis, as it did.
+    let mut host = hinted(EditorOptions {
+        fade: 0.0,
+        ..plain()
+    });
+    let clips = text_clips(&mut host);
+    let (words, clip) = clips
+        .iter()
+        .find(|(text, _)| text.starts_with('x'))
+        .expect("the hint");
+    assert!(words.ends_with('…') && words.len() < long.len(), "{words}");
+    assert_eq!(clip.fade, None);
+}
+
+#[test]
+fn the_line_of_the_caret_does_not_thin_out_at_an_edge_the_caret_is_in_and_the_other_lines_do() {
+    let options = EditorOptions {
+        fade: 48.0,
+        scroll_margin: 0,
+        ..plain()
+    };
+    let mut host = Host::new(page_with(options));
+    let line = "m".repeat(50);
+    host.load(&format!("{line}\n{line}\n"));
+    // A caret 35 characters in: 4 + 11 * 35 = 389, in the last 48 of the room's 400.
+    host.caret_at(35);
+    let at = host
+        .quads()
+        .iter()
+        .find(|(_, role)| *role == Some(Role::Cursor))
+        .map(|(rect, _)| rect.x)
+        .expect("the caret");
+    assert!(
+        at > 400.0 - 48.0 && at < 400.0,
+        "the caret is in the soft zone: {at}"
+    );
+    let clips = text_clips(&mut host);
+    assert_eq!(clips.len(), 2, "{clips:?}");
+    // The first line is the caret's: cut at the right, not thinned; the second is.
+    assert_eq!(clips[0].1.fade, None, "the caret's line");
+    let other = clips[1].1.fade.expect("the other line thins out");
+    assert_eq!(other.widths, [0.0, 0.0, 48.0, 0.0]);
+    // The caret is where the line is cut, so a line that is not scrolled across has no edge at its
+    // left to keep: nothing else to see.
+    assert_eq!(clips[0].1.rect, clips[1].1.rect);
+    // The caret out of the zone: both lines thin out.
+    host.caret_at(5);
+    for (_, clip) in text_clips(&mut host) {
+        assert_eq!(clip.fade.map(|fade| fade.widths[2]), Some(48.0));
+    }
+}
+
+#[test]
+fn the_hint_on_the_line_of_a_caret_at_the_right_edge_is_cut_plainly_and_a_caret_out_of_the_room_keeps_nothing_clear()
+ {
+    let options = EditorOptions {
+        fade: 48.0,
+        scroll_margin: 0,
+        ..plain()
+    };
+    let long = "x".repeat(120);
+    let mut host = Host::new(page_with(options.clone()));
+    // 32 `m` end at 4 + 352 = 356, in the last 48 of the room; the hint starts past them.
+    host.load(&format!("{}\nab\n", "m".repeat(32)));
+    host.decorate(
+        "hints",
+        vec![Decoration::new(0, 0, hint(WidgetSide::End, &long))],
+    );
+    host.caret_at(32);
+    let clips = text_clips(&mut host);
+    let (words, clip) = clips
+        .iter()
+        .find(|(text, _)| text.starts_with('x'))
+        .expect("the hint");
+    // Not thinned at the edge the caret is in, and not ended in an ellipsis either: cut.
+    assert_eq!(words, &long);
+    assert_eq!(clip.fade, None);
+    // The other lines thin out for the hint that goes past the room.
+    let (_, other) = clips.iter().find(|(text, _)| text == "ab").expect("a line");
+    assert_eq!(other.fade.map(|fade| fade.widths[2]), Some(48.0));
+    // A caret that the room is scrolled away from is nobody's to keep clear: both lines thin out at
+    // the left.
+    let mut host = Host::new(page_with(options));
+    let line = "m".repeat(50);
+    host.load(&format!("{line}\n{line}\n"));
+    host.caret_at(0);
+    scroll_across(&mut host, 100.0);
+    let clips = text_clips(&mut host);
+    assert_eq!(clips.len(), 2, "{clips:?}");
+    for (text, clip) in &clips {
+        let fade = clip.fade.unwrap_or_else(|| panic!("{text}: a soft edge"));
+        assert_eq!(fade.widths[0], 48.0, "{text}");
     }
 }

@@ -255,7 +255,7 @@ impl View {
         if row.shaped.widgets.is_empty() {
             return Vec::new();
         }
-        let top = self.pad + self.y_of(row.index);
+        let top = self.pad_top() + self.y_of(row.index);
         let origin = self.text_x();
         let mut out = Vec::new();
         // Each boundary's before-widgets from where the characters before it end, then the caret, then
@@ -322,7 +322,7 @@ impl View {
     /// What is under `point` (pixels of the content): a widget, and the part of it.
     pub(crate) fn widget_under(&self, point: Point) -> Option<(WidgetBox, Option<usize>)> {
         let row = self.rows.iter().find(|row| {
-            let top = self.pad + self.y_of(row.index);
+            let top = self.pad_top() + self.y_of(row.index);
             point.y >= top && point.y < top + self.row
         })?;
         self.widget_boxes(row).into_iter().find_map(|found| {
@@ -337,8 +337,23 @@ impl View {
         })
     }
 
-    /// The widgets of `row` drawn: each a ground and its words, the last at the end of its line cut
-    /// where the room ends.
+    /// How far across the page (its x) the hint at the end of `row` goes, the text starting at
+    /// `origin_x`; the least number where the row has none.
+    pub(super) fn hint_right(&self, row: &Row, origin_x: f32) -> f32 {
+        let ends = |placed: &Placed| placed.widget.side == WidgetSide::End;
+        if !row.last || !row.shaped.widgets.iter().any(ends) {
+            return f32::MIN;
+        }
+        self.widget_boxes(row)
+            .iter()
+            .filter(|found| found.placed.widget.side == WidgetSide::End)
+            .map(|found| found.rect.right() + origin_x - self.text_x())
+            .fold(f32::MIN, f32::max)
+    }
+
+    /// The widgets of `row` drawn: each a ground and its words, the last at the end of its line
+    /// thinning out where the room ends if the room's text does and cut there with an ellipsis if
+    /// it does not.
     pub(super) fn paint_widgets(
         &self,
         row: &Row,
@@ -348,7 +363,8 @@ impl View {
         out: &mut Vec<Paint>,
     ) {
         // Where the room ends, in the content (it is scrolled across by `scroll.x`).
-        let room_right = self.scroll.x + self.room.w - self.pad;
+        let room_right = self.scroll.x + self.room.w - self.pad_right();
+        let fades = !self.wrap && self.options.fade.clamp(0.0, 64.0) > 0.0;
         for found in self.widget_boxes(row) {
             let widget = &found.placed.widget;
             let group = self.group_of(widget);
@@ -356,7 +372,7 @@ impl View {
             // Back from the content's pixels to the page's (the text's origin and the row's top).
             let (dx, dy) = (
                 origin_x - self.text_x(),
-                y - (self.pad + self.y_of(row.index)),
+                y - (self.pad_top() + self.y_of(row.index)),
             );
             let rect = found.rect.translate(dx, dy);
             let fade = |color: Color| color.faded(slot.opacity);
@@ -389,13 +405,17 @@ impl View {
                 };
                 let (content_x, content_right) = (span.x, span.right());
                 let span = span.translate(dx, dy);
-                let (Some(color), true) = (part.color.or(base), content_x < room_right + self.pad)
-                else {
+                let (Some(color), true) = (
+                    part.color.or(base),
+                    content_x < room_right + self.pad_right(),
+                ) else {
                     continue;
                 };
                 let mut text: String = part.text.chars().take(limits::WIDGET_TEXT).collect();
-                // A widget at a line's end goes as far as the room does, and ends in "…".
-                if end && content_right > room_right {
+                // A widget at a line's end goes as far as the room does: in an editor that fades it
+                // is cut where its line is (it thins out with the text, and is cut plainly on the
+                // line of a caret at that edge), and in one that does not it ends in "…".
+                if end && content_right > room_right && !fades {
                     let each = span.w / text.chars().count().max(1) as f32;
                     let fit = ((room_right - content_x) / each.max(0.1)).floor() as usize;
                     text = text.chars().take(fit.saturating_sub(1)).collect::<String>() + "…";

@@ -50,7 +50,7 @@
   "components/input": {
     "bleed": false,
     "diagnostics": [],
-    "height": 102.0,
+    "height": 138.0,
     "width": 400.0
   },
   "components/kbd": {
@@ -155,10 +155,40 @@
     "height": 173.5,
     "width": 400.0
   },
+  "elements/div-baseline": {
+    "bleed": false,
+    "diagnostics": [],
+    "height": 205.0,
+    "width": 420.0
+  },
+  "elements/div-outline": {
+    "bleed": false,
+    "diagnostics": [],
+    "height": 112.0,
+    "width": 420.0
+  },
+  "elements/div-scroll-link": {
+    "bleed": false,
+    "diagnostics": [],
+    "height": 160.0,
+    "width": 576.0
+  },
   "elements/editor": {
     "bleed": false,
     "diagnostics": [],
     "height": 220.0,
+    "width": 540.0
+  },
+  "elements/editor-box": {
+    "bleed": false,
+    "diagnostics": [],
+    "height": 260.0,
+    "width": 540.0
+  },
+  "elements/editor-fade": {
+    "bleed": false,
+    "diagnostics": [],
+    "height": 160.0,
     "width": 520.0
   },
   "elements/image": {
@@ -190,6 +220,12 @@
     "diagnostics": [],
     "height": 195.0,
     "width": 380.0
+  },
+  "elements/text-fade": {
+    "bleed": false,
+    "diagnostics": [],
+    "height": 109.5,
+    "width": 420.0
   },
   "kit/counter": {
     "bleed": false,

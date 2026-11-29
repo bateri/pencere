@@ -2,8 +2,8 @@
 //! and what the draw list holds. The host's measuring is a fixed-width stand-in.
 
 use crate::{
-    Align, Clip, Color, DrawList, Family, FieldKind, Font, Id, Measure, Metrics, Paint, Point,
-    Rect, Rgba, Role, Round, Size, Source, Track, div, layout, spacer, spark, text,
+    Align, Clip, Color, DrawList, FadeEdge, Family, FieldKind, Font, Id, Measure, Metrics, Paint,
+    Point, Rect, Rgba, Role, Round, Size, Source, Track, div, layout, spacer, spark, text,
 };
 
 /// Every character is `0.5 × size` wide and the line `1.25 × size` tall: round numbers.
@@ -14,6 +14,7 @@ impl Measure for Fixed {
         Metrics {
             width: text.chars().count() as f32 * font.size * 0.5,
             height: font.size * 1.25,
+            ascent: font.size,
         }
     }
 }
@@ -212,6 +213,48 @@ fn a_line_that_may_be_cut_ends_in_an_ellipsis_where_it_does_not_fit() {
     let run = runs(&list)[0];
     assert_eq!(run.text, "abcdefg\u{2026}");
     assert_eq!(run.clip.rect.w, 50.0, "and it stays in its box");
+}
+
+/// A line that thins out where it does not fit is whole, has no "…", starts at the start of its box
+/// whatever its align, and carries the soft edge in the clip of its words; one that fits has none.
+#[test]
+fn a_line_that_may_thin_out_is_whole_and_its_clip_fades_at_the_end_of_its_box() {
+    let root = div().row().child(
+        text("abcdefghijklmnop")
+            .truncate_fade()
+            .align(Align::Center)
+            .w(50.0),
+    );
+    let list = paint(root, 200.0, 20.0, 1.0);
+    let run = runs(&list)[0];
+    assert_eq!(
+        run.text, "abcdefghijklmnop",
+        "no ellipsis, nothing taken off"
+    );
+    assert_eq!(run.origin.x, 0.0, "the end is what is cut");
+    assert_eq!(run.clip.rect.w, 50.0, "it stays in its box");
+    let fade = run.clip.fade.expect("the soft edge");
+    assert_eq!(fade.rect, Rect::new(0.0, 0.0, 50.0, 20.0));
+    assert_eq!(
+        fade.widths,
+        [0.0, 0.0, 25.0, 0.0],
+        "two letters' widths of its size"
+    );
+    // A box narrower than the fade is faded all across; a line that fits is not faded at all.
+    let root = div()
+        .row()
+        .child(text("abcdefghijklmnop").truncate_fade().w(10.0))
+        .child(text("abc").truncate_fade().w(50.0));
+    let list = paint(root, 200.0, 20.0, 1.0);
+    let both = runs(&list);
+    assert_eq!(both[0].clip.fade.map(|fade| fade.widths[2]), Some(10.0));
+    assert_eq!(both[1].text, "abc");
+    assert_eq!(both[1].clip.fade, None);
+    // The ellipsis is still what `truncate` does.
+    let root = div()
+        .row()
+        .child(text("abcdefghijklmnop").truncate().w(50.0));
+    assert_eq!(runs(&paint(root, 200.0, 20.0, 1.0))[0].clip.fade, None);
 }
 
 #[test]
@@ -2184,6 +2227,7 @@ fn a_rounded_box_that_clips_cuts_at_its_padding_box_with_the_inner_radius() {
                 rect: inner,
                 radii: [8.0; 4]
             }),
+            fade: None,
         }
     );
     // The same at twice the scale: the border and the radius are pixels of that scale.
@@ -2340,6 +2384,59 @@ fn a_press_in_a_corner_that_is_cut_is_not_a_press_in_what_is_there() {
     assert_eq!(at(1.0, 59.0), None);
 }
 
+/// What is hovered, picked up and dropped on follows the corners that are cut as a press does: where
+/// nothing is drawn nothing answers.
+#[test]
+fn what_is_hovered_picked_up_and_dropped_on_is_not_in_a_corner_that_is_cut() {
+    let root = div().child(
+        div().size(100.0, 60.0).rounded(20.0).clip().child(
+            div()
+                .id(Id::new(8))
+                .carry(crate::Carry::text("card"))
+                .drop_target(Id::new(8))
+                .size(100.0, 60.0),
+        ),
+    );
+    let laid = layout(root, Size::new(200.0, 200.0), 1.0, &mut Fixed);
+    let at = |x: f32, y: f32| Point::new(x, y);
+    assert_eq!(laid.ids_at(at(50.0, 30.0)), vec![Id::new(8)]);
+    assert!(laid.carry_at(at(50.0, 30.0)).is_some());
+    assert_eq!(laid.drop_target(at(50.0, 30.0)), Some(Id::new(8)));
+    assert_eq!(
+        laid.ids_at(at(10.0, 10.0)),
+        vec![Id::new(8)],
+        "inside the curve"
+    );
+    assert!(laid.ids_at(at(1.0, 1.0)).is_empty(), "the corner is cut");
+    assert!(laid.carry_at(at(1.0, 1.0)).is_none());
+    assert_eq!(laid.drop_target(at(1.0, 1.0)), None);
+    assert!(laid.ids_at(at(99.0, 59.0)).is_empty());
+}
+
+/// What a clip becomes when what was in a box that cut at its corners is carried into the box as it
+/// cuts now.
+#[test]
+fn a_clip_carried_into_a_box_takes_the_corners_the_box_has_now() {
+    let square = |x: f32, y: f32, w: f32, h: f32| Clip::new(Rect::new(x, y, w, h));
+    let rounded = |x: f32, y: f32, w: f32, h: f32, radius: f32| {
+        square(x, y, w, h).within(Rect::new(x, y, w, h), [radius; 4])
+    };
+    let was = rounded(0.0, 0.0, 100.0, 60.0, 20.0);
+    let now = rounded(0.0, 0.0, 100.0, 80.0, 10.0);
+    // Held by the box as it was: the box as it is now cuts it, at its rectangle and its corners.
+    let carried = was.carried_into(was, now, 0.0, 0.0);
+    assert_eq!(carried.rect, was.rect.intersect(now.rect), "cut at both");
+    assert_eq!(carried.round, now.round);
+    // A box inside it that rounds its own corners keeps them, moved with the thing.
+    let inner = rounded(10.0, 10.0, 30.0, 30.0, 5.0);
+    let carried = inner.carried_into(was, now, 4.0, 2.0);
+    assert_eq!(carried.rect, Rect::new(14.0, 12.0, 30.0, 30.0));
+    assert_eq!(carried.round, inner.translate(4.0, 2.0).round);
+    // Where the box now is square, nothing rounds what it held.
+    let carried = was.carried_into(was, square(0.0, 0.0, 100.0, 80.0), 0.0, 0.0);
+    assert_eq!(carried.round, None);
+}
+
 #[test]
 fn a_clip_says_where_it_lets_a_point_be_with_its_corners() {
     let clip = Clip::new(Rect::new(0.0, 0.0, 40.0, 40.0))
@@ -2353,6 +2450,66 @@ fn a_clip_says_where_it_lets_a_point_be_with_its_corners() {
     assert_eq!(
         Clip::new(Rect::new(1.0, 2.0, 3.0, 4.0)),
         Rect::new(1.0, 2.0, 3.0, 4.0)
+    );
+}
+
+/// A soft edge is the innermost box's, is carried and moved with what it is of, and does not make the
+/// clip let less of the pointer through.
+#[test]
+fn a_clip_with_a_soft_edge_keeps_the_innermost_one_and_moves_with_its_box() {
+    let text = Rect::new(20.0, 0.0, 100.0, 20.0);
+    let clip = Clip::new(Rect::new(0.0, 0.0, 200.0, 20.0));
+    let faded = clip.faded(text, [0.0, 0.0, 22.0, 0.0]);
+    assert_eq!(
+        faded.fade,
+        Some(FadeEdge {
+            rect: text,
+            widths: [0.0, 0.0, 22.0, 0.0]
+        })
+    );
+    assert_ne!(faded, clip, "it is not the clip it was cut from");
+    assert_ne!(faded, clip.rect, "and it is no plain rectangle");
+    // Nothing to fade leaves what was there; cutting it further leaves its box where it was.
+    assert_eq!(faded.faded(text, [0.0; 4]), faded);
+    assert_eq!(
+        faded.intersect(Rect::new(0.0, 0.0, 50.0, 10.0)).fade,
+        faded.fade
+    );
+    let inner = faded.faded(Rect::new(0.0, 0.0, 30.0, 20.0), [5.0, 0.0, 0.0, 0.0]);
+    assert_eq!(
+        inner.fade.map(|fade| fade.widths),
+        Some([5.0, 0.0, 0.0, 0.0])
+    );
+    // Moved with the thing it is of, and carried into the box as it is now cut: the box's own is
+    // the box's now, and one a box inside it put on stays.
+    let moved = faded.translate(3.0, 4.0);
+    assert_eq!(
+        moved.fade.map(|fade| fade.rect),
+        Some(text.translate(3.0, 4.0))
+    );
+    let now = clip.faded(text, [0.0, 0.0, 10.0, 0.0]);
+    assert_eq!(faded.carried_into(faded, now, 0.0, 0.0).fade, now.fade);
+    assert_eq!(
+        inner.carried_into(faded, now, 1.0, 0.0).fade,
+        inner.translate(1.0, 0.0).fade
+    );
+    // What is around does not take the pointer's place away.
+    assert!(faded.contains(115.0, 10.0));
+    // The cover: nothing at the edge, all of it a width in, the two edges multiplied in a corner.
+    let fade = faded.fade.expect("a fade");
+    assert_eq!(fade.cover(120.0, 10.0), 0.0);
+    assert_eq!(fade.cover(109.0, 10.0), 0.5);
+    assert_eq!(fade.cover(98.0, 10.0), 1.0);
+    assert_eq!(fade.cover(40.0, 10.0), 1.0, "no edge fades at the left");
+    let corner = FadeEdge {
+        rect: Rect::new(0.0, 0.0, 100.0, 100.0),
+        widths: [10.0, 10.0, 0.0, 0.0],
+    };
+    assert_eq!(corner.cover(5.0, 5.0), 0.25);
+    assert_eq!(
+        faded.cover(109.0, 10.0),
+        0.5,
+        "the clip says what its edge lets be"
     );
 }
 

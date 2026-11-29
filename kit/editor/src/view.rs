@@ -267,6 +267,9 @@ pub(crate) struct View {
     /// How wide the gutter is, and the room kept around the text, pixels.
     pub gutter: f32,
     pub pad: f32,
+    /// The room the element has in its padding box before the text on each side, pixels: left,
+    /// above, right, below. It goes before the editor's own padding and scrolls with the text.
+    pub inset: [f32; 4],
     /// What the page said of the room, held to what an editor takes: its rows, caret, gutter and
     /// colours.
     pub options: EditorOptions,
@@ -289,8 +292,9 @@ pub(crate) struct View {
     /// What `tops` was counted for.
     counted: Option<Counted>,
     /// The gaps kept open for the page, in order of their lines: the line each is after, how tall
-    /// it is (pixels, as the page said) and its name.
-    zones: Vec<(usize, f32, Id)>,
+    /// it is (pixels: as the page said, or as many rows as it said), its name, and whether the page
+    /// said it in rows.
+    zones: Vec<(usize, f32, Id, bool)>,
     /// How many rows of gaps are after each line that has any (a line folded away has none).
     zone_rows: HashMap<usize, usize>,
     /// How much higher than `index * row` the rows of each line are drawn (pixels, from the top of
@@ -329,6 +333,7 @@ impl Default for View {
             gutter_shown: true,
             gutter: 0.0,
             pad: 4.0,
+            inset: [0.0; 4],
             options: EditorOptions::default(),
             mods: Mods::default(),
             pointer_char: None,
@@ -403,7 +408,9 @@ impl View {
         {
             self.counted = None;
         }
-        if (room.pixels.w - self.room.w).abs() > 0.5 && room.options.wrap {
+        if ((room.pixels.w - self.room.w).abs() > 0.5 || room.inset != self.inset)
+            && room.options.wrap
+        {
             self.counted = None;
         }
         self.color = room.color;
@@ -411,33 +418,54 @@ impl View {
         self.wrap = room.options.wrap;
         self.gutter_shown = room.options.gutter;
         self.room = room.pixels;
+        self.inset = room.inset;
         self.options = options;
+    }
+
+    /// The room before the first row, pixels: the editor's padding and the element's.
+    pub fn pad_top(&self) -> f32 {
+        self.pad + self.inset[1]
+    }
+
+    /// The room under the last row.
+    pub fn pad_bottom(&self) -> f32 {
+        self.pad + self.inset[3]
+    }
+
+    /// The room before the text, past the gutter.
+    pub fn pad_left(&self) -> f32 {
+        self.pad + self.inset[0]
+    }
+
+    /// The room after the longest line, and the room a row that wraps leaves at the end.
+    pub fn pad_right(&self) -> f32 {
+        self.pad + self.inset[2]
     }
 
     /// Where the text starts across the content, pixels: past the gutter.
     pub fn text_x(&self) -> f32 {
         if self.gutter_shown {
-            self.gutter + self.pad
+            self.gutter + self.pad_left()
         } else {
-            self.pad
+            self.pad_left()
         }
     }
 
     /// How wide the text of a row may be before it wraps, pixels.
     fn text_width(&self) -> f32 {
-        (self.room.w - self.text_x() - self.pad).max(self.space * 4.0)
+        (self.room.w - self.text_x() - self.pad_right()).max(self.space * 4.0)
     }
 
     /// How large the content is.
     pub fn content(&self) -> Size {
         let rows = self.tops.last().copied().unwrap_or(1).max(1);
-        let height = self.y_of(rows) + 2.0 * self.pad;
+        let height = self.y_of(rows) + self.pad_top() + self.pad_bottom();
         let width = if self.wrap {
             self.room.w
         } else {
             let widest =
                 self.widest.map_or(0, |(_, chars)| chars) as f32 * self.digit.max(self.space);
-            self.text_x() + widest.max(self.measured) + self.pad + self.space
+            self.text_x() + widest.max(self.measured) + self.pad_right() + self.space
         };
         Size::new(width, height)
     }
@@ -562,13 +590,19 @@ impl View {
                 .find(|(first, last)| line >= *first && line <= *last)
                 .copied()
         };
-        let mut zones: Vec<(usize, f32, Id)> = if self.row > 0.0 {
+        let mut zones: Vec<(usize, f32, Id, bool)> = if self.row > 0.0 {
             buffer
                 .zones()
                 .into_iter()
                 .filter_map(|(line, zone)| {
                     let most = limits::ZONE_ROWS as f32 * self.row;
-                    let height = (zone.height.max(0.0) * self.scale).min(most);
+                    // The rows the page said are as tall as the editor's rows are now, whatever the
+                    // text's size, the zoom and the line height make of them.
+                    let height = match zone.rows {
+                        Some(rows) => f32::from(rows) * self.row,
+                        None => zone.height.max(0.0) * self.scale,
+                    }
+                    .min(most);
                     let attach = match zone.side {
                         ZoneSide::Below => line,
                         ZoneSide::Above => {
@@ -585,21 +619,21 @@ impl View {
                             before.unwrap_or(HEAD)
                         }
                     };
-                    Some((attach, height, zone.id))
+                    Some((attach, height, zone.id, zone.rows.is_some()))
                 })
                 .collect()
         } else {
             Vec::new()
         };
         // Those of a line are in the order of their lines, below before above.
-        zones.sort_by_key(|(attach, _, _)| *attach);
+        zones.sort_by_key(|(attach, _, _, _)| *attach);
         let key = (
             buffer.version(),
             hidden.clone(),
             self.text_width().round() as u32,
             zones
                 .iter()
-                .map(|(line, height, id)| (*line, height.to_bits(), *id))
+                .map(|(line, height, id, _)| (*line, height.to_bits(), *id))
                 .collect::<Vec<_>>(),
         );
         if self.counted.as_ref() == Some(&key) {
@@ -611,7 +645,7 @@ impl View {
         // A line's gaps are as tall as the page said, one after the other; they take the rows that
         // hold them, and what is left of the last is taken back below.
         let mut heights: HashMap<usize, f32> = HashMap::new();
-        for (line, height, _) in &zones {
+        for (line, height, _, _) in &zones {
             *heights.entry(*line).or_default() += height;
         }
         let mut shown_gaps = HashMap::new();
@@ -678,13 +712,16 @@ impl View {
     pub fn zone_boxes(&self) -> Vec<(Id, Rect)> {
         let mut out = Vec::new();
         let mut last: Option<(usize, f32)> = None;
-        for (line, height, id) in &self.zones {
+        for (line, height, id, _) in &self.zones {
             if *line == HEAD {
                 let used = match last {
                     Some((at, used)) if at == HEAD => used,
                     _ => 0.0,
                 };
-                out.push((*id, Rect::new(0.0, self.pad + used, self.room.w, *height)));
+                out.push((
+                    *id,
+                    Rect::new(0.0, self.pad_top() + used, self.room.w, *height),
+                ));
                 last = Some((HEAD, used + height));
                 continue;
             }
@@ -705,6 +742,21 @@ impl View {
             last = Some((*line, used + height));
         }
         out
+    }
+
+    /// The gaps the page said in rows, each by its name and how tall it is, pixels
+    /// ([`Measure::zone_heights`]).
+    pub fn zone_heights(&self) -> Vec<(Id, f32)> {
+        self.zones
+            .iter()
+            .filter(|(_, _, _, rows)| *rows)
+            .map(|(_, height, id, _)| (*id, *height))
+            .collect()
+    }
+
+    /// How tall one row is, pixels; 0 until the room has been set.
+    pub fn row_height(&self) -> f32 {
+        self.row
     }
 
     /// How many rows there are.
@@ -755,10 +807,10 @@ impl View {
         self.scroll = scroll;
         for _ in 0..2 {
             self.count(buffer);
-            let first = self.row_at(scroll.y - self.pad);
+            let first = self.row_at(scroll.y - self.pad_top());
             // The rows in the room may be more than it is tall in rows: the gaps are taken back what
             // they are not tall.
-            let last = self.row_at(scroll.y - self.pad + self.room.h) + AROUND + 1;
+            let last = self.row_at(scroll.y - self.pad_top() + self.room.h) + AROUND + 1;
             let first = first.saturating_sub(AROUND);
             let mut rows = Vec::new();
             let mut line = self.line_at_row(first);
@@ -838,7 +890,7 @@ impl View {
         let (row, into) = self.row_of(buffer, at, measure)?;
         Some(Point::new(
             self.text_x() + row.caret_x(into),
-            self.pad + self.y_of(row.index),
+            self.pad_top() + self.y_of(row.index),
         ))
     }
 
@@ -848,7 +900,7 @@ impl View {
     pub fn caret_of(&self, buffer: &Buffer, at: usize, measure: &mut dyn Measure) -> Option<Rect> {
         let (row, into) = self.row_of(buffer, at, measure)?;
         let x = self.text_x() + row.caret_x(into);
-        let top = self.pad + self.y_of(row.index);
+        let top = self.pad_top() + self.y_of(row.index);
         let drawn = self.caret_box(buffer, &row, at, x, top);
         let (y, h) = self.caret_span(top);
         Some(Rect::new(drawn.x, y, drawn.w, h))
@@ -863,10 +915,10 @@ impl View {
         point: Point,
         measure: &mut dyn Measure,
     ) -> Option<usize> {
-        if self.row <= 0.0 || point.x < self.text_x() || point.y < self.pad {
+        if self.row <= 0.0 || point.x < self.text_x() || point.y < self.pad_top() {
             return None;
         }
-        let row = self.row_at(point.y - self.pad);
+        let row = self.row_at(point.y - self.pad_top());
         if row >= self.total() {
             return None;
         }
@@ -932,9 +984,9 @@ impl View {
     ) -> Option<Rect> {
         let (first, into) = self.row_of(buffer, from, measure)?;
         let x = self.text_x() + first.x(into);
-        let top = self.pad + self.y_of(first.index);
+        let top = self.pad_top() + self.y_of(first.index);
         let (last, last_into) = self.row_of(buffer, to.max(from), measure)?;
-        let bottom = self.pad + self.y_of(last.index) + self.row;
+        let bottom = self.pad_top() + self.y_of(last.index) + self.row;
         let end = if last.index == first.index {
             self.text_x() + last.end_x(last_into)
         } else {
@@ -983,7 +1035,7 @@ impl View {
     /// The place under `point` (pixels of the content): on the row it is on (the first or the last
     /// where it is above or below them all), the boundary nearest it across.
     pub fn place_at(&self, buffer: &Buffer, point: Point, measure: &mut dyn Measure) -> usize {
-        let row = self.row_at(point.y - self.pad);
+        let row = self.row_at(point.y - self.pad_top());
         self.place_on_row(buffer, row.min(self.total() - 1), point.x, measure)
     }
 
@@ -1023,7 +1075,7 @@ impl View {
 
     /// The lines whose rows are in view (the first and the last), scrolled as the view is.
     pub fn lines_in_view(&self) -> (usize, usize) {
-        let top = self.scroll.y - self.pad;
+        let top = self.scroll.y - self.pad_top();
         let bottom = top + self.room.h;
         let shown = |row: &&Row| {
             let y = self.y_of(row.index);
@@ -1055,7 +1107,7 @@ impl View {
     ) -> Vec<Paint> {
         let mut out = Vec::new();
         let fade = |color: Color| color.faded(slot.opacity);
-        let room = slot.rect;
+        let room = slot.padding_box;
         let gutter = Rect::new(
             room.x,
             room.y,
@@ -1070,7 +1122,7 @@ impl View {
         ));
         let gutter_clip = slot.clip.intersect(gutter);
         let origin_x = room.x + self.text_x() - slot.scroll.x;
-        let origin_y = room.y + self.pad - slot.scroll.y;
+        let origin_y = room.y + self.pad_top() - slot.scroll.y;
         let row_y = |row: &Row| origin_y + self.y_of(row.index);
         let quad = |rect: Rect, fill: Color, clip: Clip| {
             Paint::Quad(Quad {
@@ -1088,8 +1140,57 @@ impl View {
             y + self.row > room.y && y < room.bottom()
         };
         let rows: Vec<&Row> = self.rows.iter().filter(in_view).collect();
+        // Where a line runs on past the text it thins out at the edge it is cut at, instead of ending
+        // there: the right of the text, where a row of a room that does not wrap goes past it (the
+        // words, or the hint at the end of the line, which is as much of the line), and the left of it
+        // where the room is scrolled across. The gutter is not faded, nor is a room that wraps (it
+        // goes past nothing).
+        let text_room = Rect::new(room.x + gutter.w, room.y, room.w - gutter.w, room.h);
+        let soft = self.options.fade.clamp(0.0, 64.0) * self.scale;
+        let (left, right) = if !self.wrap && soft > 0.0 {
+            // A line that is a point over is as good as one that fits, as a text's is.
+            let passed = rows.iter().any(|row| {
+                origin_x + row.end_x(row.to) > text_room.right() + 1.0
+                    || self.hint_right(row, origin_x) > text_room.right() + 1.0
+            });
+            (
+                if origin_x < text_room.x - 0.5 {
+                    soft
+                } else {
+                    0.0
+                },
+                if passed { soft } else { 0.0 },
+            )
+        } else {
+            (0.0, 0.0)
+        };
+        let words_clip = text_clip.faded(text_room, [left, 0.0, right, 0.0]);
         let ranges = buffer.ranges();
         let main = buffer.main();
+        // The words of a row, cut as the rest of the text is, except at an edge a caret of the row is
+        // in the soft zone of: that edge cuts and does not thin out, so that what is typed there is
+        // not dimmed (a style sheet's `text-overflow` may be taken for `clip` while it is edited).
+        let words_clip_of = |row: &Row| {
+            if !focused || (left == 0.0 && right == 0.0) {
+                return words_clip;
+            }
+            let (mut at_left, mut at_right) = (left, right);
+            for range in ranges.iter().filter(|range| self.on_row(row, range.head)) {
+                let x = origin_x + row.caret_x(range.head - row.base);
+                // Only a caret that is in the room: one scrolled out of it has nothing to keep clear.
+                if (text_room.x..text_room.x + soft).contains(&x) {
+                    at_left = 0.0;
+                }
+                if x > text_room.right() - soft && x <= text_room.right() {
+                    at_right = 0.0;
+                }
+            }
+            if (at_left, at_right) == (left, right) {
+                words_clip
+            } else {
+                text_clip.faded(text_room, [at_left, 0.0, at_right, 0.0])
+            }
+        };
         let colors = &self.options.colors;
 
         // The line of the main caret: across the text, the gutter or both, as the page says.
@@ -1217,7 +1318,7 @@ impl View {
                 &line,
                 origin_x,
                 y,
-                text_clip,
+                words_clip_of(row),
                 &mut grounds,
                 slot,
                 &under,
@@ -2048,7 +2149,7 @@ impl View {
             (Some(first), Some(last)) => buffer.fold_lines(first, last),
             _ => Vec::new(),
         };
-        let origin_y = slot.rect.y + self.pad - slot.scroll.y;
+        let origin_y = slot.padding_box.y + self.pad_top() - slot.scroll.y;
         let numbers = self.cols.iter().find(|col| col.kind == Kind::Numbers);
         let folding = self.cols.iter().find(|col| col.kind == Kind::Folds);
         for row in rows.iter().filter(|row| row.from == 0) {
@@ -2140,12 +2241,12 @@ impl View {
 
     /// The bottom of line `line`'s own rows, pixels of the content.
     pub fn line_bottom(&self, line: usize) -> f32 {
-        self.pad + self.y_of(self.own_end(line))
+        self.pad_top() + self.y_of(self.own_end(line))
     }
 
     /// The top of line `line`, pixels of the content.
     pub fn line_top(&self, line: usize) -> f32 {
-        self.pad + self.y_of(self.tops.get(line).copied().unwrap_or(0))
+        self.pad_top() + self.y_of(self.tops.get(line).copied().unwrap_or(0))
     }
 
     /// The top of line `line` (pixels of the page, `origin_y` the content's top).
@@ -2263,7 +2364,7 @@ impl View {
         let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
             return;
         };
-        let origin_y = slot.rect.y + self.pad - slot.scroll.y;
+        let origin_y = slot.padding_box.y + self.pad_top() - slot.scroll.y;
         let lit = self
             .options
             .colors
@@ -2501,7 +2602,7 @@ impl View {
         }
         let s = self.scale.max(0.01);
         let total = self.y_of(self.total()).max(1.0);
-        let room = slot.rect;
+        let room = slot.padding_box;
         let width = (self.options.marks.ruler * s).round().max(3.0);
         let strip = room.right() - width - 2.0 * s;
         for (_, item) in marks {
@@ -2603,7 +2704,7 @@ impl View {
         if !self.gutter_shown || x < 0.0 || x >= self.gutter {
             return None;
         }
-        let row = self.row_at(y - self.pad);
+        let row = self.row_at(y - self.pad_top());
         // Below the last row there is no line, nor in a gap kept open for the page.
         if row >= self.total() {
             return None;

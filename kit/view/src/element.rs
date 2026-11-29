@@ -11,8 +11,8 @@
 use crate::BrowserOptions;
 use crate::edit::EditorOptions;
 use crate::style::{
-    Anchor, Border, Direction, Display, Gradient, Items, Justify, Length, Overflow, Shadow, Side,
-    Style, Track,
+    Anchor, Border, Direction, Display, Gradient, Items, Justify, Length, Overflow, Ring, Shadow,
+    Side, Style, Track, Truncate,
 };
 use crate::{AccessibleRole, Align, Color, Command, Family, Id, Motion, Path, Span, Tip};
 
@@ -120,6 +120,38 @@ pub enum Sort {
     Descending,
 }
 
+/// The group a box that scrolls goes with, and the way it goes ([`Element::scroll_link`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScrollLink {
+    /// The name the boxes that go together share.
+    pub name: Id,
+    pub axis: LinkAxis,
+}
+
+/// The way boxes that are linked go together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LinkAxis {
+    /// Down: they stand at the same offset down.
+    #[default]
+    Y,
+    /// Across.
+    X,
+    /// Both ways.
+    Both,
+}
+
+impl LinkAxis {
+    /// Whether the boxes go together down.
+    pub fn down(self) -> bool {
+        matches!(self, Self::Y | Self::Both)
+    }
+
+    /// Whether the boxes go together across.
+    pub fn across(self) -> bool {
+        matches!(self, Self::X | Self::Both)
+    }
+}
+
 /// What an element is to the pointer, the keyboard and a screen reader, apart from how it looks.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Meta {
@@ -143,6 +175,8 @@ pub struct Meta {
     /// The element is the content of the zone of this name in the editor it is a child of
     /// ([`Element::zone`]).
     pub zone: Option<Id>,
+    /// The box that scrolls goes with the others of this name ([`Element::scroll_link`]).
+    pub scroll_link: Option<ScrollLink>,
     /// How a change of the element moves instead of jumping ([`Element::motion`]).
     pub motion: Option<Motion>,
     /// What the host says of the element while the pointer rests on it ([`Element::tip`]).
@@ -715,6 +749,15 @@ impl Element {
         self.set(|s| s.items = Some(Items::Stretch))
     }
 
+    /// The children of a row stand on one baseline: the first line of words of each is on the same
+    /// line, whatever size its words are (a style sheet's `align-items: baseline`). A child with no
+    /// words in it (a picture, an empty box) has its bottom edge there, and in a column the children
+    /// are aligned to the start of the cross axis.
+    #[must_use]
+    pub fn items_baseline(self) -> Self {
+        self.set(|s| s.items = Some(Items::Baseline))
+    }
+
     /// The children start at the start of the main axis (the default).
     #[must_use]
     pub fn justify_start(self) -> Self {
@@ -1031,6 +1074,19 @@ impl Element {
         self.set(|s| s.zoom = Some(zoom))
     }
 
+    /// A box that scrolls ([`Element::scroll`]) that goes with the others that say the same `name`:
+    /// where one of them is scrolled (by the wheel, the trackpad, a bar, an ask of the page, a caret
+    /// brought into view) the others are scrolled to the same offset, at the same frame, along
+    /// `axis`. Each stops at its own end and the offset of the one that was moved is kept, so that they
+    /// stand together again where the one that was stopped can follow ([`crate::Scrolls`]). The
+    /// elastic pull past an end is the one the person holds alone. A box with no id does not scroll,
+    /// and so is linked to none.
+    #[must_use]
+    pub fn scroll_link(mut self, name: Id, axis: LinkAxis) -> Self {
+        self.meta.scroll_link = Some(ScrollLink { name, axis });
+        self
+    }
+
     /// Scrolled `x` across and `y` down, as the host puts it before it lays the page out
     /// ([`crate::Scrolls::apply`]): for the engine's tests.
     #[cfg(test)]
@@ -1081,6 +1137,27 @@ impl Element {
     #[must_use]
     pub fn rounded_corners(self, radii: [f32; 4]) -> Self {
         self.set(|s| s.radii = radii)
+    }
+
+    /// A ring `width` points thick around the box, over it and what is inside it, as a style sheet's
+    /// `outline` and `outline-offset`: its inner edge is `offset` points from the box's edge, so that
+    /// a ring of 2 at an offset of 1 stands 1 point clear of the box, and one at `-width` is inside
+    /// the box's edge. Its corners follow the box's (the inner edge has the box's radius and the
+    /// offset, and none where the box has none). It takes no room, answers no press and is cut by the
+    /// boxes around the box, not by the box itself: a ring that is outside a box that clips is cut, so
+    /// a page puts it inside. It is drawn at the end of its layer (the page, or the overlay it is
+    /// in), over the boxes that come after its box, and at the end of the box around it that clips or
+    /// scrolls where there is one, under that box's scroll bars.
+    #[must_use]
+    pub fn outline(self, width: f32, color: impl Into<Color>, offset: f32) -> Self {
+        let color = color.into();
+        self.set(|s| {
+            s.outline = Some(Ring {
+                width,
+                color,
+                offset,
+            })
+        })
     }
 
     /// A soft shadow `(dx, dy)` away from the box, blurred over `blur`; points.
@@ -1152,7 +1229,14 @@ impl Element {
     /// A line of text that does not fit ends in "…" and is the first to give its room away.
     #[must_use]
     pub fn truncate(self) -> Self {
-        self.set(|s| s.truncate = true)
+        self.set(|s| s.truncate = Truncate::Ellipsis)
+    }
+
+    /// A line of text that does not fit is cut at the end of its box, where it thins out
+    /// ([`crate::FadeEdge`]) in place of the "…", and is the first to give its room away.
+    #[must_use]
+    pub fn truncate_fade(self) -> Self {
+        self.set(|s| s.truncate = Truncate::Fade)
     }
 
     /// The page of the file an image shows, from 1: a PDF has as many as it says, and the first is

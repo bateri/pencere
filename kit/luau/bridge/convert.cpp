@@ -207,7 +207,7 @@ int word(lua_State* L, int t, const char* name, const char* const* words, int co
 
 const char* const kDisplay[] = {"flex", "grid", "none"};
 const char* const kDirection[] = {"row", "column"};
-const char* const kItems[] = {"start", "center", "end", "stretch"};
+const char* const kItems[] = {"start", "center", "end", "stretch", "baseline"};
 const char* const kJustify[] = {"start", "center", "end", "between"};
 const char* const kOverflow[] = {"visible", "hidden", "scroll"};
 const char* const kFamily[] = {"system", "terminal"};
@@ -224,7 +224,8 @@ static_assert(PENCERE_VIEW_TYPES_DISPLAY_FLEX == 0 && PENCERE_VIEW_TYPES_DISPLAY
 static_assert(PENCERE_VIEW_TYPES_DIRECTION_ROW == 0 && PENCERE_VIEW_TYPES_DIRECTION_COLUMN == 1,
               "kDirection is the order of direction");
 static_assert(PENCERE_VIEW_TYPES_ITEMS_START == 0 && PENCERE_VIEW_TYPES_ITEMS_CENTER == 1 &&
-                  PENCERE_VIEW_TYPES_ITEMS_END == 2 && PENCERE_VIEW_TYPES_ITEMS_STRETCH == 3,
+                  PENCERE_VIEW_TYPES_ITEMS_END == 2 && PENCERE_VIEW_TYPES_ITEMS_STRETCH == 3 &&
+                  PENCERE_VIEW_TYPES_ITEMS_BASELINE == 4,
               "kItems is the order of items");
 static_assert(PENCERE_VIEW_TYPES_JUSTIFY_START == 0 && PENCERE_VIEW_TYPES_JUSTIFY_CENTER == 1 &&
                   PENCERE_VIEW_TYPES_JUSTIFY_END == 2 && PENCERE_VIEW_TYPES_JUSTIFY_BETWEEN == 3,
@@ -569,7 +570,7 @@ void read_style(lua_State* L, int s, pencere_view_types_style_t& out, Arenas& ar
     out.gap_y = number(L, s, "gap_y", 0.0f);
     out.grow = number(L, s, "grow", 0.0f);
     out.shrink = optional_number(L, s, "shrink");
-    int items = word(L, s, "items", kItems, 4, -1);
+    int items = word(L, s, "items", kItems, 5, -1);
     if (items >= 0) out.items = {true, (uint8_t)items};
     int justify = word(L, s, "justify", kJustify, 4, -1);
     if (justify >= 0) out.justify = {true, (uint8_t)justify};
@@ -617,6 +618,17 @@ void read_style(lua_State* L, int s, pencere_view_types_style_t& out, Arenas& ar
         lua_pop(L, 1);
     }
     lua_pop(L, 1);
+    get(L, s, "outline");
+    if (lua_type(L, -1) == LUA_TTABLE) {
+        int outline = lua_gettop(L);
+        out.outline.is_some = true;
+        out.outline.val.width = number(L, outline, "width", 0.0f);
+        out.outline.val.offset = number(L, outline, "offset", 0.0f);
+        lua_rawgetfield(L, outline, "color");
+        out.outline.val.color = color_at(L, lua_gettop(L));
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
     // A box that scrolls and lets the person zoom it: { min =, max =, smart =, wheel = }.
     get(L, s, "zoom");
     if (lua_type(L, -1) == LUA_TTABLE) {
@@ -652,7 +664,18 @@ void read_style(lua_State* L, int s, pencere_view_types_style_t& out, Arenas& ar
         if (align >= 0) out.text.align = {true, (uint8_t)align};
     }
     lua_pop(L, 1);
-    out.truncate = flag(L, s, "truncate");
+    // false or nothing: no; "fade": it thins out at the end of its box; anything else that is so: "...".
+    static_assert(PENCERE_VIEW_TYPES_TEXT_TRUNCATE_NONE == 0 && PENCERE_VIEW_TYPES_TEXT_TRUNCATE_ELLIPSIS == 1 &&
+                      PENCERE_VIEW_TYPES_TEXT_TRUNCATE_FADE == 2,
+                  "text-truncate is none, ellipsis, fade");
+    get(L, s, "truncate");
+    if (lua_type(L, -1) == LUA_TSTRING && strcmp(lua_tostring(L, -1), "fade") == 0) {
+        out.truncate = PENCERE_VIEW_TYPES_TEXT_TRUNCATE_FADE;
+    } else {
+        out.truncate = lua_toboolean(L, -1) != 0 ? PENCERE_VIEW_TYPES_TEXT_TRUNCATE_ELLIPSIS
+                                                 : PENCERE_VIEW_TYPES_TEXT_TRUNCATE_NONE;
+    }
+    lua_pop(L, 1);
 }
 
 // --- The tree --------------------------------------------------------------------------------
@@ -1427,7 +1450,7 @@ static_assert(PENCERE_VIEW_TYPES_EDITOR_MATCHES_NONE == 0 && PENCERE_VIEW_TYPES_
 
 // `meta.editor`: { wrap =, tab_width =, hard_tabs =, gutter =, read_only =, input = "editor" | "page",
 // hint = "words", comment = "--" | { line =, block = }, pairs = "()[]{}", indent = { increase =,
-// decrease = }, folds = "page" | "indent", line_height =, padding =, scroll_margin =,
+// decrease = }, folds = "page" | "indent", line_height =, padding =, fade =, scroll_margin =,
 // numbers = "absolute" | "relative" | "hidden", current_line = "text" | "gutter" | "all",
 // whitespace = "none" | "boundary" | "selection" | "trailing" | "all", indent_guides =,
 // matches = "none" | "selection" | "word" (true is "selection"),
@@ -1461,6 +1484,7 @@ pencere_view_types_editor_options_t editor_options_at(lua_State* L, int t, Arena
     out.folds = (uint8_t)word(L, t, "folds", kFolds, 2, 0);
     out.line_height = optional_number(L, t, "line_height");
     out.padding = optional_number(L, t, "padding");
+    out.fade = optional_number(L, t, "fade");
     view_option_f32_t margin = optional_number(L, t, "scroll_margin");
     if (margin.is_some) {
         out.scroll_margin.is_some = true;
@@ -1759,6 +1783,17 @@ void flatten(lua_State* L, int element, Flat& flat, int depth) {
         if (!lua_isnil(L, -1)) {
             nodes.ptr[at].zone.is_some = true;
             nodes.ptr[at].zone.val = id_of(L, lua_gettop(L));
+        }
+        lua_pop(L, 1);
+        get(L, meta, "scroll_link");
+        if (lua_type(L, -1) == LUA_TTABLE) {
+            int link = lua_gettop(L);
+            get(L, link, "name");
+            nodes.ptr[at].scroll_link.is_some = true;
+            nodes.ptr[at].scroll_link.val.name = id_of(L, lua_gettop(L));
+            lua_pop(L, 1);
+            static const char* const kLinkAxes[] = {"y", "x", "both"};
+            nodes.ptr[at].scroll_link.val.axis = (uint8_t)word(L, link, "axis", kLinkAxes, 3, 0);
         }
         lua_pop(L, 1);
         get(L, meta, "label");
@@ -3296,6 +3331,20 @@ pencere_view_types_decoration_t decoration_at(lua_State* L, int t) {
     if (!lua_isnil(L, -1)) {
         out.mark.tag = PENCERE_VIEW_TYPES_MARK_ZONE;
         out.mark.val.zone.id = id_of(L, lua_gettop(L));
+        lua_pop(L, 1);
+        // The rows a zone is as tall as, or the height in points: one of the two.
+        get(L, t, "rows");
+        if (!lua_isnil(L, -1)) {
+            get(L, t, "height");
+            bool both = !lua_isnil(L, -1);
+            lua_pop(L, 1);
+            if (both) luaL_error(L, "a zone is as tall as its rows or its height: give it rows or a height, not both");
+            double given = lua_type(L, -1) == LUA_TNUMBER ? lua_tonumber(L, -1) : 0.0;
+            if (!(given >= 1.0 && given <= 200.0 && given == (double)(uint32_t)given)) {
+                luaL_error(L, "the rows of a zone are a whole number from 1 to 200");
+            }
+            out.mark.val.zone.rows = {true, (uint16_t)given};
+        }
         lua_pop(L, 1);
         out.mark.val.zone.height = number(L, t, "height", 0.0f);
         static const char* const kZoneSides[] = {"below", "above"};

@@ -12,7 +12,7 @@ An **editor** (`pencere.editor(id, options)`) is the host's, as a text field is.
 - folding;
 - the drawing of its lines.
 
-The room scrolls as a box that scrolls does (`pencere.layout.scroll_to(id, …)` scrolls it). The box's fill and border are the page's.
+The room scrolls as a box that scrolls does (`pencere.layout.scroll_to(id, …)` scrolls it). The box's fill and border are the page's. Two editors, or an editor and a box, that say the same `scroll_link` scroll together ([Layout and scrolling](layout.md#boxes-that-scroll-together)).
 
 ### The options of an editor
 
@@ -70,8 +70,9 @@ How an editor looks is the page's to say, and what it leaves out is the editor's
 
 ### The room and the gutter
 
-- `line_height`: how tall a row is, times the font's size (1 to 3). The text is in its middle, with a point at least above and below. Default: 1.6.
-- `padding`: the room kept around the text, points (0 to 64). Default: 4.
+- `line_height`: how tall a row is, times the font's size (1 to 3). The text is in its middle, with a point at least above and below. Default: 1.6. How tall the row comes to, in points, is `pencere.layout.scroll_extent(id).row`: nil until the editor has been laid out, and not told again when the row changes (the zoom, the text's size or the `line_height`), so a page that needs a height in rows says it in rows (a zone's `rows`, [Marks, zones and searches](editor-marks.md#zones)) and does not work one out.
+- `padding`: the room kept around the text, points (0 to 64). Default: 4. It is inside the element's own padding: an editor in an element with a border and a padding has its room in the padding box (it draws and cuts there, and the gutter stands at its left edge), and its text starts past the element's padding and then its own. The element's padding scrolls with the text, on every side, and a line that wraps wraps inside the content box less the editor's padding (`pencere.has("layout.replaced_content_box")`).
+- `fade`: how far in from the edge of the text a line that does not fit thins out, points (0 to 64; 0 cuts it where the text ends). At the right of the text where a line of a room that does not wrap goes past it, and at its left where the room is scrolled across and a line starts before it; the gutter is not faded, nor are the carets, the line of the caret or a selection's ground, and a room that wraps has nothing to thin out. A hint at the end of a line (`widget`, `side = "end"`) is a part of its line: where it goes past the room it thins out with the text (and a line whose text fits but whose hint does not thins out too). The line a caret is on is cut but not thinned at an edge the caret is within `fade` points of, so that what is typed there is not dimmed; the other lines thin out as they did. Default: 22. `pencere.has("editor.fade")`.
 - `scroll_margin`: the rows kept between the caret and the top or the bottom of the room when the editor scrolls to the caret (at most half the rows in view). Default: 0.
 - `numbers`: what the numbers of the lines count:
   - `"absolute"`;

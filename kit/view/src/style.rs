@@ -60,12 +60,33 @@ pub enum Direction {
     Column,
 }
 
+/// What becomes of a line of text that does not fit its box (`truncate`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Truncate {
+    /// It runs past its box.
+    #[default]
+    No,
+    /// It is cut where the box ends and ends in "…".
+    Ellipsis,
+    /// It is cut at the box's end where it thins out, with no "…" ([`crate::FadeEdge`]).
+    Fade,
+}
+
+impl Truncate {
+    /// Whether a line that does not fit is cut, whichever way.
+    pub fn cuts(self) -> bool {
+        self != Self::No
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Items {
     Start,
     Center,
     End,
     Stretch,
+    /// The children of a row stand on the same baseline, that of their first line of words.
+    Baseline,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +113,15 @@ pub enum Overflow {
 pub struct Border {
     pub width: f32,
     pub color: Color,
+}
+
+/// A ring around a box, drawn over the box and what is inside it, that takes no room: `width`
+/// thick, its inner edge `offset` from the box's edge (less than nothing: inside it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ring {
+    pub width: f32,
+    pub color: Color,
+    pub offset: f32,
 }
 
 /// A soft shadow: the box's silhouette moved by `(dx, dy)` and blurred over `blur`, never
@@ -253,6 +283,8 @@ pub struct Style {
     /// Top-left, top-right, bottom-right, bottom-left; points.
     pub radii: [f32; 4],
     pub shadow: Option<Shadow>,
+    /// A ring over the box that takes no room and answers no press.
+    pub outline: Option<Ring>,
     /// How much of the element shows with everything inside it, `0.0..=1.0`: each thing it draws
     /// is that much fainter. `None` is all of it.
     pub opacity: Option<f32>,
@@ -263,6 +295,6 @@ pub struct Style {
     /// it is). Of no other element.
     pub scale: Option<f32>,
     pub text: TextStyle,
-    /// A line that does not fit ends in "…" and gives its room away first.
-    pub truncate: bool,
+    /// A line that does not fit is cut, ends in "…" or thins out, and gives its room away first.
+    pub truncate: Truncate,
 }

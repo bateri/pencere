@@ -108,6 +108,7 @@ impl Measure for Fixed {
         Metrics {
             width: characters * self.advance,
             height: self.line,
+            ascent: self.line * 0.8,
         }
     }
 }
@@ -1893,6 +1894,14 @@ impl<P: Peer> Headless<P> {
             .ok_or_else(|| Error::NoSuch(name.to_owned()))
     }
 
+    /// How far the box named `name` scrolls and how far it is scrolled, as of the last frame; for an
+    /// editor, how tall its row is. None where there is no such box, or it does not scroll.
+    pub fn scroll_extent(&self, name: &str) -> Option<pencere_view::Extent> {
+        self.page
+            .laid()
+            .and_then(|laid| laid.scroll_extent(Id::named(name)))
+    }
+
     /// The box named `name` scrolled down to `y` points, as the wheel over it takes it there.
     ///
     /// # Errors
@@ -2440,7 +2449,7 @@ impl<P: Peer> Headless<P> {
     /// `fonts` (the page laid out with the same, [`Opening::measure`], for its words to fill their
     /// boxes; [`crate::shot::Fonts::none`] draws each character as a box, the same on every
     /// machine), in a dark terminal's colours. The host's text fields are drawn over the page as a
-    /// system's are: what each holds in the terminal's face at the kit's text size (a secret as
+    /// system's are: what each holds in the font of its element (`Field::font`; a secret as
     /// dots), or its hint, quiet, where it holds nothing; what is selected in it, and the caret of
     /// the one that has the keyboard.
     ///
@@ -2481,7 +2490,6 @@ impl<P: Peer> Headless<P> {
             self.page.fields(),
             &self.seen.fields,
             focus,
-            self.page.placement().zoom,
             scale,
             fonts,
         ));

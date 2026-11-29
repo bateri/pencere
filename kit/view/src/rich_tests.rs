@@ -14,6 +14,7 @@ impl Measure for Fixed {
         Metrics {
             width: text.chars().count() as f32 * font.size * 0.5,
             height: font.size * 1.25,
+            ascent: font.size,
         }
     }
 }
@@ -118,6 +119,62 @@ fn a_text_of_many_looks_that_does_not_wrap_is_one_line_cut_to_fit_where_it_may_b
             .iter()
             .all(|run| run.origin.x + run.text.chars().count() as f32 * 5.0 <= 50.0)
     );
+}
+
+#[test]
+fn a_text_of_many_looks_that_may_thin_out_is_whole_and_its_parts_fade_at_the_end_of_the_box() {
+    // The same 50 pixels: the whole text is drawn, with no "…", cut at the box where it fades over
+    // two of its letters' widths (20); one that fits has no soft edge.
+    let laid = lay(
+        div().child(div().w(50.0).child(paragraph().truncate_fade())),
+        200.0,
+        200.0,
+    );
+    let list = laid.paint(&mut Fixed);
+    let words: String = runs(&list).iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(words, "one two, three four five");
+    for run in runs(&list) {
+        let fade = run.clip.fade.expect("the soft edge");
+        assert_eq!(fade.widths, [0.0, 0.0, 20.0, 0.0]);
+        assert_eq!(fade.rect.w, 50.0, "of the box it was cut at");
+    }
+    let laid = lay(
+        div().child(div().w(300.0).child(paragraph().truncate_fade())),
+        400.0,
+        200.0,
+    );
+    let list = laid.paint(&mut Fixed);
+    assert!(runs(&list).iter().all(|run| run.clip.fade.is_none()));
+}
+
+#[test]
+fn a_text_of_many_looks_that_thins_out_starts_at_the_start_of_its_box_whatever_its_align() {
+    // The line is 120 pixels in a box of 50, centred: its end is what is cut, so it is the start of it
+    // that is in the box.
+    let laid = lay(
+        div().child(
+            div()
+                .w(50.0)
+                .child(paragraph().truncate_fade().align(crate::Align::Center)),
+        ),
+        200.0,
+        200.0,
+    );
+    let list = laid.paint(&mut Fixed);
+    let first = runs(&list).first().map(|run| run.origin.x);
+    assert_eq!(first, Some(0.0));
+    // A line that fits is where its align puts it.
+    let laid = lay(
+        div().child(
+            div()
+                .w(300.0)
+                .child(paragraph().truncate_fade().align(crate::Align::End)),
+        ),
+        400.0,
+        200.0,
+    );
+    let list = laid.paint(&mut Fixed);
+    assert!(runs(&list).first().is_some_and(|run| run.origin.x > 100.0));
 }
 
 #[test]
@@ -261,4 +318,79 @@ fn line_breaks_in_a_text_of_many_looks_start_new_lines() {
         .map(|run| (run.text.as_str(), run.origin.y))
         .collect();
     assert_eq!(drawn, vec![("a", 0.0), ("b", 10.0)]);
+}
+
+/// Two faces that sit differently in their lines, as a system face and the terminal's do: at size 10
+/// the terminal's is 14 tall with its baseline 12 down (2 below it), the system's 12.5 tall with its
+/// baseline 8 down (4.5 below it).
+struct Faces;
+
+impl Measure for Faces {
+    fn measure(&mut self, font: &Font, text: &str) -> Metrics {
+        let (height, ascent) = if font.family == Family::Terminal {
+            (1.4, 1.2)
+        } else {
+            (1.25, 0.8)
+        };
+        Metrics {
+            width: text.chars().count() as f32 * font.size * 0.5,
+            height: height * font.size,
+            ascent: ascent * font.size,
+        }
+    }
+}
+
+/// Where each run of words stands on, from the top of the page: its top and the ascent of its font.
+fn standing(list: &DrawList) -> Vec<f32> {
+    runs(list)
+        .iter()
+        .map(|run| {
+            let ascent = if run.font.family == Family::Terminal {
+                12.0
+            } else {
+                8.0
+            };
+            run.origin.y + ascent
+        })
+        .collect()
+}
+
+#[test]
+fn the_parts_of_a_line_that_sit_differently_in_their_lines_stand_on_one_baseline() {
+    let text = rich([span("make "), span("check").family(Family::Terminal)])
+        .family(Family::System)
+        .text_size(10.0);
+    let laid = layout(div().child(text), Size::new(200.0, 100.0), 1.0, &mut Faces);
+    let list = laid.paint(&mut Faces);
+    let on = standing(&list);
+    assert_eq!(on.len(), 2, "{on:?}");
+    assert!((on[0] - on[1]).abs() < 0.01, "{on:?}");
+    // One piece is put down by what the other reaches higher.
+    let tops: Vec<f32> = runs(&list).iter().map(|run| run.origin.y).collect();
+    assert!((tops[0] - tops[1] - 4.0).abs() < 0.01, "{tops:?}");
+}
+
+#[test]
+fn a_line_is_as_high_as_its_parts_reach_above_the_baseline_and_below_it_and_a_row_stands_on_it() {
+    let root = div()
+        .row()
+        .items_baseline()
+        .child(
+            rich([span("make "), span("check").family(Family::Terminal)])
+                .family(Family::System)
+                .text_size(10.0),
+        )
+        .child(crate::text("beside").family(Family::System).text_size(10.0));
+    let laid = layout(root, Size::new(200.0, 100.0), 1.0, &mut Faces);
+    let boxes: Vec<Rect> = laid.rects().collect();
+    // 12 above the baseline (the terminal's face) and 4.5 below it (the system's): 16.5, where the
+    // taller of the faces is 14.
+    assert!((boxes[1].h - 16.5).abs() <= 0.5, "{:?}", boxes[1]);
+    let list = laid.paint(&mut Faces);
+    let on = standing(&list);
+    assert_eq!(on.len(), 3, "{on:?}");
+    assert!(
+        on.windows(2).all(|pair| (pair[0] - pair[1]).abs() <= 0.5),
+        "{on:?}"
+    );
 }

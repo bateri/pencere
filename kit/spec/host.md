@@ -19,6 +19,10 @@ This repository's drive (`pencere-drive`, `kit/drive`) does it for a host, all b
 - turn its keys into the kit's;
 - and be its system's input method, pasteboard, pointer, fields, menus, browser, screen reader, clock and program.
 
+### The baseline of words
+
+A host measures a line of words (`Measure::measure`): its width, the height of its line box and `ascent`, how far down in the line box its baseline is, in the unit of `height`. The host draws a run of words with its baseline `ascent` below the origin the kit gives it, which is the top of the line box. A page that stands its rows on a baseline (`items_baseline`, [Layout](layout.md#standing-on-a-baseline)) is aligned by this number, so a host that draws its glyphs lower or higher than its `ascent` shows the rows off by as much. A host that draws no words measures nothing (`Metrics::default()`).
+
 ### Text fields
 
 A host puts one field of its own over each text field of the page (`Laid::fields`), of its kind, saying its hint while it is empty.
@@ -29,9 +33,11 @@ The host:
 - takes the texts a reply fills the fields with, and what it selects in them;
 - and, while a field has the keyboard, gives the page the keys it has no use for there, as the kit's rule says with the field's text and selection (`FieldState::takes`, [Elements](elements.md#text-field)).
 
-A field has three boxes (`Field`), each inside the one before it, the element's own ([The box of an element](layout.md#the-box-of-an-element)): its room (`rect`: the border box), its padding box (`padding_box`: the room less its border) and its text box (`text`: the padding box less the element's padding). The whole room is what the pointer reaches, so that a press in the padding or on the border is a press in the field. A field's text is set in the terminal's face at the kit's text size (`ZOOM_TEXT`) times the host's zoom, in its text box. A field of lines starts its text at the top of that box and breaks a line that is too long at its width, at a word, keeping every space (`pencere_view::break_rows`); it cuts what it shows, and scrolls, at its padding box: the padding scrolls with the text, so that a row past the text box shows in the padding and no row shows over the border, and the caret is kept in view. A host that scrolls by whole rows shows the row before the first and the row after the last in the padding, cut at the padding box. A field of one line has its line in the middle of its text box.
+A field has three boxes (`Field`), each inside the one before it, the element's own ([The box of an element](layout.md#the-box-of-an-element)): its room (`rect`: the border box), its padding box (`padding_box`: the room less its border) and its text box (`text`: the padding box less the element's padding). The whole room is what the pointer reaches, so that a press in the padding or on the border is a press in the field. A field's text is set in the text of its element (`Field::font`: the face, the size, the weight and the italic the element says, or the boxes around it do, as a style sheet's `font: inherit` has a field take them), in its text box; where nothing says, in the terminal's face at the kit's text size (`ZOOM_TEXT`), regular. The font of the field the drive hands a host (`pencere_drive::Field::font`) has its size in the host's points, the page's points times the host's zoom, as its boxes are; the font of the kit's own `Field` (`pencere_view::Field::font`) has it in the layout's pixels, the font the kit asks `Measure::field_line` of. The hint a field says while it is empty is set in the same font: the words of the text inside the field are the hint, and the size, face and weight that text says are not the host's to draw (the field's box and its baseline are laid out from that text in its own font, so a page gives it the text of the field). A field of lines starts its text at the top of that box and breaks a line that is too long at its width, at a word, keeping every space (`pencere_view::break_rows`); it cuts what it shows, and scrolls, at its padding box: the padding scrolls with the text, so that a row past the text box shows in the padding and no row shows over the border, and the caret is kept in view. A host that scrolls by whole rows shows the row before the first and the row after the last in the padding, cut at the padding box. A field of one line has its line in the middle of its text box.
 
-The host says how tall one line of its field is, in the field's font, with the unit of its measure (`Measure::field_line`): a page that gives a field `rows` is laid out with that many of them, so that a host measures it in the very face that draws it, and the last line is not cut. Where it says nothing, the kit takes the height of a line of the same font that the host's measure gives.
+The host says how tall one line of its field is, in the field's font, with the unit of its measure (`Measure::field_line`, asked the font of the field as the layout has it): a page that gives a field `rows` is laid out with that many of them, so that a host measures it in the very face that draws it, and the last line is not cut. A line is not a share of the size, so a host says it of each font its fields come in and is asked again where a field comes in another. Where it says nothing, the kit takes the height of a line of the same font that the host's measure gives.
+
+It says too where the words of the field stand in that line: how far down from the top of the line the baseline is, in the same unit (`Measure::field_baseline`, asked of the same font). The baseline of a label and a field in a row that stands on one (`items_baseline`) is that number, as it is the host that draws the words. Where it says nothing the kit works it out from the line and the ascent of a line of the font it measures (the line has what is above and below the words in halves). A host that draws every field in one face (a terminal's, one cell high) says that face's line and baseline for every font.
 
 The host takes what a reply asks of a field (its text, its selection, the keyboard) only of a field it has put over the page. It holds what a reply asks of a field it has not put over the page until the next frame that lays the page out has been laid and its fields put over the page, then takes it in the order it was asked ([Replies](replies.md): a reply that opens a field and fills it and sends the keyboard to it in one is done as it says). It passes over a name that frame does not have either.
 
@@ -76,6 +82,7 @@ A host scrolls the boxes that scroll (`Scrolls`):
 - the wheel and the trackpad move the box under the pointer, as its system does (a gesture stays with the box it started on, and where the system does so a box pulled past its end springs back);
 - its scroll bars are drawn as the system's are and can be dragged;
 - the page's `scroll_to` is done before the page is next laid out;
+- the boxes that say the same `scroll_link` go together, in the same frame (`Scrolls`);
 - and the page is told where its boxes went.
 
 A wheel no box took is the page's (`wheel`).
@@ -199,6 +206,10 @@ A host says the time of day as its system does, with the person's offset from UT
 
 A host says how its system makes and writes shortcuts (`system.keyboard`, `Program::keyboard`: `mac`, `windows` or `linux`).
 
+### A soft edge
+
+A host draws what a clip with a soft edge lets through ([`Clip`](layout.md#the-box-of-an-element)) at less than the whole of it towards the edge: a box, a picture, a line of words and a glyph, each by the share of it that the fade leaves at that pixel (`Clip::cover`). A host that cannot (the character cells of a terminal) cuts at the rectangle, as it does at a rounded corner.
+
 ### A turned picture
 
 A host draws a picture turned where its draw list says (`Picture::turn`, degrees clockwise about the middle of its rectangle, cut at its rectangle turned with it): what spins (a canvas that spins is turned before it reaches the host, and draws as any other).
@@ -280,7 +291,7 @@ A host times the pointer's rest over a word of an editor that hears of it on its
 
 ### The browsers a host shows
 
-A host puts a browser in each browser's room (`Laid::browsers`) where it shows browsers, and says so (`Page::set_browsers`).
+A host puts a browser in each browser's room (`Laid::browsers`: the content box of its element, the border and the padding around it) where it shows browsers, and says so (`Page::set_browsers`).
 
 The host:
 

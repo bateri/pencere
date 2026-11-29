@@ -8,6 +8,13 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 
 ### Changed
 
+- **Rich text with mixed faces sits on one baseline**, as inline text does in a style sheet, and a line is as tall as its tallest part needs.
+- **An editor is cut at its own rounded corners**: its text, its gutter and the line of its caret.
+- **A host's text field uses its element's font** (face, size and weight, inherited as with a style sheet's `font: inherit`). `Field` has a `font`, `field_font` is gone and `field_line_height` takes a font: a host measures the line of each font its fields use.
+- **Scroll bars sit inside the border**, in the padding box, as in a style sheet.
+- **Every `Measure` reports an `ascent`** (`Metrics::ascent`): where the baseline sits in a line, so that rows can line up on it.
+- **A browser sits in its element's content box and an editor in its padding box**, as in a style sheet. `EditorSlot` and `BrowserSlot` carry `padding_box` and `content`; `EditorRoom` has an `inset`.
+- **New fields for code that builds these types in full**: `Clip::fade`, `EditorOptions::fade`, `Zone::rows`, `Extent::row`, `EditorMetrics::row`, `Meta::scroll_link`. `Style::truncate` is now a `Truncate` (`No`, `Ellipsis`, `Fade`) and `Items` has a `Baseline` arm.
 - **A border takes room in a box, as the padding does** (a style sheet's `border-box`, which every element now is): the `w` and the `h` a page gives are the box's, border included, and what the box holds (its children, words, picture, sparkline or canvas) stands inside the border and the padding. A box is never smaller than its border and padding, one with no width is as wide as what it holds with them added, a box that is `absolute` stands against its parent's padding box, and a box that scrolls goes to the end of its padding inside its border. A border no longer lies under what is in the box: the ground of a child does not cover it. A page written for the border that took no room is as it was but for that (a box that is to be as large as it was has a point less of padding for each point of border). It changes how a page is laid out and drawn, not what its code means, so the kit's `lua` version stays `0.1` before `1.0`; a page asks `pencere.has("layout.border_box")` where it depends on it. `Laid::spills` measures from the box less its border too, and the text field's boxes (`Field`) are the element's own, from Taffy's.
 - **`Field` has a `padding_box` and a `text` field**: the room less its border, where a field of lines cuts its text and scrolls it, and where the text stands, the padding box less its element's padding (`rect` stays the whole room, the pointer's). A `Field { .. }` written out in full needs both.
 - **`Meta` has a `field_rows` field.** A `Meta { .. }` written out in full needs `field_rows: None`.
@@ -19,8 +26,15 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 
 ### Added
 
+- **`Measure::field_baseline`** tells where a host's text field draws its words, so that a label and its field line up; `field_baseline_in` estimates it when the host does not say.
+- **`Element::outline(width, color, offset)`**: a focus ring that takes no room, drawn over the box and what is in it and cut by the boxes around it. It is a quad with a border and no fill, so a host has nothing new to draw.
+- **`Element::items_baseline()`** lines up a row's children on the baseline of their first line of words.
+- **Clips can have a soft edge** (`Clip::fade`): what is drawn fades out towards an edge instead of stopping at it. Editors use it for long lines, and `Element::truncate_fade` for text.
+- **`Element::scroll_link(name, axis)`**: boxes with the same name scroll together in the same frame, each stopping at its own end.
+- **`Zone::rows`** sizes a zone in editor rows (`Measure::zone_heights` tells the layout how tall those gaps are).
+- **`Extent::row`** and **`EditorMetrics::row`** report how tall an editor's row is.
 - **`break_rows`**: the rows a text is broken into in a width, as a field of lines breaks it (at its words, every space kept where it was typed), which a host that draws such a field breaks its text with.
-- **`Element::field_rows`**: a field of lines is as tall as that many lines of the host's field (1 to 100) and its padding and border, in the place of its height. The host says its line with **`Measure::field_line`**; where it says nothing the engine measures one in `field_font` (`field_line_height`).
+- **`Element::field_rows`**: a field of lines is as tall as that many lines of the host's field (1 to 100) and its padding and border, in the place of its height. The host says its line with **`Measure::field_line`**; where it says nothing the engine measures one in the field's font (`field_line_height`).
 - **`ZOOM_TEXT`**, the kit's text size (12.5 points), which `pencere-drive` had.
 - **`Element::m`, `mx`, `my` and `h_pct`**: the margin of every side and of each axis at once, as `p`, `px` and `py` are of the padding, and a share of the parent's height, as `w_pct` is of its width.
 - **`pencere_view::sound::{Sound, Source, Play, Ask, Voices}` and `Reply::sound`**: what a page asks of the sounds of its view (a sound of the kit's by its name, a file of the page's, as loud and as fast as it says, or the end of every sound) and the samples a host is given to play. `Sound` moved here from `pencere-sandbox` so that a reply can carry it (`pencere_sandbox::sounds::Sound` is the same type). `Voices` keeps the rule that a view plays eight sounds at once and the ninth silences the one that has played longest.

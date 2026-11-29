@@ -619,7 +619,8 @@ end
 -- typed makes match `decrease` goes a level out; one that is no pattern fails the page) and `folds`
 -- ("page", the page's fold decorations alone, or "indent", the editor's from the indent as well);
 -- how it looks: `line_height` (1.6
--- times the font's size), `padding` (4 points), `scroll_margin` (rows kept about the caret, 0),
+-- times the font's size), `padding` (4 points), `fade` (points a line that goes past the text thins out
+-- over at its edge, 22; 0 for none), `scroll_margin` (rows kept about the caret, 0),
 -- `numbers` ("absolute", "relative", "hidden"), `gutters` (the gutter's columns, from the left: the
 -- editor's `"marks"` (dots), `"numbers"` and `"folds"` — the three there are where it says none —
 -- and the page's own, `{ name = "breakpoints", width = 14, events = { "press", "context", "hover" },
@@ -680,6 +681,7 @@ local EDITOR_OPTIONS = {
 	folds = true,
 	line_height = true,
 	padding = true,
+	fade = true,
 	scroll_margin = true,
 	numbers = true,
 	gutters = true,
@@ -849,8 +851,9 @@ end
 -- The element is the content of the zone `id` of the editor it is a child of: a gap the editor
 -- keeps open after a line (a decoration `{ from =, to =, zone = id, height = points }`), in whole
 -- rows. It is laid out as a box as wide as the editor, as tall as the page says (`:height(...)`, the
--- same as the zone's), and put in the gap, where it scrolls with the text; it is on the page only
--- while the editor has such a gap. `pencere.editor("code"):child(pencere.div():id("peek"):zone("peek"):height(120))`.
+-- same as the zone's) or, where the zone says `rows = n`, as tall as the gap (the editor's own row
+-- height decides it: ask `pencere.has("editor.zone_rows")`, and say `size_full()` to fill it), and put
+-- in the gap, where it scrolls with the text; it is on the page only while the editor has such a gap. `pencere.editor("code"):child(pencere.div():id("peek"):zone("peek"):height(120))`.
 function Element:zone(id)
 	if id == nil then
 		refuse("zone takes the name of the zone")
@@ -928,7 +931,7 @@ end
 --   ease      "out" (the default: fast, then settling), "linear", "in-out" or "spring" (a spring
 --             that keeps its speed where the page changes what it goes to)
 --   bounce    for a spring, how much it swings past and back, 0 to 0.9 (0: none)
---   color     the colours of its fill, border, shadow and words follow a change
+--   color     the colours of its fill, border, shadow, outline and words follow a change
 --   opacity   its opacity follows a change
 --   size      a width or height given in points follows a change
 --   auto_size the width and the height it is laid out at follow a change, whatever the style
@@ -1200,13 +1203,35 @@ local HAS = {
 	-- The box a page's lengths are those of: a border takes room in every box, inside the `w` and the
 	-- `h` the page gives (a style sheet's `border-box`), and what the box holds stands inside it.
 	["layout.border_box"] = true,
+	-- A browser's room is the content box of its element, and an editor cuts at its padding box and
+	-- starts its text past the element's padding, which scrolls with it.
+	["layout.replaced_content_box"] = true,
+	-- A host's field of text is set in the text of its element (its size, face and weight, or those of
+	-- the boxes around it), as a style sheet's `font: inherit` has it, and not in the terminal's face at
+	-- the kit's size whatever the page says.
+	["layout.field_font"] = true,
+	-- Boxes that scroll together: `scroll_link(name, axis)`.
+	["element.scroll_link"] = true,
+	-- Children of a row on one baseline: `items_baseline()`.
+	["element.items_baseline"] = true,
+	-- A ring over a box that takes no room: `outline(width, color, offset)`.
+	["element.outline"] = true,
+	-- What an editor took after the first kit, as `editor.<option>`: a zone that is as tall as `rows`
+	-- of the editor's rows (`{ zone = name, rows = 3 }`), and the row's height in `scroll_extent`.
+	["editor.zone_rows"] = true,
+	-- How far a line of an editor that does not fit thins out at the edge of its text: `fade`, points.
+	["editor.fade"] = true,
+	-- A way a text is set that came after the first kit, as `text.<option>`: `truncate("fade")`.
+	["text.truncate_fade"] = true,
 	["event.reveal"] = true, ["event.command"] = true, ["command.target"] = true,
 	["event.link_dropped"] = true,
 	-- What the library's components took after the first kit, as `ui.<component>.<option>`: the `reveal`
-	-- of a list and of a grid, and the round corners of a list's rows.
+	-- of a list and of a grid, the round corners of a list's rows, and the `haptic` of an edge that is
+	-- dragged to its limit (a split's, a grid's column's).
 	["ui.list.reveal"] = true, ["ui.grid.reveal"] = true, ["ui.list.radius"] = true,
-	-- The `rows` of an input of lines.
-	["ui.input.rows"] = true,
+	["ui.split.haptic"] = true, ["ui.grid.haptic"] = true,
+	-- The `rows` of an input of lines, and the size of the text of an input.
+	["ui.input.rows"] = true, ["ui.input.text_size"] = true,
 	-- The modules of the library that a page asks for before it requires them.
 	["library.query"] = true,
 	-- What the motion of an element took after the first kit, as `element.<method>` and
@@ -1630,6 +1655,10 @@ function Element:items_start() self.style.items = "start" return self end
 function Element:items_center() self.style.items = "center" return self end
 function Element:items_end() self.style.items = "end" return self end
 function Element:items_stretch() self.style.items = "stretch" return self end
+-- The children of a row stand on one baseline (a style sheet's `align-items: baseline`); a child with no
+-- words has its bottom edge there, and in a column the children are at the start. A page asks
+-- `pencere.has("element.items_baseline")` first.
+function Element:items_baseline() self.style.items = "baseline" return self end
 function Element:justify_start() self.style.justify = "start" return self end
 function Element:justify_center() self.style.justify = "center" return self end
 function Element:justify_end() self.style.justify = "end" return self end
@@ -1816,6 +1845,28 @@ function Element:scroll(...)
 	return self
 end
 
+-- A box that scrolls (`:scroll()`) that goes with the others that say the same `name` (a string or a
+-- whole number): where one of them is scrolled, by the wheel, the trackpad, a bar, `scroll_to` or a
+-- caret brought into view, the others are scrolled to the same offset at the same frame, and the page
+-- is told of all of them (`scrolled`). `axis` is "y" (down, the default), "x" or "both". Each stops at
+-- its own end and the offset of the one that was moved is kept, so that they stand together again where
+-- the shorter can follow; a pull past an end is the one the person holds alone. A box with no id does
+-- not scroll and is linked to none. A page asks `pencere.has("element.scroll_link")` first. An editor
+-- is a box that scrolls: two editors that say the same name go together.
+function Element:scroll_link(name, axis)
+	if type(name) ~= "string" and type(name) ~= "number" then
+		refuse("scroll_link takes the name the boxes that go together share, a string or a whole number, not " .. type(name))
+	end
+	if axis == nil then
+		axis = "y"
+	end
+	if axis ~= "y" and axis ~= "x" and axis ~= "both" then
+		refuse('scroll_link goes "y", "x" or "both", not ' .. tostring(axis))
+	end
+	self.meta.scroll_link = { name = name, axis = axis }
+	return self
+end
+
 -- A box that scrolls (`:scroll()`) that the host lets the person zoom: pinched, by the command key
 -- with the wheel, by a double tap with two fingers. What is inside is laid out larger as it is
 -- zoomed (a text in a larger face, a picture in a larger size), the box stays the size it was
@@ -1892,6 +1943,19 @@ function Element:shadow(dx, dy, blur, color)
 	return self
 end
 
+-- A ring `width` points thick around the box, over it and what is inside it, as a style sheet's
+-- `outline` and `outline-offset`: its inner edge is `offset` points from the box's edge (0 when it is
+-- not said; less than nothing is inside the box, `-width` has the ring's outer edge on the box's). It
+-- takes room nowhere and answers no press, its corners follow the box's, and the boxes around the box
+-- cut it, not the box itself. A page asks `pencere.has("element.outline")` first.
+function Element:outline(width, color, offset)
+	if type(width) ~= "number" then
+		refuse("outline takes a width in points, a colour and, if it is not at the box's edge, an offset")
+	end
+	self.style.outline = { width = width, color = color, offset = offset or 0 }
+	return self
+end
+
 -- --- Text (set here, inherited by the elements inside) ----------------------------------------
 
 local function text_style(element)
@@ -1916,8 +1980,17 @@ function Element:italic(...) text_style(self).italic = told(...) return self end
 function Element:underline(...) text_style(self).underline = told(...) return self end
 function Element:strike(...) text_style(self).strike = told(...) return self end
 
+-- A line that does not fit is cut where its box ends and ends in "...": `truncate()`, or
+-- `truncate(true)`; `truncate("fade")` thins it out at the end of the box instead, with no "...";
+-- `truncate(false)` takes it off. A page asks `pencere.has("text.truncate_fade")` before the fade.
 function Element:truncate(...)
-	self.style.truncate = told(...)
+	if select("#", ...) == 1 and (...) == "fade" then
+		self.style.truncate = "fade"
+	elseif select("#", ...) == 1 and type((...)) == "string" then
+		refuse('truncate takes true, false or "fade", not "' .. (...) .. '"')
+	else
+		self.style.truncate = told(...)
+	end
 	return self
 end
 

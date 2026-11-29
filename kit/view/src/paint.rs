@@ -5,8 +5,8 @@
 
 use crate::element::Fit;
 use crate::layout::{Content, Laid, Node, Placed, Rich, TextLine, rich_boxes};
-use crate::style::{Border, Gradient, Shadow};
-use crate::text::wrap_lines;
+use crate::style::{Border, Gradient, Shadow, Truncate};
+use crate::text::{lines_top, wrap_lines};
 use crate::{Align, Clip, Color, Font, Id, Measure, Path, Point, Rect, Size};
 
 /// A box: an optional fill, a fill that runs from one colour to another over it, a border (drawn
@@ -133,9 +133,15 @@ pub struct Figure {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditorSlot {
     pub id: Id,
-    /// The room, pixels.
+    /// The border box of its element, pixels.
     pub rect: Rect,
-    /// What of it is seen: nothing is drawn outside it.
+    /// The room less the border: where the editor draws and cuts, and from the corner of which it
+    /// counts its places (pixels).
+    pub padding_box: Rect,
+    /// The padding box less the padding of its element, pixels: where its text starts, with the
+    /// editor's own padding before it.
+    pub content: Rect,
+    /// What of the padding box is seen: nothing is drawn outside it.
     pub clip: Clip,
     /// How far the room is scrolled, across and down, pixels.
     pub scroll: Point,
@@ -151,9 +157,13 @@ pub struct EditorSlot {
 #[derive(Clone, Debug, PartialEq)]
 pub struct BrowserSlot {
     pub id: Id,
-    /// The room, pixels.
+    /// The border box of its element, pixels.
     pub rect: Rect,
-    /// What of it is seen: nothing is drawn outside it.
+    /// The room less the border, pixels.
+    pub padding_box: Rect,
+    /// The padding box less the padding of its element, pixels: the browser's room.
+    pub content: Rect,
+    /// What of the room is seen: nothing is drawn outside it.
     pub clip: Clip,
     /// How much of what is drawn shows: the opacity of the room and the boxes that hold it.
     pub opacity: f32,
@@ -184,22 +194,98 @@ const SPARK_AREA: f32 = 0.18;
 /// history leaves the left of the box empty.
 const SPARK_SLOTS: usize = 30;
 
+/// Where something drawn after a box and what is inside it goes among the rest: after the node at
+/// `end` (where the content of the box ends, or the layer it is in), farther in boxes first, and the
+/// bars of a box before its ring.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct After {
+    end: usize,
+    inner: std::cmp::Reverse<usize>,
+    ring: bool,
+}
+
+impl After {
+    fn new(end: usize, index: usize, ring: bool) -> Self {
+        Self {
+            end,
+            inner: std::cmp::Reverse(index),
+            ring,
+        }
+    }
+}
+
+/// The ring of a box that has an outline and shows: a border and nothing else, whose inner edge
+/// stands `offset` out from the box's edge, with the corners of the box taken out by as much as the
+/// ring reaches (a box with square corners has a square ring), cut by the boxes around the box.
+fn ring_of(node: &Node) -> Option<Quad> {
+    let outline = node.outline?;
+    if node.hidden || node.rect.w <= 0.0 || node.rect.h <= 0.0 || node.opacity <= 0.0 {
+        return None;
+    }
+    let color = outline.color.faded(node.opacity);
+    if color.alpha <= 0.0 {
+        return None;
+    }
+    let reach = outline.offset + outline.width;
+    let rect = Rect::new(
+        node.rect.x - reach,
+        node.rect.y - reach,
+        node.rect.w + 2.0 * reach,
+        node.rect.h + 2.0 * reach,
+    );
+    if rect.w <= 0.0 || rect.h <= 0.0 {
+        return None;
+    }
+    Some(Quad {
+        rect,
+        radii: node.radii.map(|radius| {
+            if radius > 0.0 {
+                (radius + reach).max(0.0)
+            } else {
+                0.0
+            }
+        }),
+        fill: None,
+        gradient: None,
+        border: Some(Border {
+            width: outline.width.min(rect.w / 2.0).min(rect.h / 2.0),
+            color,
+        }),
+        shadow: None,
+        clip: node.clip,
+    })
+}
+
 impl Laid {
     /// The page's draw list. `measure` is asked again for a line that has to be cut to fit.
     pub fn paint(&self, measure: &mut dyn Measure) -> DrawList {
         let mut list = DrawList::default();
-        // The bars of a box that scrolls go after what is inside it: by where that ends.
-        let mut bars: Vec<(usize, &Vec<Quad>)> = self
+        // The bars of a box that scrolls go after what is inside it: by where that ends. The ring of a
+        // box that has one goes at the end of its layer (the page, or the overlay it is in), as a style
+        // sheet's outline is drawn at the end of its stacking context, over the boxes that follow its
+        // own. Where several end together the box farther in goes first, and a box's bars before its
+        // ring.
+        let mut bars: Vec<(After, Vec<Quad>)> = self
             .bars
             .iter()
-            .map(|(index, quads)| (self.subtree_end(*index), quads))
+            .map(|(index, quads)| {
+                (
+                    After::new(self.subtree_end(*index), *index, false),
+                    quads.clone(),
+                )
+            })
             .collect();
-        bars.sort_by_key(|(end, _)| std::cmp::Reverse(*end));
+        for (index, node) in self.nodes.iter().enumerate() {
+            if let Some(ring) = ring_of(node) {
+                bars.push((After::new(self.layer_end(index), index, true), vec![ring]));
+            }
+        }
+        bars.sort_by(|(a, _), (b, _)| b.cmp(a));
         // A browser is drawn in one room: the first of its name, the one `Laid::browsers` holds.
         let mut browsers = std::collections::HashSet::new();
         for (index, node) in self.nodes.iter().enumerate() {
-            while let Some((_, quads)) = bars.pop_if(|(end, _)| *end <= index) {
-                list.items.extend(quads.iter().cloned().map(Paint::Quad));
+            while let Some((_, quads)) = bars.pop_if(|(after, _)| after.end <= index) {
+                list.items.extend(quads.into_iter().map(Paint::Quad));
             }
             if node.hidden || node.rect.w <= 0.0 || node.rect.h <= 0.0 {
                 continue;
@@ -240,10 +326,15 @@ impl Laid {
                 Content::None => {}
                 Content::Editor(_) => {
                     if let Some(id) = node.meta.id {
+                        // An editor is cut at its padding box with the corners of its own box (less its
+                        // border), as a box that clips cuts what is in it: its words, the ground of its
+                        // gutter and the line of its caret all go through that cut.
                         list.items.push(Paint::Editor(EditorSlot {
                             id,
                             rect: node.rect,
-                            clip: node.clip.intersect(node.rect),
+                            padding_box: node.padding_box(),
+                            content: node.content_box(),
+                            clip: node.cut(),
                             scroll: Point::new(node.scroll.0, node.scroll.1),
                             opacity,
                             grounds: self.grounds_under(index),
@@ -255,10 +346,13 @@ impl Laid {
                         && node.meta.browser.is_some()
                         && browsers.insert(id)
                     {
+                        let content = node.content_box();
                         list.items.push(Paint::Browser(BrowserSlot {
                             id,
                             rect: node.rect,
-                            clip: node.clip.intersect(node.rect),
+                            padding_box: node.padding_box(),
+                            content,
+                            clip: node.clip.intersect(content),
                             opacity,
                         }));
                     }
@@ -330,7 +424,7 @@ impl Laid {
             }
         }
         while let Some((_, quads)) = bars.pop() {
-            list.items.extend(quads.iter().cloned().map(Paint::Quad));
+            list.items.extend(quads.into_iter().map(Paint::Quad));
         }
         list
     }
@@ -369,10 +463,20 @@ impl Laid {
 /// its words, in the look of its part, read against that ground and then `grounds`.
 fn paint_rich(list: &mut DrawList, node: &Node, rich: &Rich, grounds: &[Color]) {
     let opacity = node.opacity;
-    let clip = if rich.base.truncate {
-        node.clip.intersect(node.rect)
-    } else {
-        node.clip
+    let clip = match rich.base.truncate {
+        Truncate::No => node.clip,
+        Truncate::Ellipsis => node.clip.intersect(node.rect),
+        Truncate::Fade => {
+            // The lines that run past the room thin out at its end, where they are cut.
+            let room = node.content_box();
+            let past = rich.lines.iter().any(|line| line.width > room.w + 1.0);
+            let cut = node.clip.intersect(node.rect);
+            if past && !rich.base.wrap {
+                cut.faded(room, [0.0, 0.0, text_fade(&rich.base.font, room.w), 0.0])
+            } else {
+                cut
+            }
+        }
     };
     for (rect, piece) in rich_boxes(node, rich) {
         let Some(look) = rich.looks.get(piece.span) else {
@@ -395,8 +499,11 @@ fn paint_rich(list: &mut DrawList, node: &Node, rich: &Rich, grounds: &[Color]) 
         if piece.text.trim().is_empty() {
             continue;
         }
+        // The parts of a line stand on one baseline: a part that reaches less above it than the
+        // part that reaches most is put down by the difference (`layout::rich_line`).
+        let drop = rich.drops.get(piece.span).copied().unwrap_or(0.0);
         list.items.push(Paint::Text(Run {
-            origin: Point::new(rect.x, rect.y),
+            origin: Point::new(rect.x, rect.y + drop),
             text: piece.text.clone(),
             font: look.font,
             color: look.color,
@@ -543,7 +650,7 @@ fn place_text(node: &Node, line: &TextLine, measure: &mut dyn Measure) -> Vec<Ru
                 (text, width)
             })
             .collect()
-    } else if line.truncate && whole.width > box_width + 1.0 {
+    } else if line.truncate == Truncate::Ellipsis && whole.width > box_width + 1.0 {
         match cut(&line.text, &line.font, box_width, measure) {
             Some(cut) => vec![cut],
             None => return Vec::new(),
@@ -551,15 +658,22 @@ fn place_text(node: &Node, line: &TextLine, measure: &mut dyn Measure) -> Vec<Ru
     } else {
         vec![(line.text.clone(), whole.width)]
     };
-    #[allow(clippy::cast_precision_loss)]
-    let total = whole.height * lines.len() as f32;
     // One line stands in the middle of its box, whatever its height; lines that do not all fit
-    // start at the top, so that the first is the one seen.
-    let middle = (room.h - total) / 2.0;
-    let top = room.y + if line.wrap { middle.max(0.0) } else { middle };
+    // start at the top, so that the first is the one seen. The layout is told where the baseline of
+    // the first line is from the same place (`lines_top`).
+    let top = room.y + lines_top(room.h, whole.height, lines.len(), line.wrap);
+    // A line that thins out where its box ends starts at the start of it, whatever its align: it is
+    // its end that is cut.
+    let fading = line.truncate == Truncate::Fade && !line.wrap && whole.width > box_width + 1.0;
+    let align = if fading { Align::Start } else { line.align };
     // A line that may be cut stays in its box; the rest is the boxes around it.
-    let clip = if line.truncate {
-        node.clip.intersect(node.rect)
+    let clip = if line.truncate.cuts() {
+        let clip = node.clip.intersect(node.rect);
+        if fading {
+            clip.faded(room, [0.0, 0.0, text_fade(&line.font, box_width), 0.0])
+        } else {
+            clip
+        }
     } else {
         node.clip
     };
@@ -568,7 +682,7 @@ fn place_text(node: &Node, line: &TextLine, measure: &mut dyn Measure) -> Vec<Ru
         .enumerate()
         .filter(|(_, (text, _))| !text.is_empty())
         .map(|(index, (text, width))| {
-            let x = match line.align {
+            let x = match align {
                 Align::Start => room.x,
                 Align::Center => room.x + (box_width - width) / 2.0,
                 Align::End => room.right() - width,
@@ -588,6 +702,12 @@ fn place_text(node: &Node, line: &TextLine, measure: &mut dyn Measure) -> Vec<Ru
             }
         })
         .collect()
+}
+
+/// How far from the end of its box a line of text that thins out is there in full: two of its
+/// letters' widths of its size, and no more than the box is wide.
+fn text_fade(font: &Font, room: f32) -> f32 {
+    (font.size * 2.0).min(room.max(0.0))
 }
 
 /// The longest start of `text` that fits `budget` pixels with a "…" after it; `None` when not

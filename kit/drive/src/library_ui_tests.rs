@@ -5,7 +5,7 @@
 //! and run (`make check-heavy`).
 
 use pencere_sandbox::Fault;
-use pencere_view::{AccessibleRole, Mods};
+use pencere_view::{AccessibleRole, Mods, Paint, Rect};
 
 use crate::audit::Flaw;
 use crate::headless::{Error, Focus, Headless};
@@ -152,11 +152,11 @@ end
     Ok(())
 }
 
-/// A control is as large as the theme says and its words and padding make it, whatever its border
-/// takes: the ring of a button is a border, which takes room in a box, and the padding is less by it.
+/// A control is as large as the theme says and its words and padding make it, ringed or not: the ring
+/// is an outline, which takes no room.
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
-fn a_control_is_as_large_as_its_theme_says_whatever_its_border_takes() -> Result<(), Error> {
+fn a_control_is_as_large_as_its_theme_says_ringed_or_not() -> Result<(), Error> {
     let mut page = open(
         r#"
 view = function(u)
@@ -181,9 +181,76 @@ end
     assert_eq!(button, (words.0 + 20.0, 26.0));
     assert_eq!(input.1, 26.0);
     assert_eq!(toggle.1, 22.0);
-    // The ring a key gives the button changes the colour of its border, not what it takes.
+    // The ring a key gives the button takes nothing.
     page.press("tab")?;
     assert_eq!(sizes(&page), (words, button, input, toggle));
+    Ok(())
+}
+
+/// Whether `inner` is inside `outer`, a hair apart.
+fn inside(inner: Rect, outer: Rect) -> bool {
+    const HAIR: f32 = 0.01;
+    inner.x >= outer.x - HAIR
+        && inner.y >= outer.y - HAIR
+        && inner.right() <= outer.right() + HAIR
+        && inner.bottom() <= outer.bottom() + HAIR
+}
+
+/// The keyboard goes through the controls of the library one by one: each is as large with its ring
+/// as without it, has one ring, and the ring is whole where the control is in a box that cuts what is
+/// outside it (the strip of tabs, the track of a choice).
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_ring_of_each_control_takes_no_room_and_is_whole_in_the_box_that_cuts_it() -> Result<(), Error>
+{
+    let mut page = open(
+        r#"
+view = function(u)
+    return pencere.div():gap(8):items_start()
+        :child(u:button("save", { title = "Save" }))
+        :child(u:input("q", { hint = "Search", label = "Search" }))
+        :child(u:toggle("t", { on = false, glyph = "Aa", label = "Match case" }))
+        :child(u:segments("seg", { items = { { key = "a", title = "Alpha" }, { key = "b", title = "Beta" } }, value = "a" }))
+        :child(u:icon_button("ib", { icon = "close", label = "Close" }))
+        :child(pencere.div():w(300):child(u:tabs("tabs", { items = { { key = "x", title = "One" }, { key = "y", title = "Two" } }, active = "x" })))
+end
+"#,
+    )?;
+    let names = ["save", "q", "t", "seg/item/a", "ib", "tabs/tab/x"];
+    let sizes = |page: &Headless| {
+        names.map(|name| {
+            let rect = page.bounds(name).unwrap_or_else(|| panic!("no {name}"));
+            (rect.w, rect.h)
+        })
+    };
+    let rest = sizes(&page);
+    // A ring is a border and nothing of a fill: the quads of the page that are one.
+    let rings = |page: &Headless| -> Vec<(Rect, Rect)> {
+        page.list()
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Paint::Quad(quad) if quad.fill.is_none() && quad.border.is_some() => {
+                    Some((quad.rect, quad.clip.rect))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(rings(&page).is_empty(), "no ring before a key");
+    for name in names {
+        page.press("tab")?;
+        // The ring that was on the control before fades out, and this one in.
+        page.advance(0.5)?;
+        assert_eq!(sizes(&page), rest, "{name} ringed");
+        let found = rings(&page);
+        assert_eq!(found.len(), 1, "{name}: {found:?}");
+        let (ring, clip) = found[0];
+        assert!(
+            inside(ring, clip),
+            "{name}: the ring {ring:?} is cut at {clip:?}"
+        );
+    }
     Ok(())
 }
 
@@ -621,6 +688,77 @@ end
         why.contains("only an input of kind \"lines\" has rows"),
         "{why}"
     );
+}
+
+/// A text field is set in the text of its element: the box an input stands in says its size and its
+/// face, and the input says its own size (and its hint is in it).
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn an_input_is_set_in_the_text_of_its_box_and_says_its_size_where_the_page_gives_one()
+-> Result<(), Error> {
+    let page = open(
+        r#"
+view = function(u)
+    return pencere.div():col():gap(8):w(300)
+        :child(u:input("plain", { label = "Plain" }))
+        :child(pencere.div():text_size(15):weight(700):family("system")
+            :child(u:input("inside", { label = "Inside", hint = "Search" })))
+        :child(u:input("said", { label = "Said", hint = "Search", text_size = 14 }))
+        :child(u:input("lines", { kind = "lines", rows = 2, label = "Lines", text_size = 16 }))
+        :child(u:input("small", { kind = "lines", rows = 2, label = "Small" }))
+        :child(u:input("big", { label = "Big", text_size = 20 }))
+end
+"#,
+    )?;
+    let fields = &page.outline().fields;
+    let field = |name: &str| {
+        fields
+            .iter()
+            .find(|field| field.id == pencere_view::Id::named(name))
+            .unwrap_or_else(|| panic!("no field {name}"))
+    };
+    use pencere_view::Family;
+    // Where nothing says, the terminal's face at the kit's size, regular.
+    let plain = field("plain/field").font;
+    assert_eq!(
+        (plain.family, plain.size, plain.weight, plain.italic),
+        (Family::Terminal, pencere_view::ZOOM_TEXT, 400, false)
+    );
+    // The box around the input says it, and the field takes all three.
+    let inside = field("inside/field").font;
+    assert_eq!(
+        (inside.family, inside.size, inside.weight),
+        (Family::System, 15.0, 700)
+    );
+    // The input says its own size, the face stays the page's default.
+    assert_eq!(field("said/field").font.size, 14.0);
+    assert_eq!(field("said/field").font.family, Family::Terminal);
+    // A field of lines says it as well as one of a line does (how tall its rows come to is the host's
+    // line of that font).
+    assert_eq!(field("lines/field").font.size, 16.0);
+    assert_eq!(field("small/field").font.size, pencere_view::ZOOM_TEXT);
+    // A box of one line is as tall as a control, and where the text says a size it is as tall as a line of
+    // it comes to at the least, whether there is a hint in it to make it so or not.
+    assert_eq!(page.bounds("plain").map(|rect| rect.h), Some(26.0));
+    assert!(
+        page.bounds("big").is_some_and(|rect| rect.h > 26.0),
+        "{:?}",
+        page.bounds("big")
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn an_input_that_says_a_size_that_is_not_a_size_fails_the_page() {
+    let why = failing(
+        r#"
+view = function(u)
+    return u:input("q", { label = "Search", text_size = 0 })
+end
+"#,
+    );
+    assert!(why.contains("text_size is a number of points"), "{why}");
 }
 
 #[test]
@@ -3376,6 +3514,286 @@ end
 fn a_grid_row_label_that_is_not_a_function_is_refused() {
     let why = failing(&GRID_READ.replace("numbers = S.numbers,", "row_label = \"Item\","));
     assert!(why.contains("row_label is a function"), "{why}");
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn an_icon_of_an_item_that_is_no_icon_is_refused_by_the_components_that_draw_it() {
+    let items = "items = { { key = 'a', title = 'A', icon = 'function' } }";
+    for page in [
+        format!("u:list('l', {{ {items} }})"),
+        format!("u:completions('c', {{ editor = 'doc', {items} }})"),
+        format!("u:palette('p', {{ label = 'Commands', {items} }})"),
+        format!("u:picker('k', {{ anchor = 'doc', label = 'Pick', {items} }})"),
+    ] {
+        let why = failing(&format!("view = function(u) return {page} end\n"));
+        assert!(why.contains("there is no glyph function"), "{page}: {why}");
+        assert!(why.contains("item 1"), "{page}: {why}");
+    }
+    // A glyph's name, and the path of a file of the bundle, are icons; a row of the page's own makes
+    // what it likes of the field.
+    for icon in ["'chevron_down'", "'icons/function.svg'"] {
+        open(&format!(
+            "view = function(u) return u:list('l', {{ items = {{ {{ key = 'a', title = 'A', icon = {icon} }} }} }}) end\n"
+        ))
+        .unwrap_or_else(|why| panic!("{icon}: {why:?}"));
+    }
+    open("view = function(u) return u:list('l', { items = { { key = 'a', title = 'A', icon = 'function' } }, row = function(item) return pencere.text(item.title) end }) end\n")
+        .expect("the page's own row");
+}
+
+/// The person presses at (`x`, `y`), moves to each of `xs` in turn (one move each), and lets go there.
+fn drag_through(page: &mut Headless, x: f32, y: f32, xs: &[f32]) -> Result<(), Error> {
+    use pencere_view::{Button, Input, Point};
+    page.pointer(Input::Press {
+        at: Point::new(x, y),
+        button: Button::Left,
+        mods: Mods::default(),
+        count: 1,
+    })?;
+    for to in xs {
+        page.pointer(Input::Move {
+            at: Point::new(*to, y),
+            mods: Mods::default(),
+        })?;
+    }
+    let at = Point::new(xs.last().copied().unwrap_or(x), y);
+    page.pointer(Input::Release {
+        at,
+        button: Button::Left,
+        mods: Mods::default(),
+    })
+}
+
+/// How many times the page asked the trackpad for the ready pattern `name`.
+fn taps(page: &Headless, name: &str) -> usize {
+    use pencere_view::haptic::{self, Haptic};
+    let pattern = Haptic::Play(haptic::preset(name).expect("a name"));
+    page.haptics().iter().filter(|ask| **ask == pattern).count()
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_press_within_three_points_of_the_line_of_a_split_holds_the_edge_and_not_what_the_pane_has_there()
+-> Result<(), Error> {
+    // A button that fills the pane after the line, whichever pane is the sized one.
+    let page_of = |edge: &str| {
+        SPLIT
+            .replace("side = S.edge,", &format!("side = {edge},"))
+            .replace(
+                r#"pencere.div():id("second"):size_full():child(pencere.text("Main"))"#,
+                r#"pencere.div():id("second"):size_full():child(u:button("target", { title = "Target" }):w_full():h_full())"#,
+            )
+    };
+    for edge in ["nil", "\"end\""] {
+        let mut page = open(&page_of(edge))?;
+        let mut sized = page.bounds("first").expect("pane").w;
+        let mut done = 0;
+        // On the pane before the line, on the line, and on the pane after it: its first, middle and last
+        // point of the grip's reach.
+        for across in [0.5, 2.5, 3.5, 5.0, 6.5] {
+            let grip = page.bounds("side/handle").expect("the edge");
+            let (x, y) = (grip.x + across, grip.y + 10.0);
+            // The sized pane grows, and has room to, as the pointer goes toward the other pane.
+            let way = if edge == "nil" { 1.0 } else { -1.0 };
+            drag_through(
+                &mut page,
+                x,
+                y,
+                &[x + way * 10.0, x + way * 20.0, x + way * 30.0],
+            )?;
+            let now = page.bounds("first").expect("pane").w;
+            assert_ne!(
+                now, sized,
+                "{edge}: a press {across} points into the grip holds the edge"
+            );
+            sized = now;
+            done += 1;
+            assert!(
+                !log(&page).iter().any(|line| line.starts_with("target")),
+                "{edge}: {across}: {:?}",
+                log(&page)
+            );
+        }
+        assert_eq!(done, 5);
+        // Where the grip does not reach, the pane's own is pressed.
+        page.click("target")?;
+        assert!(
+            log(&page).iter().any(|line| line.starts_with("target")),
+            "{edge}: {:?}",
+            log(&page)
+        );
+        // A press that holds the edge puts the keyboard on it: the arrow keys size it.
+        let grip = page.bounds("side/handle").expect("the edge");
+        let (x, y) = (grip.x + 5.0, grip.y + 10.0);
+        let before = page.bounds("first").expect("pane").w;
+        drag_through(&mut page, x, y, &[])?;
+        // The sized pane is near its limit: the key that makes it smaller.
+        page.press(if edge == "nil" { "left" } else { "right" })?;
+        assert_eq!(
+            (page.bounds("first").expect("pane").w - before).abs(),
+            16.0,
+            "{edge}: the keyboard is on the edge"
+        );
+        // The box that is there for the pointer alone is not read, and covers nothing that is.
+        assert_eq!(
+            page.audit(),
+            [],
+            "{edge}: {}",
+            crate::audit::report(&page.audit())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_edge_of_a_split_ticks_once_as_the_pointer_takes_it_to_a_limit_and_not_for_the_keys()
+-> Result<(), Error> {
+    let mut page = open(SPLIT)?;
+    let handle = page.bounds("side/handle").expect("the edge");
+    let (x, y) = (handle.x + 3.0, 200.0);
+    assert_eq!(page.haptics(), []);
+    // Inside its limits (160 to 400, from 240): nothing. At the limit: one. Past it, and held there: none.
+    // Back inside and to the limit again: one more.
+    drag_through(&mut page, x, y, &[x + 40.0, x + 100.0])?;
+    assert_eq!(page.haptics(), [], "inside the limits");
+    let again = page.bounds("side/handle").expect("the edge").x + 3.0;
+    drag_through(
+        &mut page,
+        again,
+        y,
+        &[x + 100.0, x + 200.0, x + 260.0, x + 300.0],
+    )?;
+    assert_eq!(page.bounds("first").expect("pane").w, 400.0);
+    assert_eq!(
+        taps(&page, "tick"),
+        1,
+        "once, as it got there: {:?}",
+        page.haptics()
+    );
+    assert_eq!(page.haptics().len(), 1);
+    // Pressed at the limit: pushing on does not tick, leaving it and coming back does.
+    let edge = page.bounds("side/handle").expect("the edge").x + 3.0;
+    drag_through(&mut page, edge, y, &[edge + 50.0, edge + 90.0])?;
+    assert_eq!(
+        page.haptics().len(),
+        1,
+        "pressed at the limit and pushed on"
+    );
+    drag_through(
+        &mut page,
+        edge,
+        y,
+        &[edge - 100.0, edge - 40.0, edge + 40.0, edge + 80.0],
+    )?;
+    assert_eq!(taps(&page, "tick"), 2, "left it and came back");
+    // The keys size it and say nothing to the trackpad.
+    page.press("left")?;
+    page.press("right")?;
+    page.press("right")?;
+    assert_eq!(page.haptics().len(), 2, "not for the keys");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_haptic_of_a_split_is_the_pages_to_name_or_to_switch_off() -> Result<(), Error> {
+    let go = |page: &mut Headless| -> Result<(), Error> {
+        let handle = page.bounds("side/handle").expect("the edge");
+        drag_through(
+            page,
+            handle.x + 3.0,
+            200.0,
+            &[handle.x + 100.0, handle.x + 300.0],
+        )
+    };
+    let mut off = open(&SPLIT.replace(
+        "label = \"Sidebar width\",",
+        "label = \"Sidebar width\", haptic = false,",
+    ))?;
+    go(&mut off)?;
+    assert_eq!(off.bounds("first").expect("pane").w, 400.0);
+    assert_eq!(off.haptics(), [], "false is none");
+    let mut thud = open(&SPLIT.replace(
+        "label = \"Sidebar width\",",
+        "label = \"Sidebar width\", haptic = \"thud\",",
+    ))?;
+    go(&mut thud)?;
+    assert_eq!(taps(&thud, "thud"), 1);
+    assert_eq!(thud.haptics().len(), 1);
+    let why = failing(&SPLIT.replace(
+        "label = \"Sidebar width\",",
+        "label = \"Sidebar width\", haptic = true,",
+    ));
+    assert!(why.contains("a split's haptic is"), "{why}");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_edge_of_a_column_ticks_once_as_the_pointer_takes_it_to_a_limit() -> Result<(), Error> {
+    let mut page = open(GRID)?;
+    let edge = page.bounds("g/edge/id").expect("an edge");
+    let (x, y) = (edge.x + 3.0, edge.y + 8.0);
+    // Wider, and back: inside the limits, nothing.
+    drag_through(&mut page, x, y, &[x + 40.0, x + 80.0, x - 10.0])?;
+    assert_eq!(page.haptics(), [], "inside the limits");
+    // To the narrowest and past it, and held there: one tick.
+    let x = page.bounds("g/edge/id").expect("an edge").x + 3.0;
+    drag_through(&mut page, x, y, &[x - 20.0, x - 400.0, x - 450.0])?;
+    assert_eq!(taps(&page, "tick"), 1, "{:?}", page.haptics());
+    assert_eq!(page.haptics().len(), 1);
+    // Pressed at the limit and pushed on: none.
+    let x = page.bounds("g/edge/id").expect("an edge").x + 3.0;
+    drag_through(&mut page, x, y, &[x - 20.0, x - 40.0])?;
+    assert_eq!(
+        page.haptics().len(),
+        1,
+        "pressed at the limit and pushed on"
+    );
+    // Out and in again: one for each time it gets there.
+    drag_through(
+        &mut page,
+        x,
+        y,
+        &[
+            x + 60.0,
+            x + 120.0,
+            x - 400.0,
+            x - 450.0,
+            x + 30.0,
+            x - 400.0,
+        ],
+    )?;
+    assert_eq!(taps(&page, "tick"), 3, "{:?}", page.haptics());
+    assert_eq!(page.haptics().len(), 3);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_haptic_of_a_grid_is_the_pages_to_name_or_to_switch_off() -> Result<(), Error> {
+    let go = |page: &mut Headless| -> Result<(), Error> {
+        let edge = page.bounds("g/edge/id").expect("an edge");
+        let x = edge.x + 3.0;
+        drag_through(page, x, edge.y + 8.0, &[x + 80.0, x - 300.0])
+    };
+    let mut off = open(&GRID.replace(
+        "numbers = S.numbers,",
+        "numbers = S.numbers, haptic = false,",
+    ))?;
+    go(&mut off)?;
+    assert_eq!(off.haptics(), []);
+    let mut snap = open(&GRID.replace(
+        "numbers = S.numbers,",
+        "numbers = S.numbers, haptic = \"snap\",",
+    ))?;
+    go(&mut snap)?;
+    assert_eq!(taps(&snap, "snap"), 1);
+    let why = failing(&GRID.replace("numbers = S.numbers,", "numbers = S.numbers, haptic = 3,"));
+    assert!(why.contains("a grid's haptic is"), "{why}");
+    Ok(())
 }
 
 #[test]

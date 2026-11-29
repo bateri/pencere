@@ -37,37 +37,61 @@ impl std::hash::Hash for Font {
 }
 
 /// What a line of text takes, in pixels: the width of the line and the height of its line
-/// box (ascent, descent and leading).
+/// box (ascent, descent and leading), and how far down in the line box its baseline is.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Metrics {
     pub width: f32,
     pub height: f32,
+    /// From the top of the line box to its baseline, in the unit of `height`: where the glyphs of
+    /// the line stand when its box is drawn. A host draws a line's text with the baseline this far
+    /// below the origin the kit gives it, so that what the page is laid out by (`items_baseline`) is
+    /// what is drawn.
+    pub ascent: f32,
 }
 
-/// The size of the kit's text where a page does not say one, points: the size of a text field of
-/// the host's too, at the page's own size (a host whose text is this large draws a page at its
-/// size).
+/// How far below the top of its room the first of `lines` lines of `line` pixels each is, in a room
+/// `room` pixels tall: the lines stand in the middle of it, and lines that do not all fit start at the
+/// top where the text `wrap`s, so that the first is the one seen. What draws the lines and what the
+/// layout is told of their baseline ([`first_baseline`]) both take their place from this, so that the
+/// words stand on the baseline the layout aligned.
+pub(crate) fn lines_top(room: f32, line: f32, lines: usize, wrap: bool) -> f32 {
+    #[allow(clippy::cast_precision_loss)]
+    let total = line * lines as f32;
+    let middle = (room - total) / 2.0;
+    if wrap { middle.max(0.0) } else { middle }
+}
+
+/// How far below the top of its room the baseline of the first line is: [`lines_top`] and the
+/// line's ascent.
+pub(crate) fn first_baseline(room: f32, line: f32, ascent: f32, lines: usize, wrap: bool) -> f32 {
+    lines_top(room, line, lines, wrap) + ascent
+}
+
+/// The size of the kit's text where a page does not say one, points: what a box that says nothing
+/// of its text is set in, and so a text field of the host's in it (a host whose text is this large
+/// draws a page at its size).
 pub const ZOOM_TEXT: f32 = 12.5;
 
-/// The font of a text field of the host's where a page is laid out at `scale`: the terminal's
-/// face, regular, at [`ZOOM_TEXT`] points. What [`field_line_height`] asks the host for.
-pub fn field_font(scale: f32) -> Font {
-    Font {
-        family: Family::Terminal,
-        size: ZOOM_TEXT * scale,
-        weight: 400,
-        italic: false,
-    }
+/// How tall one line of a text field of the host's is, pixels, set in `font`: the font of the
+/// field ([`crate::Field::font`], the text of its element at the layout's scale). What the host
+/// says ([`Measure::field_line`]), or the height of a line it measures in that font where it says
+/// nothing.
+pub fn field_line_height(measure: &mut dyn Measure, font: &Font) -> f32 {
+    measure
+        .field_line(font)
+        .unwrap_or_else(|| measure.measure(font, "M").height)
 }
 
-/// How tall one line of a text field of the host's is where a page is laid out at `scale`,
-/// pixels: what the host says ([`Measure::field_line`]), or the height of a line it measures in
-/// the field's font where it says nothing.
-pub fn field_line_height(measure: &mut dyn Measure, scale: f32) -> f32 {
-    let font = field_font(scale);
-    measure
-        .field_line(&font)
-        .unwrap_or_else(|| measure.measure(&font, "M").height)
+/// How far below the top of its line box, pixels, the baseline of the words of a text field of the
+/// host's is, set in `font`, the line being `line` ([`field_line_height`]). What the host says
+/// ([`Measure::field_baseline`]), or where the baseline of a line it measures in that font stands
+/// in a line of `line` (the line has the room above and below the words that it is taller than
+/// them by, in halves) where it says nothing.
+pub fn field_baseline_in(measure: &mut dyn Measure, font: &Font, line: f32) -> f32 {
+    measure.field_baseline(font).unwrap_or_else(|| {
+        let sample = measure.measure(font, "M");
+        (line - sample.height) / 2.0 + sample.ascent
+    })
 }
 
 /// The rows `text` is broken into where a room is `budget` across (in the unit of `width`, which is
@@ -161,14 +185,24 @@ pub trait Measure {
         None
     }
 
-    /// How tall one line of a text field of the host's is, set in `font` (the field's, which the
-    /// engine names: [`field_font`]), in the unit of [`Measure::measure`]; `None` where the host
+    /// How tall one line of a text field of the host's is, set in `font` (the field's: the text of
+    /// its element, [`crate::Field::font`]), in the unit of [`Measure::measure`]; `None` where the host
     /// has not said, and the engine takes the height of a line it measures in `font`. A page
     /// that says how many lines a field is as tall as ([`crate::Element::field_rows`]) gets a box
     /// of that many of these: the host that draws the field is the one that knows what its line
     /// is, and a line measured by the engine's own measure (the page's) can differ from it, by
     /// a little that adds up with every line and cuts the last.
     fn field_line(&mut self, _font: &Font) -> Option<f32> {
+        None
+    }
+
+    /// How far down from the top of that line box ([`Measure::field_line`]) the baseline of the
+    /// words of a text field of the host's stands, set in `font`, in the same unit; `None` where the
+    /// host has not said, and the engine works it out from the line and the ascent of a line it
+    /// measures in `font`. A row that stands its children on a baseline
+    /// ([`crate::Element::items_baseline`]) puts the field's words on the line of its label by this
+    /// number, so that the host that draws the field is the one that says where its words are.
+    fn field_baseline(&mut self, _font: &Font) -> Option<f32> {
         None
     }
 
@@ -209,6 +243,13 @@ pub trait Measure {
         Vec::new()
     }
 
+    /// How tall the gaps the page said in rows ([`crate::edit::Zone::rows`]) of the editor named
+    /// `id` are now, each by the zone's name, pixels: the height of the element of the page that is the
+    /// zone's, in the place of the one it says. A host with no editors answers none.
+    fn zone_heights(&mut self, _id: Id) -> Vec<(Id, f32)> {
+        Vec::new()
+    }
+
     /// The ranges of the editor named `id` that the page named ([`crate::edit::Mark::Anchor`]): each
     /// by its [`Id::anchor`] and its box in the content (pixels, as the caret's: from the top-left
     /// corner of the content as it is when nothing is scrolled). A host with no editors answers
@@ -226,6 +267,8 @@ pub struct EditorMetrics {
     pub caret: Option<Rect>,
     /// How large the content is: what the room scrolls over.
     pub content: Size,
+    /// How tall one of its rows is, as it is laid out now; none until it has been (0).
+    pub row: f32,
 }
 
 /// How much wider than its room a line may come out and still fit, pixels: what adding up the

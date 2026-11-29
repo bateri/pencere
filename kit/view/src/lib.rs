@@ -77,13 +77,13 @@ pub use browser::{
 pub use color::{Color, Mix, Rgba, Role, Source};
 pub use command::{Command, Shortcut};
 pub use element::{
-    Carry, Element, FieldKind, Fit, Image, Payload, Sort, State, canvas, div, image, rich, spacer,
-    spark, text,
+    Carry, Element, FieldKind, Fit, Image, LinkAxis, Payload, ScrollLink, Sort, State, canvas, div,
+    image, rich, spacer, spark, text,
 };
 pub use fades::{FADE_SECONDS, Fades};
 pub use field::{FieldState, Fill};
 pub use figure::{Blend, Brush, Cap, Join, Matrix, Path, Segment, Stop, Stroke, path};
-pub use geometry::{Clip, Point, Rect, Round, Size};
+pub use geometry::{Clip, FadeEdge, Point, Rect, Round, Size};
 pub use id::Id;
 pub use input::{
     Button, Cursor, Event, FileEntry, FileSource, GesturePhase, Input, Key, Keyboard, Menu,
@@ -101,20 +101,22 @@ pub use rows::{Built, List, Rows};
 pub use scrolls::{Bars, Phase, ScrollTo, Scrolls, Wheeled};
 pub use spring::spring_step;
 pub use style::{
-    Anchor, Border, Direction, Display, Gradient, Items, Justify, Length, Overflow, Shadow, Side,
-    Track, Zoom,
+    Anchor, Border, Direction, Display, Gradient, Items, Justify, Length, Overflow, Ring, Shadow,
+    Side, Track, Truncate, Zoom,
 };
 pub use system::{
     Drawing, KeyConvention, TerminalCaret, TerminalLook, TerminalSelection, WallTime,
 };
 pub use text::{
-    Align, EditorMetrics, Family, Font, Measure, Metrics, ZOOM_TEXT, break_rows, field_font,
+    Align, EditorMetrics, Family, Font, Measure, Metrics, ZOOM_TEXT, break_rows, field_baseline_in,
     field_line_height,
 };
 pub use ui::{DRAG_START, Drag, Dropped, Ui};
 
 #[cfg(test)]
 mod bands_tests;
+#[cfg(test)]
+mod baseline_tests;
 #[cfg(test)]
 mod browser_tests;
 #[cfg(test)]
@@ -123,6 +125,8 @@ mod carry_tests;
 mod commands_tests;
 #[cfg(test)]
 mod editor_tests;
+#[cfg(test)]
+mod field_font_tests;
 #[cfg(test)]
 mod figure_tests;
 #[cfg(test)]
@@ -137,6 +141,8 @@ mod interact_tests;
 mod margins_tests;
 #[cfg(test)]
 mod motion_tests;
+#[cfg(test)]
+mod outline_tests;
 #[cfg(test)]
 mod overlay_tests;
 #[cfg(test)]
