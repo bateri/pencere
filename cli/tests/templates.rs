@@ -11,10 +11,17 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// A directory of the test's own, empty.
+/// A directory of the test's own, empty: of this process and of this call, so that the tests of the
+/// file, which run at once, never share one (two of them make a project of the same kind).
 fn fresh(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("pencere-template-{name}-{}", std::process::id()));
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "pencere-template-{name}-{}-{}",
+        std::process::id(),
+        MADE.fetch_add(1, Ordering::Relaxed)
+    ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("a directory");
     dir
@@ -220,10 +227,7 @@ fn the_typescript_project_names_the_paths_the_layout_has() {
 fn the_rust_project_pencere_new_makes_compiles() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     // Outside the repository: cargo would take a project under it for a member of its workspace.
-    let directory =
-        std::env::temp_dir().join(format!("pencere-template-rust-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("a directory");
+    let directory = fresh("rust");
     let made = Command::new(env!("CARGO_BIN_EXE_pencere"))
         .args(["new", "hello-rust", "--lang", "rust"])
         .current_dir(&directory)
