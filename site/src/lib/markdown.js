@@ -3,7 +3,8 @@
 // repository, as the document writes it. Nothing is written here that the document does not say;
 // the page's part of it is cut as the page cuts it (src/components/Numbered.astro), and its links go
 // where the page's links go (src/lib/documents.js), to the Markdown of the page where there is one.
-import { PAGES } from "../docs.js";
+import { PAGES, elementPath } from "../docs.js";
+import catalog from "../data/catalog.json";
 import { REPO } from "./code.js";
 import { linker } from "./documents.js";
 import { read } from "./repo.js";
@@ -115,3 +116,63 @@ export async function markdown(page, site) {
   const of = page.sections ? "a part of " : "";
   return `${title}${shown}\n\n---\n\nThis is ${of}${page.source} of ${REPO}, as ${new URL(`/${page.path}`, site).href} shows it.\n`;
 }
+
+// The catalogue's words are HTML (its sentences with their code); a page's Markdown has them as
+// Markdown: code between backticks, and the rest as words.
+const words = (html) =>
+  html
+    .replace(/<code>([\s\S]*?)<\/code>/g, "`$1`")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&");
+
+/**
+ * The pages the site makes of the catalogue (src/data/catalog.json), as Markdown: each component of
+ * the library, and each element that no page of the map is the place of. Each is
+ * `{ path, words, group, description, markdown(site) }`, from the same entries the HTML pages show.
+ */
+export const CATALOGUE = [
+  ...catalog.elements
+    .filter((element) => !PAGES.some((page) => page.path === elementPath(element.name)))
+    .map((element) => ({
+      path: elementPath(element.name),
+      words: element.name,
+      group: "The page",
+      description: words(element.doc),
+      markdown: (site) =>
+        [
+          `# ${element.name}`,
+          "",
+          `\`${element.constructor}\`: ${words(element.doc)}`,
+          ...(element.demo?.code ? ["", "```lua", element.demo.code.trim(), "```"] : []),
+          ...(element.more ?? []).flatMap((more) =>
+            more.code ? ["", "```lua", more.code.trim(), "```"] : [],
+          ),
+          "",
+          "---",
+          "",
+          `This is the element \`${element.name}\` of the kit, as ${new URL(`/${elementPath(element.name)}`, site).href} shows it.`,
+          "",
+        ].join("\n"),
+    })),
+  ...catalog.components.map((component) => ({
+    path: `kit/components/${component.name}`,
+    words: component.name,
+    group: "Components",
+    description: words(component.summary),
+    markdown: (site) =>
+      [
+        `# ${component.name}`,
+        "",
+        ...[component.doc].flat().flatMap((paragraph) => [words(paragraph), ""]),
+        ...(component.demo?.code ? ["```lua", component.demo.code.trim(), "```", ""] : []),
+        "---",
+        "",
+        `This is the component \`${component.name}\` of \`@pencere/ui\`, written in ${REPO}/blob/main/${component.source.file}#L${component.source.line}, as ${new URL(`/kit/components/${component.name}`, site).href} shows it.`,
+        "",
+      ].join("\n"),
+  })),
+];

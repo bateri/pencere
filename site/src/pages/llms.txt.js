@@ -3,7 +3,7 @@
 // site's map it is in (src/docs.js). A page with no part of its own is in its parent page's; one with
 // neither is under "Optional", which a reader may leave out.
 import { PAGES } from "../docs.js";
-import { MARKDOWN, markdownPath } from "../lib/markdown.js";
+import { CATALOGUE, MARKDOWN, markdownPath } from "../lib/markdown.js";
 import { paragraphs, read } from "../lib/repo.js";
 
 const groupOf = (page) =>
@@ -34,8 +34,19 @@ export const GET = ({ site }) => {
     const name = parent ? `${parent.words}: ${page.words}` : page.words;
     groups.get(group).push(`- [${name}](${new URL(markdownPath(page), site).href})${said}`);
   }
+  // The pages made of the catalogue: the elements with the page's other topics, the components after
+  // the library's modules.
+  for (const page of CATALOGUE) {
+    if (!groups.has(page.group)) groups.set(page.group, []);
+    groups
+      .get(page.group)
+      .push(`- [${page.words}](${new URL(`/${page.path}.md`, site).href}): ${page.description}`);
+  }
   // "Optional" comes last, as llms.txt has it.
-  const order = [...groups.keys()].sort((a, b) => (a === "Optional") - (b === "Optional"));
+  // The components follow the library they are of.
+  const named = [...groups.keys()].filter((group) => group !== "Components");
+  named.splice(named.indexOf("Library") + 1, 0, "Components");
+  const order = named.sort((a, b) => (a === "Optional") - (b === "Optional"));
   const text = [
     "# pencere",
     "",
