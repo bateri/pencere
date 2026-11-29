@@ -272,7 +272,8 @@ lists.move = move
 -- where there is an inset; a list with none is as wide as it is and its rows are square). `items` are the rows' data, each with a
 -- stable `key` (or `props.key(item)` says it); `row(item, index, look)` makes what is in a row, where
 -- `look` is `{ selected, hovered, marked, focused, current, index, level, expanded }` (the list draws the ground of the row, the
--- host-friendly role and the pointer's answers; `current` is whether the row is the page's `current`,
+-- host-friendly role and the pointer's answers, in the theme's grounds for a row that is chosen, has the
+-- keyboard or is under the pointer (`chosen`, `hover`), which a page's `row` does not change; `current` is whether the row is the page's `current`,
 -- the key of the item it calls the one it has open, which is not the one the cursor is on; `level` and
 -- `expanded` are the item's, where it has them), and with no `row` a row says the item's `icon` (a
 -- glyph's name), `title`, `detail` and `hint`. An item's `tip` is what its row says while the pointer
@@ -602,6 +603,64 @@ local function list_row(item, positions)
 	}
 end
 
+-- What a search goes through: the items that are no headings (`selectable = false`: a heading is a
+-- title over the items that follow it, no result of its own), and the heading each of them stands
+-- under. Kept for as long as the items are the same.
+local function pool_of(state, items, identity)
+	local kept = state.pool
+	if kept ~= nil and kept.identity == identity then
+		return kept
+	end
+	local pool = { identity = identity, headings = false, heading_of = {} }
+	local searchable, heading = {}, nil
+	for _, item in items do
+		if item.selectable == false then
+			heading = item
+			pool.headings = true
+		else
+			table.insert(searchable, item)
+			pool.heading_of[item] = heading
+		end
+	end
+	pool.items = pool.headings and searchable or items
+	state.pool = pool
+	return pool
+end
+
+-- The rows of what a search found (`matches`, best first: `{ item, positions }`). Where the items have
+-- headings, the matches of a group stand under its heading, and the groups come in the order of their
+-- best match: the best match is the first row of what is found, and a heading with none under it is not
+-- there.
+local function arranged(pool, matches)
+	local rows = {}
+	if not pool.headings then
+		for _, match in matches do
+			table.insert(rows, list_row(match.item, match.positions))
+		end
+		return rows
+	end
+	local order, groups = {}, {}
+	for _, match in matches do
+		local heading = pool.heading_of[match.item] or false
+		local group = groups[heading]
+		if group == nil then
+			group = {}
+			groups[heading] = group
+			table.insert(order, heading)
+		end
+		table.insert(group, match)
+	end
+	for _, heading in order do
+		if heading then
+			table.insert(rows, list_row(heading))
+		end
+		for _, match in groups[heading] do
+			table.insert(rows, list_row(match.item, match.positions))
+		end
+	end
+	return rows
+end
+
 -- The items of the palette that its query is in, best first: `{ key, source = item, positions }`.
 -- Kept for as long as the query and the items stay as they are.
 local function found(u, id, props, state)
@@ -629,20 +688,20 @@ local function found(u, id, props, state)
 			table.insert(rows, list_row(item))
 		end
 	elseif #items <= ALL_AT_ONCE then
-		for _, match in fuzzy.filter(query, items, { text = "title", limit = props.limit or 200 }) do
-			table.insert(rows, list_row(match.item, match.positions))
-		end
+		local pool = pool_of(state, items, identity)
+		rows = arranged(pool, fuzzy.filter(query, pool.items, { text = "title", limit = props.limit or 200 }))
 	else
 		if kept ~= nil and kept.search ~= nil then
 			kept.search:cancel()
 		end
-		local search = fuzzy.search(query, items, { text = "title", limit = props.limit or 200 })
+		local pool = pool_of(state, items, identity)
+		local search = fuzzy.search(query, pool.items, { text = "title", limit = props.limit or 200 })
 		local entry = { query = query, identity = identity, rows = rows, search = search }
 		state.found = entry
 		local function collect()
 			table.clear(rows)
-			for _, match in search:results() do
-				table.insert(rows, list_row(match.item, match.positions))
+			for _, row in arranged(pool, search:results()) do
+				table.insert(rows, row)
 			end
 			return true
 		end
@@ -660,14 +719,16 @@ end
 -- `filter`, a function (query, items) → items, the page's own way: its modes, its prefixes, where each
 -- item may be `{ item, positions }` for the places the query is in its title, which are drawn
 -- as they are where it is fuzzy), the best first, the first one chosen. `items` are `{ key, title, hint, keys, enabled, icon, selectable, tip, carry }`
--- (commands, files …; a list's items, a heading among them: its `selectable = false`): pass the same table while they are the same (or `version`), or the search is made again
+-- (commands, files …; a list's items, a heading among them: its `selectable = false`, which a query does not search: with one it
+-- stands over the matches of its group, the group with the best match first, and not at all over none): pass the same table while they are the same (or `version`), or the search is made again
 -- at every frame. Over a few thousand items the search goes on a step to a frame while the person
 -- types. `state` is `{ query, cursor }`: the page keeps it (a palette opened again has its query
 -- selected, so that typing replaces it) and puts the query in it to make one open on a word. The
 -- field has the keyboard: the arrow keys and page up and down move the cursor, enter picks
 -- (`pick { item }`), a click on a row picks it, escape and a click outside it give up (`dismiss`),
 -- and backspace in the empty field is `back` (the page leaves a mode). Each change of the query is
--- `query { text }`. `footer` is the keys it says at its foot: `{ { keys = "enter", title = "Run" } }`.
+-- `query { text }`. `footer` is the keys it says at its foot: `{ { keys = "enter", title = "Run" } }`, or an element
+-- of the page's own in the place of them. `empty` is words or an element.
 -- `rows` is how many rows it shows at the most (8), `height` how tall a row is (32) and `inset` the
 -- points around the rows (4). On the cells of a terminal (`pencere.draws().cells`) a row is the theme's
 -- row, which is one, and there is no inset, unless the page says: a row of 32 points is two rows of
@@ -693,7 +754,9 @@ local Palette = core.component("palette", {
 		if props.searching ~= nil and type(props.searching) ~= "boolean" and type(props.searching) ~= "string" then
 			return "a palette's searching is true or false, or the words it says while the page finds: palette(id, { searching = true })"
 		end
-		return core.scrollbar_check(props, "a palette") or icons_check(props.items)
+		return core.words_check(props.empty, "a palette's empty")
+			or core.scrollbar_check(props, "a palette")
+			or icons_check(props.items)
 	end,
 	view = function(u, id, props, state)
 		local t = u.theme
@@ -739,7 +802,7 @@ local Palette = core.component("palette", {
 			end
 			body:child(
 				pencere.div():h(props.height or (cells and t.size.row or 40)):items_center():justify_center():child(
-					pencere.text(words):color(t.ink_quiet)
+					core.words_or_element(words, t.ink_quiet)
 				)
 			)
 		else
@@ -798,12 +861,16 @@ local Palette = core.component("palette", {
 		end
 		if props.footer ~= nil then
 			local foot = pencere.div():row():items_center():gap(14):px(12):py(6):bg(alpha("foreground", 0.03))
-			for _, hint in props.footer do
-				foot:child(
-					pencere.div():row():items_center():gap(6)
-						:child(u:kbd(hint.keys))
-						:child(pencere.text(hint.title):text_size(t.text.small):color(t.ink_dim))
-				)
+			if getmetatable(props.footer) == pencere.Element then
+				foot:child(props.footer)
+			else
+				for _, hint in props.footer do
+					foot:child(
+						pencere.div():row():items_center():gap(6)
+							:child(u:kbd(hint.keys))
+							:child(pencere.text(hint.title):text_size(t.text.small):color(t.ink_dim))
+					)
+				end
 			end
 			if not cells then
 				body:child(u:rule("x"))
@@ -959,7 +1026,7 @@ end
 -- cursor (the first row as it opens), and the pointer moves it with it. Each change of what is typed
 -- is `query { text }`. `search = false` leaves the field out: the list has the keyboard, and the space
 -- bar chooses as enter does. `state` is `{ query, cursor }` (the page's, to open one on a word);
--- `label` says what it is in words, `hint` what the empty field says, `empty` what it says when nothing
+-- `label` says what it is in words, `hint` what the empty field says, `empty` (words or an element) what it says when nothing
 -- is found ("No results"). `side` ("below"), `gap` (4) and `align` place it as a popover; `width`
 -- (280), `rows` (how many rows it shows at the most, 8), `height` (how tall a row is: the theme's row
 -- and 4) and `inset` (the points around the rows, 4; none on the cells of a terminal) size it.
@@ -982,7 +1049,9 @@ local Picker = core.component("picker", {
 		if props.side ~= nil and not SIDES[props.side] then
 			return 'a picker\'s side is "above", "below", "left" or "right", not ' .. tostring(props.side)
 		end
-		return core.scrollbar_check(props, "a picker") or icons_check(props.items)
+		return core.words_check(props.empty, "a picker's empty")
+			or core.scrollbar_check(props, "a picker")
+			or icons_check(props.items)
 	end,
 	view = function(u, id, props, state)
 		local t = u.theme
@@ -1015,7 +1084,7 @@ local Picker = core.component("picker", {
 		if #rows == 0 then
 			body:child(
 				pencere.div():h(row_height + 2 * inset):items_center():justify_center():child(
-					pencere.text(props.empty or "No results"):color(t.ink_quiet)
+					core.words_or_element(props.empty or "No results", t.ink_quiet)
 				)
 			)
 		else

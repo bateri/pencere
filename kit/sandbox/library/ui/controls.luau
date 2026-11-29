@@ -31,7 +31,7 @@ local KINDS = { line = true, secret = true, lines = true }
 -- `state.value` is what it holds: the page keeps the table and the field is made to hold what it says
 -- whenever it says another thing (`u:field_text`); what the person types is put in it. `label` says
 -- what it is to a screen reader (it is needed), `hint` what the field says while it is empty, `kind`
--- is "line" (the default), "secret" or "lines", `tone` ("bad" …) colours its edge, `lead` and `trail`
+-- is "line" (the default), "secret" or "lines", `tone` ("bad", a role of the theme or any colour the kit takes) colours its edge, `lead` and `trail`
 -- are elements before and after the text (an icon, the options of a search). With `select`, what is
 -- put in the field is selected in it, as a palette opened again has its query. `escape` makes
 -- escape in it an action of its own (`{ kind = "escape" }`), where it would close the layer it is in.
@@ -148,7 +148,8 @@ controls.input = core.component("input", {
 -- A few words side by side, one of them chosen (`value`, a key of `items`): `{ kind = "select", key }`
 -- by the pointer, or by the arrow keys, home and end while the chosen one has the keyboard (only the
 -- chosen one is in the order of the tab key, as a group of radio buttons is). A screen reader hears
--- radio buttons.
+-- radio buttons. An item is `{ key, title, icon, tip, keys }`: its `tip` and the `keys` that do the same
+-- are said as a button's are.
 controls.segments = core.component("segments", {
 	check = function(props)
 		if type(props.items) ~= "table" then
@@ -202,7 +203,7 @@ controls.segments = core.component("segments", {
 			if item.title ~= nil then
 				segment:child(pencere.text(item.title):weight(on and 600 or 500))
 			end
-			u:tip(segment, item.tip)
+			u:tip(segment, item.tip or (item.keys and (item.title or tostring(item.key))), item.keys)
 			row:child(segment)
 		end
 		return row
@@ -261,15 +262,17 @@ controls.segments = core.component("segments", {
 
 local TAB_WIDTH = 200
 
--- Tabs in a strip that scrolls across: `items` are `{ key, title, hint, icon, dirty, closable, tone,
--- tip, carry }`, `active` the key of the one in front. A tab with a `carry` (the table of
+-- Tabs in a strip that scrolls across: `items` are `{ key, title, hint, icon, trail, dirty, closable, tone,
+-- tip, carry }`, `active` the key of the one in front. `icon` and `trail` are elements or what an icon is
+-- (a `trail` stands after the title and the hint: a lock, a mark), `tone` any colour the kit takes. A tab with a `carry` (the table of
 -- `Element:carry`: `{ text =, url = }` or `{ path = }`) is handed to the host's system drag when the
 -- pointer takes it out of the view, as any element that carries is (with `reorder` it is the page's
 -- own drag while the pointer is in the view). The pointer chooses one as it goes down on it
 -- (`select`), closes one with its cross or the middle button (`close`), asks for its menu with the
 -- right button (`context { key, at }`); with `reorder`, a tab dragged onto another is put in front of
 -- it (`move { key, before }`: `before` is the key of the tab it goes in front of, nil for the end).
--- A tab with unsaved changes (`dirty`) shows a dot where its cross is until the pointer is over it.
+-- A tab with unsaved changes (`dirty`) shows a dot where its cross is until the pointer is over it, and a
+-- screen reader says ", not saved" after its title.
 -- The tab in front is scrolled into view once the page has been laid out, a `fade` clear of the edge it comes
 -- to. The arrow keys, home and end on a tab move to another and choose it. The strip has no scroll bar
 -- (`scrollbar = "auto"` gives it the system's), and what is in it thins out `fade` points (22; 0 for none) in
@@ -303,7 +306,7 @@ controls.tabs = core.component("tabs", {
 				:role("tab")
 				:selected(on)
 				:position(place, #props.items)
-				:label(item.title)
+				:label(item.dirty and (item.title .. ", not saved") or item.title)
 				:row()
 				:items_center()
 				:gap(6)
@@ -333,6 +336,9 @@ controls.tabs = core.component("tabs", {
 			tab:child(pencere.text(item.title):truncate():max_w(TAB_WIDTH):weight(on and 600 or 400))
 			if item.hint ~= nil then
 				tab:child(pencere.text(item.hint):text_size(t.text.small):color(t.ink_quiet):truncate():max_w(TAB_WIDTH))
+			end
+			if item.trail ~= nil then
+				tab:child(item.trail)
 			end
 			if item.closable ~= false and props.closable ~= false then
 				local close = pencere.div():size(16, 16):no_shrink():items_center():justify_center()

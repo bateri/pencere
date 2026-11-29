@@ -1256,6 +1256,12 @@ local HAS = {
 	["ui.list.content_width"] = true, ["ui.tree.content_width"] = true,
 	["ui.tree.arrows"] = true, ["ui.tree.indent"] = true,
 	["ui.palette.positions"] = true, ["ui.palette.searching"] = true,
+	-- What the components took after that (`tip` of a dialog's action, `keys` of a segment's item, `trail` of
+	-- a tab, `pad`, `inset` and `radius` of a tree), and where words are taken an element is too (`slots`:
+	-- a palette's `empty` and `footer`, a picker's `empty`).
+	["ui.dialog.tip"] = true, ["ui.segments.keys"] = true, ["ui.tabs.trail"] = true,
+	["ui.tree.pad"] = true, ["ui.tree.inset"] = true, ["ui.tree.radius"] = true,
+	["ui.palette.slots"] = true, ["ui.picker.slots"] = true,
 	-- The `rows` of an input of lines, and the size of the text of an input.
 	["ui.input.rows"] = true, ["ui.input.text_size"] = true,
 	-- The modules of the library that a page asks for before it requires them.

@@ -8,6 +8,10 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Changed
 
+- **A drawer is a modal dialog**: the keyboard stays in it and a screen reader reads it by name.
+- **A toast goes as it comes**, and the ones that stay slide into the room it leaves.
+- **A tab with unsaved changes says so** to a screen reader.
+- **A palette and a picker do not search their headings**: with a query a heading stands over the matches of its group.
 - **A disabled row takes the cursor but is not opened or marked**, as in a listbox. A press on a tree's chosen folder now opens or closes it.
 - **A picker's card fits the room** above or below its anchor.
 - **A strip of tabs has no scroll bar and thins out where it goes on**: `u:tabs` gets `scrollbar = "none"` and `fade = 22` by default, a mouse's wheel turned down scrolls it across, and the tab in front is brought into view clear of the thinned edge.
@@ -18,6 +22,10 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Added
 
+- **A tree takes `pad`, `inset` and `radius`**, as a list does.
+- **A tab can have a trail** after its title (a lock, a mark).
+- **A palette's `empty` and `footer` and a picker's `empty` can be elements.**
+- **A dialog's actions and a segment's items take a `tip`**, and the segment's its `keys`.
 - **The library's lists share one set of options**: `row`, `current`, an item's `tip` and `carry`, and heading rows (`selectable = false`) work in `list`, `tree`, `palette`, `picker` and `completions`; `open` says which key opened the row (`with`).
 - **A list or a tree can be as wide as its widest row** (`content_width = "widest"`) and scroll across.
 - **A tree can leave out its arrows and set its indent** (`arrows = false`, `indent`).

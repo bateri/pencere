@@ -1265,6 +1265,7 @@ end
     assert!(!page.says("Saved a.lua"), "it ran out");
     assert!(page.says("Disk is full"), "one with no time stays");
     page.click("toasts/close/2")?;
+    page.advance(0.5)?;
     assert!(!page.says("Disk is full"));
     assert_eq!(
         log(&page).last().map(String::as_str),
@@ -5948,5 +5949,570 @@ fn a_list_whose_rows_are_read_as_they_are_shown_counts_its_places_as_they_are() 
     )?;
     let row = accessible(&page, "results/row/a");
     assert_eq!((row.state.posinset, row.state.setsize), (Some(2), Some(50)));
+    Ok(())
+}
+
+// --- Components and their slots -------------------------------------------------------------------------
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn enter_in_a_dialog_does_the_button_that_has_the_keyboard_and_the_primary_one_from_anywhere_else()
+-> Result<(), Error> {
+    let mut page = open(DIALOG)?;
+    page.click("open")?;
+    page.step()?;
+    assert_eq!(keys_at(&page), "keys at unsaved/action/save in page");
+    // Tab goes to the other button, and enter does that one, as a button does anywhere.
+    page.press("tab")?;
+    assert_eq!(keys_at(&page), "keys at unsaved/action/drop in page");
+    page.press("enter")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("unsaved answer key=drop"),
+        "{:?}",
+        log(&page)
+    );
+    // In the card, off every button, enter is the primary action's.
+    page.click("open")?;
+    page.step()?;
+    page.click("unsaved/card")?;
+    page.press("enter")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("unsaved answer key=save"),
+        "{:?}",
+        log(&page)
+    );
+    Ok(())
+}
+
+const TWO_EDITORS: &str = r#"
+S.find = { query = "foo", replacement = "" }
+S.other = { query = "foo", replacement = "" }
+view = function(u)
+    return pencere.div():size_full():gap(0)
+        :child(u:button("ask", { title = "Ask" }))
+        :child(u:find_bar("find", { editor = "one", state = S.find, compact = true }))
+        :child(u:find_bar("other", { editor = "two", state = S.other, compact = true }))
+        :child(pencere.editor("one", {}):w_full():h(80):id("one"))
+        :child(pencere.editor("two", {}):w_full():h(80):id("two"))
+end
+on_action = function(act, u)
+    if act.from == "ask" then
+        return { editor = { two = { command = "find", pattern = "foo" } } }
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_find_bar_counts_what_its_own_editor_found_and_not_what_another_beside_it_did()
+-> Result<(), Error> {
+    let mut page = open(TWO_EDITORS)?;
+    page.focus_editor("one")?;
+    page.insert_text("foo bar foo\n")?;
+    page.focus_editor("two")?;
+    page.insert_text("foo foo foo foo foo foo foo\n")?;
+    page.click("find/query/field")?;
+    page.type_text("foo")?;
+    page.advance(0.3)?;
+    assert_eq!(page.words_in("find/count"), ["1 / 2"]);
+    // The other editor is asked to find, and says so: its count is not the bar's.
+    page.click("ask")?;
+    page.advance(0.3)?;
+    assert_eq!(page.words_in("find/count"), ["1 / 2"]);
+    assert_eq!(page.words_in("other/count"), ["1 / 7"]);
+    assert!(
+        log(&page)
+            .iter()
+            .any(|line| line.starts_with("other found count=7")),
+        "the other bar heard its editor: {:?}",
+        log(&page)
+    );
+    assert!(
+        log(&page)
+            .iter()
+            .all(|line| !line.starts_with("find found count=7")),
+        "{:?}",
+        log(&page)
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_edge_of_a_split_beside_an_editor_is_held_by_a_press_on_it_and_the_editor_does_not_take_it()
+-> Result<(), Error> {
+    use pencere_view::Point;
+    let mut page = open(&SPLIT.replace(
+        r#"pencere.div():id("second"):size_full():child(pencere.text("Main"))"#,
+        r#"pencere.div():id("second"):size_full():child(pencere.editor("doc", {}):size_full())"#,
+    ))?;
+    page.focus_editor("doc")?;
+    page.insert_text("some text in the editor\n")?;
+    let before = page.bounds("first").expect("pane").w;
+    for across in [0.5, 2.5, 3.5, 5.0, 6.5] {
+        let grip = page.bounds("side/handle").expect("the edge");
+        let (x, y) = (grip.x + across, grip.y + 10.0);
+        page.drag_between(Point::new(x, y), Point::new(x + 10.0, y))?;
+        assert_ne!(
+            page.bounds("first").expect("pane").w,
+            before,
+            "a press {across} points into the grip holds the edge"
+        );
+        let grip = page.bounds("side/handle").expect("the edge");
+        page.drag_between(
+            Point::new(grip.x + across, y),
+            Point::new(grip.x + across - 10.0, y),
+        )?;
+        assert_eq!(
+            page.bounds("first").expect("pane").w,
+            before,
+            "{across}: back where it was"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_tab_with_unsaved_changes_says_so_to_a_screen_reader() -> Result<(), Error> {
+    let page = open(TABS)?;
+    assert_eq!(
+        accessible(&page, "tabs/tab/b.lua").words,
+        "b.lua, not saved"
+    );
+    assert_eq!(accessible(&page, "tabs/tab/a.lua").words, "a.lua");
+    Ok(())
+}
+
+const DRAWER: &str = r#"
+S.side = { size = 240, drawer = false }
+S.drawer = false
+view = function(u)
+    S.side.drawer = S.drawer
+    return pencere.div():size_full():gap(0)
+        :child(u:button("toggle", { title = "Toggle" }))
+        :child(u:button("behind", { title = "Behind" }))
+        :child(pencere.div():grow(1):min_h(0):child(
+            u:split("side", { state = S.side, min = 160, max = 400, narrow_below = 1000, label = "Sidebar",
+                first = pencere.div():id("first"):size_full():child(u:button("inside", { title = "Inside" })):child(u:button("inside2", { title = "Inside two" })),
+                second = pencere.div():id("second"):size_full():child(pencere.text("Main")) })))
+end
+on_action = function(act)
+    if act.from == "toggle" then
+        S.drawer = not S.drawer
+    elseif act.from == "side" and act.kind == "drawer" then
+        S.drawer = act.open
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_drawer_is_a_modal_dialog_that_has_a_name_keeps_the_keyboard_and_gives_it_back()
+-> Result<(), Error> {
+    let mut page = open(DRAWER)?;
+    page.click("toggle")?;
+    page.advance(0.3)?;
+    // A dialog with the split's name, the page behind it not read.
+    let card = accessible(&page, "side/card");
+    assert_eq!(card.role, AccessibleRole::Dialog);
+    assert_eq!(card.words, "Sidebar");
+    assert_eq!(page.audit(), [], "{}", crate::audit::report(&page.audit()));
+    // The keyboard went into it and stays in it.
+    assert_eq!(keys_at(&page), "keys at inside in page");
+    for _ in 0..4 {
+        page.press("tab")?;
+        let at = keys_at(&page);
+        assert!(
+            at == "keys at inside in page" || at == "keys at inside2 in page",
+            "tab stays in the drawer: {at}"
+        );
+    }
+    // Escape gives it up and the keyboard goes back where it was.
+    page.press("escape")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("side drawer open=false")
+    );
+    page.advance(0.3)?;
+    assert_eq!(keys_at(&page), "keys at toggle in page");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_toast_goes_as_it_comes_and_the_ones_that_stay_slide_into_the_room_it_leaves()
+-> Result<(), Error> {
+    let mut page = open(
+        r#"
+S.items = {}
+view = function(u)
+    return pencere.div():gap(8)
+        :child(u:button("say", { title = "Say" }))
+        :child(u:toasts("toasts", { items = S.items }))
+end
+on_action = function(act)
+    if act.from == "say" then
+        ui.toast(S.items, "First one", "info", 0)
+        ui.toast(S.items, "Second one", "info", 0)
+    elseif act.kind == "close" then
+        for index, item in S.items do
+            if item.key == act.key then
+                table.remove(S.items, index)
+                break
+            end
+        end
+    end
+end
+"#,
+    )?;
+    page.click("say")?;
+    page.advance(0.5)?;
+    let first = words_at(&page, "First one");
+    // The one below goes: the one above is still drawn, going, and is not where it was at once.
+    page.click("toasts/close/2")?;
+    page.advance(0.05)?;
+    assert!(
+        page.says("Second one"),
+        "the toast that is closed is drawn while it goes: {:?}",
+        page.words()
+    );
+    let moving = words_at(&page, "First one");
+    page.advance(0.5)?;
+    assert!(!page.says("Second one"));
+    let settled = words_at(&page, "First one");
+    assert!(settled.y > first.y, "{first:?} {settled:?}");
+    assert!(
+        moving.y > first.y && moving.y < settled.y,
+        "it slides into the room: {first:?} {moving:?} {settled:?}"
+    );
+    Ok(())
+}
+
+const HEADED: &str = r#"
+S.items = {
+    { key = "gf", title = "Files", selectable = false },
+    { key = "a", title = "gamma delta" },
+    { key = "b", title = "beta" },
+    { key = "gr", title = "Recent", selectable = false },
+    { key = "c", title = "delta" },
+    { key = "gs", title = "Settings", selectable = false },
+    { key = "d", title = "epsilon" },
+}
+S.state = { query = "", cursor = nil, field = { value = "" } }
+"#;
+
+fn gap_of(page: &Headless, first: &str, then: &str) -> bool {
+    bounds_of(page, first).y < bounds_of(page, then).y
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn headings_are_not_searched_and_stand_at_the_head_of_the_group_that_has_a_match()
+-> Result<(), Error> {
+    let palette = format!(
+        r#"{HEADED}
+view = function(u)
+    return u:palette("w", {{ items = S.items, state = S.state, label = "Items" }})
+end"#
+    );
+    let picker = format!(
+        r#"{HEADED}
+view = function(u)
+    return pencere.div():size_full():p(20):child(u:button("anchor", {{ title = "Anchor" }}))
+        :child(u:picker("w", {{ anchor = "anchor", items = S.items, state = S.state, label = "Items" }}))
+end"#
+    );
+    for (name, source) in [("palette", palette), ("picker", picker)] {
+        let mut page = open(&source)?;
+        page.advance(0.3)?;
+        // With no query the list is as it is, headings and all.
+        for key in ["gf", "gr", "gs", "a", "d"] {
+            assert!(
+                page.bounds(&format!("w/list/row/{key}")).is_some(),
+                "{name}: {key}"
+            );
+        }
+        // "files" is the title of a heading and of nothing else: nothing is found.
+        page.type_text("files")?;
+        page.advance(0.3)?;
+        for key in ["gf", "gr", "gs", "a", "b", "c", "d"] {
+            assert!(
+                page.bounds(&format!("w/list/row/{key}")).is_none(),
+                "{name}: {key} is not found by what a heading says"
+            );
+        }
+        page.fill("w/input/field", "")?;
+        // "delta" is in two groups, and the group of the better match stands first, its heading at its head.
+        page.fill("w/input/field", "delta")?;
+        page.advance(0.3)?;
+        for key in ["gf", "gr", "a", "c"] {
+            assert!(
+                page.bounds(&format!("w/list/row/{key}")).is_some(),
+                "{name}: {key}"
+            );
+        }
+        for key in ["b", "d", "gs"] {
+            assert!(
+                page.bounds(&format!("w/list/row/{key}")).is_none(),
+                "{name}: {key} has no match, its heading does not stand without one"
+            );
+        }
+        assert!(
+            gap_of(&page, "w/list/row/gr", "w/list/row/c")
+                && gap_of(&page, "w/list/row/c", "w/list/row/gf")
+                && gap_of(&page, "w/list/row/gf", "w/list/row/a"),
+            "{name}: the better group first, each under its heading"
+        );
+        assert_eq!(
+            accessible(&page, "w/list/row/gr").role,
+            AccessibleRole::Group,
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_tree_has_the_pad_the_inset_and_the_radius_of_the_list_it_stands_on() -> Result<(), Error> {
+    let page = open(
+        r#"
+S.items = { { key = "a", title = "alpha" }, { key = "b", title = "beta" } }
+local by = {}
+for _, item in S.items do by[item.key] = item end
+local function tree(u, id, options)
+    options.roots = { "a", "b" }
+    options.children = function() return nil end
+    options.item = function(key) return by[key] end
+    options.state = { expanded = {}, cursor = "a" }
+    return pencere.div():w(200):h(120):child(u:tree(id, options))
+end
+view = function(u)
+    return pencere.div():row():gap(8):size_full()
+        :child(tree(u, "plain", {}))
+        :child(tree(u, "set", { pad = 20, inset = 6, radius = 5 }))
+end
+"#,
+    )?;
+    let ground = |name: &str| {
+        let row = bounds_of(&page, name);
+        let quad = page.list().items.iter().find_map(|item| match item {
+            pencere_view::Paint::Quad(quad) if quad.rect == row && quad.fill.is_some() => {
+                Some(quad)
+            }
+            _ => None,
+        });
+        (
+            row,
+            quad.unwrap_or_else(|| panic!("no ground of {name}")).radii,
+        )
+    };
+    let (list, (row, radii)) = (bounds_of(&page, "set"), ground("set/list/row/a"));
+    assert_eq!((row.x, row.y), (list.x + 6.0, list.y + 6.0));
+    assert_eq!(radii, [5.0; 4]);
+    let (plain, (flat, square)) = (bounds_of(&page, "plain"), ground("plain/list/row/a"));
+    assert_eq!((flat.x, flat.w), (plain.x, plain.w));
+    assert_eq!(square, [0.0; 4]);
+    // The words of a row stand a pad in from its ground: twenty points where the default is eight.
+    let words: Vec<f32> = page
+        .list()
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            pencere_view::Paint::Text(run) if run.text == "alpha" => Some(run.origin.x),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(words.len(), 2, "{words:?}");
+    let (default_pad, set_pad) = (words[0] - flat.x, words[1] - row.x);
+    assert!(
+        ((set_pad - default_pad) - 12.0).abs() < 0.5,
+        "{default_pad} {set_pad}"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn where_a_component_takes_words_it_takes_an_element_the_empty_and_the_footer_of_a_palette_and_the_empty_of_a_picker()
+-> Result<(), Error> {
+    let mut page = open(
+        r#"
+S.items = { { key = "a", title = "alpha" } }
+S.state = { query = "zzz", cursor = nil }
+S.picked = { query = "zzz" }
+view = function(u)
+    return pencere.div():size_full():p(20):child(u:button("anchor", { title = "Anchor" }))
+        :child(u:palette("pal", { items = S.items, state = S.state, label = "Items",
+            empty = pencere.div():id("nothing"):child(pencere.text("Nothing here")),
+            footer = pencere.div():id("foot"):child(pencere.text("Footer of the page")) }))
+end
+"#,
+    )?;
+    page.advance(0.3)?;
+    assert!(page.bounds("nothing").is_some(), "{:?}", page.words());
+    assert!(page.bounds("foot").is_some(), "{:?}", page.words());
+    assert!(page.says("Nothing here") && page.says("Footer of the page"));
+    assert_eq!(page.audit(), [], "{}", crate::audit::report(&page.audit()));
+    drop(page);
+    let mut picker = open(
+        r#"
+S.state = { query = "zzz" }
+view = function(u)
+    return pencere.div():size_full():p(20):child(u:button("anchor", { title = "Anchor" }))
+        :child(u:picker("pick", { anchor = "anchor", items = { { key = "a", title = "alpha" } }, state = S.state,
+            label = "Items", empty = pencere.div():id("nothing"):child(pencere.text("Nothing at all")) }))
+end
+"#,
+    )?;
+    picker.advance(0.3)?;
+    assert!(picker.says("Nothing at all"), "{:?}", picker.words());
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_tab_has_a_trail_after_its_title_and_an_icon_that_is_an_element_in_its_own_colour()
+-> Result<(), Error> {
+    let mut page = open(
+        r##"
+S.tabs = {
+    { key = "a.lua", title = "a.lua", icon = pencere.div():id("mark-a"):size(10, 10):bg("#d9a441"),
+      trail = pencere.div():id("lock-a"):size(8, 8):bg("red") },
+    { key = "b.lua", title = "b.lua", dirty = true },
+}
+view = function(u)
+    return u:tabs("tabs", { items = S.tabs, active = "b.lua" })
+end
+"##,
+    )?;
+    let (mark, title, lock) = (
+        bounds_of(&page, "mark-a"),
+        words_at(&page, "a.lua"),
+        bounds_of(&page, "lock-a"),
+    );
+    assert!(mark.right() <= title.x + 0.5, "the icon before the title");
+    assert!(
+        lock.x >= title.x + 1.0,
+        "the trail after the title: {title:?} {lock:?}"
+    );
+    let tab = bounds_of(&page, "tabs/tab/a.lua");
+    assert!(lock.right() <= tab.right(), "{tab:?} {lock:?}");
+    assert_eq!(page.audit(), [], "{}", crate::audit::report(&page.audit()));
+    Ok(())
+}
+
+/// The forms of a colour a component's `tone` takes besides a role of the theme (`colours.md`).
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_tone_is_any_colour_the_kit_takes_and_not_only_a_name_of_the_theme() -> Result<(), Error> {
+    for tone in [
+        "\"#d9a441\"",
+        "\"#d9a44180\"",
+        "{ light = \"#a06800\", dark = \"#e0b050\" }",
+        "pencere.mix(\"accent\", \"foreground\", 0.3)",
+        "\"raised2\"",
+        "\"warning\"",
+    ] {
+        let source = format!(
+            r#"
+local TONE = {tone}
+S.items = {{}}
+ui.toast(S.items, "Words", TONE, 0)
+S.tabs = {{ {{ key = "a", title = "a.lua", tone = TONE }}, {{ key = "b", title = "b.lua" }} }}
+view = function(u)
+    local by = {{ a = {{ title = "alpha", tone = TONE, icon = "dot" }} }}
+    return pencere.div():size_full():gap(4)
+        :child(u:tabs("tabs", {{ items = S.tabs, active = "b" }}))
+        :child(u:badge("12", {{ tone = TONE }}))
+        :child(u:banner("note", {{ tone = TONE, words = "A banner", icon = "info" }}))
+        :child(u:input("field", {{ label = "Field", tone = TONE }}))
+        :child(u:status("status", {{ start = {{ {{ key = "x", words = "main", tone = TONE }} }} }}))
+        :child(pencere.div():h(60):child(u:tree("tree", {{ roots = {{ "a" }}, children = function() return nil end,
+            item = function(key) return by[key] end, state = {{ expanded = {{}} }} }})))
+        :child(u:toasts("toasts", {{ items = S.items }}))
+end
+"#
+        );
+        let mut page = open(&source).inspect_err(|_| eprintln!("tone {tone}"))?;
+        page.advance(0.3)?;
+        assert!(page.says("Words") && page.says("A banner"), "{tone}");
+        assert_eq!(
+            page.audit(),
+            [],
+            "{tone}: {}",
+            crate::audit::report(&page.audit())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_tip_and_the_keys_of_a_button_are_the_tip_of_the_segment_and_the_dialog_action_that_has_them()
+-> Result<(), Error> {
+    let page = open(
+        r#"
+view = function(u)
+    return pencere.div():gap(8)
+        :child(u:segments("view", { items = { { key = "a", title = "List", tip = "Show a list", keys = "cmd+1" }, { key = "b", title = "Grid" } }, value = "a", label = "View" }))
+        :child(u:dialog("ask", { title = "Save?", actions = {
+            { key = "drop", title = "Don't Save", tip = "Throw the changes away" },
+            { key = "save", title = "Save", primary = true } } }))
+end
+"#,
+    )?;
+    let tips: Vec<&str> = page
+        .outline()
+        .tips
+        .iter()
+        .map(|tip| tip.words.as_str())
+        .collect();
+    assert!(
+        tips.iter()
+            .any(|tip| tip.contains("Show a list") && tip.contains("⌘1")),
+        "{tips:?}"
+    );
+    assert!(
+        tips.iter()
+            .any(|tip| tip.contains("Throw the changes away")),
+        "{tips:?}"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn headings_are_not_searched_in_a_list_too_long_to_be_searched_at_once_either() -> Result<(), Error>
+{
+    let mut page = open(&format!(
+        r#"{HEADED}
+for index = 1, 3100 do
+    table.insert(S.items, {{ key = "f" .. index, title = "filler " .. index }})
+end
+view = function(u)
+    return u:palette("w", {{ items = S.items, state = S.state, label = "Items" }})
+end"#
+    ))?;
+    page.advance(0.3)?;
+    page.type_text("files")?;
+    page.advance(1.0)?;
+    assert!(page.bounds("w/list/row/gf").is_none(), "{:?}", page.words());
+    page.fill("w/input/field", "delta")?;
+    page.advance(1.0)?;
+    for key in ["gr", "c", "gf", "a"] {
+        assert!(page.bounds(&format!("w/list/row/{key}")).is_some(), "{key}");
+    }
+    for key in ["gs", "b", "d"] {
+        assert!(page.bounds(&format!("w/list/row/{key}")).is_none(), "{key}");
+    }
+    assert!(
+        gap_of(&page, "w/list/row/gr", "w/list/row/c")
+            && gap_of(&page, "w/list/row/c", "w/list/row/gf")
+            && gap_of(&page, "w/list/row/gf", "w/list/row/a")
+    );
     Ok(())
 }

@@ -542,6 +542,14 @@ function Ctx:_enter(id, tries)
 		end
 	end
 	if initial == nil then
+		-- Nothing in it takes the keyboard in the layout there is (a layer that is in a box the page had
+		-- before, as a drawer is, may not be laid out yet): it is looked for again at the next wake.
+		tries = (tries or 0) + 1
+		if tries < ENTER_TRIES then
+			pencere.time.after(0, function()
+				return self:_enter(id, tries)
+			end)
+		end
 		return nil
 	end
 	return self:focus(initial)
@@ -784,6 +792,23 @@ local EDITOR_EVENTS = {
 	target = true,
 	keymap_pending = true,
 }
+
+-- Where a component takes words it takes an element too: `value` is words (a string or a number), set in
+-- `color`, or an element the page made, as it made it.
+function core.words_or_element(value, color)
+	if getmetatable(value) == pencere.Element then
+		return value
+	end
+	return pencere.text(value):color(color)
+end
+
+-- Why `value` is neither words nor an element (what `core.words_or_element` takes), or nil: `what` names it.
+function core.words_check(value, what)
+	if value ~= nil and type(value) ~= "string" and type(value) ~= "number" and getmetatable(value) ~= pencere.Element then
+		return what .. " is words or an element, not " .. type(value)
+	end
+	return nil
+end
 
 -- Why the `scrollbar` of a component that holds a box that scrolls is none of the two words (`"auto"` and
 -- `"none"`, as `Element:scrollbar_width` takes them), or nil.

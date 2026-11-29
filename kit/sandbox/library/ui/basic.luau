@@ -264,7 +264,7 @@ basic.toggle = core.component("toggle", {
 -- --- A badge, the caps of a shortcut, a rule ---------------------------------------------------------
 
 -- A badge: a count, a state in a word. `props.tone` colours it ("info", "ok", "warn", "bad",
--- "quiet" or a role); `props.round` makes it a pill. It answers nothing and is named by nothing.
+-- "quiet", a role of the theme or any colour the kit takes); `props.round` makes it a pill. It answers nothing and is named by nothing.
 function core.Ctx:badge(words, props)
 	if type(words) ~= "string" and type(words) ~= "number" then
 		error("a badge shows words or a number, not " .. type(words), 2)

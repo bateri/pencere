@@ -135,9 +135,9 @@ end
 -- --- A dialog ---------------------------------------------------------------------------------------------
 
 -- A question the page asks and the person answers: `title`, `message`, an `input` (`{ value, hint,
--- label }`: the answer is typed) and `actions` (`{ key, title, primary, danger }`, the last drawn
--- last). Enter does the `primary` one (the first, where none is); escape and a click on the scrim give
--- up. The answer is `{ kind = "answer", key = <the action's>, value = <the text> }`, with no `key` for
+-- label }`: the answer is typed) and `actions` (`{ key, title, primary, danger, tip }`, the last drawn
+-- last). Enter does the button that has the keyboard, and the `primary` one (the first, where none is)
+-- from the card or the field; escape and a click on the scrim give up. The answer is `{ kind = "answer", key = <the action's>, value = <the text> }`, with no `key` for
 -- giving up: the page that keeps what it asks of the person stops drawing the dialog on any answer.
 local Dialog = core.component("dialog", {
 	state = function(props)
@@ -183,6 +183,7 @@ local Dialog = core.component("dialog", {
 		for _, act in props.actions do
 			row:child(u:button(u:part(id, "action", act.key), {
 				title = act.title,
+				tip = act.tip,
 				tone = act.danger and "danger" or act == primary and "primary" or nil,
 			}))
 		end
@@ -280,7 +281,8 @@ end
 -- The toasts of the page, in a stack at the foot of the page's right edge, the newest below: `items`
 -- are `{ key, words, tone, at }` (`ui.toast`). One that has run out by the time of the render is not
 -- drawn, and the page is drawn again when the next does. At most four are shown. Closed with its
--- cross: `{ kind = "close", key }`.
+-- cross: `{ kind = "close", key }`. A toast goes as it comes (it fades and drops), and the others slide into
+-- the room it leaves. `tone` is a role of the theme, `"info"`, `"ok"`, `"warn"`, `"bad"`, or any colour the kit takes.
 local Toasts = core.component("toasts", {
 	check = function(props)
 		if type(props.items) ~= "table" then
@@ -290,7 +292,7 @@ local Toasts = core.component("toasts", {
 	end,
 	view = function(u, id, props)
 		local t = u.theme
-		local stack = pencere.div():overlay():inset(nil, EDGE, EDGE, nil):items_end():gap(8):w(360):id(id):layer(false)
+		local stack = pencere.div():overlay():inset(nil, EDGE, EDGE, nil):items_end():gap(8):w(360):id(id):layer(false):motion({ seconds = 0.14, place = true })
 		local shown = {}
 		for _, item in props.items do
 			if item.at == nil or item.at > u.now then
@@ -321,7 +323,11 @@ local Toasts = core.component("toasts", {
 					:rounded(t.radius.card)
 					:border(1, alpha(tone, 0.5))
 					:shadow(0, 6, 18, alpha("shadow", 0.35))
-					:motion({ seconds = 0.14, enter = { opacity = 0, dy = 8, seconds = 0.14 } })
+					:motion({
+						seconds = 0.14,
+						enter = { opacity = 0, dy = 8, seconds = 0.14 },
+						exit = { opacity = 0, dy = 8, seconds = 0.14 },
+					})
 					:id(u:part(id, "toast", item.key))
 					:role((item.tone == "bad" or item.tone == "warn") and "alert" or "status")
 					:child(pencere.div():size(3, 14):no_shrink():rounded(2):bg(tone))

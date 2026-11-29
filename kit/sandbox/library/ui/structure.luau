@@ -70,7 +70,8 @@ end
 -- `indent` is how far in each level is, in points (12). `scrollbar` is `"auto"` (the system's) or `"none"`:
 -- a tree with no bar. `content_width` is `"view"` (the
 -- default: a row is as wide as the tree is, and the name is cut) or `"widest"`: a row is as wide as it is, and
--- the tree goes across to the end of the widest row it has built, as a list's does.
+-- the tree goes across to the end of the widest row it has built, as a list's does. `pad`, `inset` and `radius` are
+-- those of the list it stands on (the room at the sides of a row's words, around the rows, and the corners of a row's ground).
 local Tree = core.component("tree", {
 	state = function()
 		return { expanded = {}, cursor = nil, marks = {} }
@@ -126,6 +127,9 @@ local Tree = core.component("tree", {
 			scrollbar = props.scrollbar,
 			content_width = props.content_width,
 			current = props.current,
+			pad = props.pad,
+			inset = props.inset,
+			radius = props.radius,
 			positions = false,
 			row = function(row, index, look_of)
 				if props.row ~= nil then
@@ -267,7 +271,9 @@ local STEP = 16
 -- it, whichever pane is the sized one. The arrow keys on the edge size it by sixteen points, as a window splitter does. Under
 -- `narrow_below` points of page the sized pane leaves the row: `second` has all of it, and the sized
 -- pane comes over it with a scrim behind it while `state.drawer` is true (the page opens it, the scrim
--- and escape say `drawer { open = false }`). As the pointer takes the edge to `min` or `max` the reply
+-- and escape say `drawer { open = false }`). The drawer is a modal dialog named by `label`: the keyboard
+-- goes into it and stays there, the page behind it is not read, and the keyboard goes back where it was
+-- when it closes. As the pointer takes the edge to `min` or `max` the reply
 -- carries a vibration, once as it gets there (not while it stays, nor from the keys): `haptic` is a
 -- ready pattern's name or a pattern of the page's own ("tick" where it says nothing), `false` for none.
 local Split = core.component("split", {
@@ -295,8 +301,13 @@ local Split = core.component("split", {
 		if narrow then
 			root:child(other)
 			if state.drawer then
-				u:layer(id, { modal = false })
+				-- A modal dialog, as a sheet is: the keyboard goes into it and stays, and the page behind it is not read.
+				u:layer(id)
 				local card = pencere.div()
+					:id(u:part(id, "card"))
+					:role("dialog")
+					:label(props.label)
+					:command(core.DISMISS, "Close")
 					:h_full()
 					:w(math.min(state.size, u.size.w - 40))
 					:no_shrink()
@@ -305,11 +316,11 @@ local Split = core.component("split", {
 					:shadow(0, 0, 24, alpha("shadow", 0.4))
 					:motion({ seconds = 0.16, enter = { opacity = 0, dx = at_start and -16 or 16, seconds = 0.16 } })
 					:child(sized)
-				local drawer = pencere.div():overlay():inset(0, 0, 0, 0):row():layer(false)
+				local drawer = pencere.div():overlay():inset(0, 0, 0, 0):row():layer(true)
 				if not at_start then
 					drawer:justify_end()
 				end
-				local scrim = pencere.div():absolute():inset(0, 0, 0, 0):press(u:part(id, "scrim")):bg(t.scrim)
+				local scrim = pencere.div():absolute():inset(0, 0, 0, 0):press(u:part(id, "scrim")):role("none"):bg(t.scrim)
 				drawer:child(scrim):child(card)
 				root:child(drawer)
 			end
