@@ -195,7 +195,11 @@ impl Motions {
             };
             let (dx, dy) = (here.rect.x - there.rect.x, here.rect.y - there.rect.y);
             let kept = children_clip(&there);
-            let cut = here.cut();
+            let cut = if here.clips {
+                here.child_clip()
+            } else {
+                here.cut()
+            };
             for index in inner.index + 1..end {
                 let (Some(node), Some(slot)) = (source.nodes.get(index), page.nodes.get_mut(index))
                 else {

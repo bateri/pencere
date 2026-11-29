@@ -677,6 +677,16 @@ impl Scrolls {
             b.extent = Some(extent);
             b.link = laid.scroll_link_at(index);
             b.no_bars = laid.scrollbar_width_at(index) == ScrollbarWidth::None;
+            // A knob held, or pointed at, of a box that has no bars now is let go.
+            if b.no_bars {
+                if self.held.is_some_and(|held| held.id == id) {
+                    self.held = None;
+                    self.pressed = false;
+                }
+                if self.over.is_some_and(|(over, _)| over == id) {
+                    self.over = None;
+                }
+            }
             // A box that has become shorter is cut short where it stands, and its place in its group
             // with it: that it was cut is not that it was moved, and does not lead the others back.
             let reach = |at: Point| {

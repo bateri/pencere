@@ -4769,3 +4769,197 @@ end
     );
     Ok(())
 }
+
+// --- A box that scrolls, without its bar -----------------------------------------------------------
+
+/// The soft edge, left, above, right, below, of the first words drawn inside the element named `name`.
+fn fade_in(page: &Headless, name: &str) -> Option<[f32; 4]> {
+    let room = page.bounds(name).expect("a box");
+    page.list()
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Paint::Text(run) if room.contains(run.origin.x, run.origin.y + 1.0) => {
+                Some(run.clip.fade.map(|fade| fade.widths))
+            }
+            _ => None,
+        })
+        .expect("words in the box")
+}
+
+/// How many knobs of a bar are drawn in the element named `name`.
+fn knobs_in(page: &Headless, name: &str) -> usize {
+    let room = page.bounds(name).expect("a box");
+    page.list()
+        .items
+        .iter()
+        .filter(|item| {
+            matches!(item, Paint::Quad(quad)
+                if quad.rect.w.min(quad.rect.h) <= 9.0
+                    && quad.rect.w.max(quad.rect.h) > 12.0
+                    && inside(quad.rect, room)
+                    && quad.fill.is_some_and(|fill| fill.alpha > 0.3 && fill.alpha < 0.5))
+        })
+        .count()
+}
+
+const MANY_TABS: &str = r#"
+view = function(u)
+    local items = {}
+    for n = 1, 12 do items[n] = { key = "t" .. n, title = "tab number " .. n } end
+    return pencere.div():w(400):child(u:tabs("tabs", { items = items, active = "t1", scrollbar = S.scrollbar, fade = S.fade }))
+        :child(pencere.text("has " .. tostring(pencere.has("ui.tabs.scrollbar")) .. tostring(pencere.has("ui.tabs.fade"))))
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_strip_of_tabs_has_no_bar_thins_out_where_it_goes_on_and_a_wheel_turns_it_across()
+-> Result<(), Error> {
+    let mut page = open(MANY_TABS)?;
+    assert!(said(&page, "has truetrue"));
+    let across = |page: &Headless| {
+        page.scroll_extent("tabs/strip")
+            .map(|extent| extent.offset.x)
+            .expect("the strip scrolls")
+    };
+    let extent = page.scroll_extent("tabs/strip").expect("the strip scrolls");
+    assert!(extent.content.w > extent.view.w, "{extent:?}");
+    assert_eq!(fade_in(&page, "tabs/strip"), Some([0.0, 0.0, 22.0, 0.0]));
+    // The wheel turned down, as a mouse's is, goes across; and a strip that has no bar shows none.
+    page.wheel("tabs/strip", 0.0, 120.0)?;
+    assert_eq!(across(&page), 120.0);
+    assert_eq!(fade_in(&page, "tabs/strip"), Some([22.0, 0.0, 22.0, 0.0]));
+    assert_eq!(knobs_in(&page, "tabs/strip"), 0);
+    page.wheel("tabs/strip", 0.0, 5000.0)?;
+    assert_eq!(fade_in(&page, "tabs/strip"), Some([22.0, 0.0, 0.0, 0.0]));
+    // Back, and by the fingers of a trackpad, which the strip leaves where it is.
+    page.wheel("tabs/strip", 0.0, -5000.0)?;
+    assert_eq!(across(&page), 0.0);
+    let room = page.bounds("tabs/strip").expect("the strip");
+    let at = pencere_view::Point::new(room.x + room.w / 2.0, room.y + room.h / 2.0);
+    page.trackpad_at(at, 0.0, 0.0, pencere_view::Phase::Begin)?;
+    page.trackpad_at(at, 0.0, 60.0, pencere_view::Phase::Move)?;
+    assert_eq!(
+        across(&page),
+        0.0,
+        "a trackpad's fingers going down are not the strip's"
+    );
+    // The words that are the page's.
+    let why = failing(
+        r#"
+view = function(u)
+    return u:tabs("tabs", { items = {}, scrollbar = "thin" })
+end
+"#,
+    );
+    assert!(why.contains("\"auto\" or \"none\""), "{why}");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_strip_of_tabs_takes_the_system_s_bar_and_a_fade_of_its_own_if_it_is_told() -> Result<(), Error>
+{
+    let mut page = open(&format!("S.scrollbar, S.fade = \"auto\", 40\n{MANY_TABS}"))?;
+    assert!(said(&page, "has truetrue"));
+    assert_eq!(fade_in(&page, "tabs/strip"), Some([0.0, 0.0, 40.0, 0.0]));
+    page.wheel("tabs/strip", 100.0, 0.0)?;
+    assert_eq!(knobs_in(&page, "tabs/strip"), 1, "the system's bar");
+    let page = open(&format!("S.fade = 0\n{MANY_TABS}"))?;
+    assert_eq!(fade_in(&page, "tabs/strip"), None, "0 is none");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_and_a_grid_say_their_bar_is_none_where_the_page_says_so() -> Result<(), Error> {
+    let mut page = open(
+        r#"
+view = function(u)
+    local items = {}
+    for n = 1, 60 do items[n] = { key = "r" .. n, title = "row number " .. n } end
+    local function cell(row, column) return "r" .. row end
+    return pencere.div():row():gap(8):h(200)
+        :child(pencere.div():w(180):h_full():child(u:list("plain", { items = items })))
+        :child(pencere.div():w(180):h_full():child(u:list("none", { items = items, scrollbar = "none" })))
+        :child(pencere.div():w(220):h_full():child(u:grid("grid", { columns = { { key = "a", title = "a" } }, count = 80, cell = cell, scrollbar = "none" })))
+        :child(pencere.div():w(220):h_full():child(u:grid("sys", { columns = { { key = "a", title = "a" } }, count = 80, cell = cell })))
+end
+"#,
+    )?;
+    for name in ["plain", "none", "grid", "sys"] {
+        page.wheel(name, 0.0, 80.0)?;
+    }
+    assert!(knobs_in(&page, "plain") >= 1, "the list's own bar");
+    assert!(knobs_in(&page, "sys") >= 1, "the grid's own bar");
+    assert_eq!(knobs_in(&page, "none"), 0);
+    assert_eq!(knobs_in(&page, "grid"), 0);
+    let offset = page.scroll_extent("none").expect("it scrolls").offset.y;
+    assert!(offset > 0.0, "the list with no bar scrolled: {offset}");
+    let offset = page
+        .scroll_extent("grid/body")
+        .expect("it scrolls")
+        .offset
+        .y;
+    assert!(offset > 0.0, "the grid with no bar scrolled: {offset}");
+    let why = failing(
+        r#"
+view = function(u)
+    return u:list("l", { items = {}, scrollbar = "thin" })
+end
+"#,
+    );
+    assert!(why.contains("\"auto\" or \"none\""), "{why}");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_turn_of_the_wheel_a_strip_of_tabs_cannot_make_is_left_to_the_page() -> Result<(), Error> {
+    let mut page = Headless::script(
+        r#"
+local ui = require("@pencere/ui")
+local u = ui.new()
+local said = "none"
+local items = {}
+for n = 1, 12 do items[n] = { key = "t" .. n, title = "tab number " .. n } end
+local few = { { key = "a", title = "One" }, { key = "b", title = "Two" } }
+return {
+    render = function(size, now, reduce_motion)
+        u:begin(size, now, reduce_motion)
+        local root = pencere.div():size_full():col()
+            :child(pencere.div():w(400):child(u:tabs("long", { items = items, active = "t1" })))
+            :child(pencere.div():w(400):child(u:tabs("short", { items = few, active = "a" })))
+            :child(pencere.text(said):id("said"))
+        return u:finish(root)
+    end,
+    settle = function()
+        return u:settle()
+    end,
+    handle = function(event)
+        local reply, _, taken = u:handle(event)
+        if event.type == "wheel" then
+            said = "taken " .. tostring(taken)
+            reply = pencere.merge(reply, true)
+        end
+        return reply
+    end,
+}
+"#,
+    )
+    .size(800.0, 300.0)
+    .open()?;
+    // A turn the strip can make is the strip's (taken); one at its end, one over a strip that fits, and
+    // one that is the page's own (the strip's scrolling is not told as a wheel).
+    page.wheel("long/strip", 0.0, 100.0)?;
+    assert!(page.says("taken true"), "{:?}", page.words());
+    page.wheel("long/strip", 0.0, 9000.0)?;
+    page.wheel("long/strip", 0.0, 100.0)?;
+    assert!(page.says("taken false"), "at the end: {:?}", page.words());
+    page.wheel("long/strip", 0.0, -100.0)?;
+    assert!(page.says("taken true"), "and back: {:?}", page.words());
+    page.wheel("short/strip", 0.0, 100.0)?;
+    assert!(page.says("taken false"), "it fits: {:?}", page.words());
+    Ok(())
+}

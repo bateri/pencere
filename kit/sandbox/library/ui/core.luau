@@ -122,6 +122,8 @@ end
 --   text(u, id, props, state, part, key, event)       a field of it changed
 --   command(u, id, props, state, part, key, event)    a command it wrote was asked for
 --   scrolled(u, id, props, state, part, key, box)     a box of it was scrolled
+--   wheel(u, id, props, state, event, part, key)      a wheel no box that scrolls took (`dx`, `dy` of what is left)
+--                                                     turned over it or a part of it
 --   editor(u, id, props, state, event)                an event of the editor `props.editor`
 --   away(u, id, props, state, event, hit)             a button went down outside it, or into a field outside
 --                                                     it (`hit`: the field), and a popover closes
@@ -783,6 +785,15 @@ local EDITOR_EVENTS = {
 	keymap_pending = true,
 }
 
+-- Why the `scrollbar` of a component that holds a box that scrolls is none of the two words (`"auto"` and
+-- `"none"`, as `Element:scrollbar_width` takes them), or nil.
+function core.scrollbar_check(props, what)
+	if props.scrollbar ~= nil and props.scrollbar ~= "auto" and props.scrollbar ~= "none" then
+		return what .. ' says its scrollbar is "auto" or "none", not ' .. tostring(props.scrollbar)
+	end
+	return nil
+end
+
 -- Gives the event to the component it is for: the reply, the actions that came of it for the page,
 -- and whether a component took it (an event no component took is the page's to do something with).
 function Ctx:handle(event)
@@ -1039,6 +1050,23 @@ function Ctx:handle(event)
 				end
 			end
 		end
+	elseif kind == "wheel" then
+		-- What no box that scrolls took is the page's, and the component under the pointer may make it its own
+		-- (a strip of tabs turns a wheel down into one across): the one nearest it that does, as an event
+		-- bubbles in a browser.
+		for _, name in layout.ids_at({ x = event.x, y = event.y }) do
+			local mount, part, key = self:_owner(name)
+			if mount then
+				local reply, action = call(self, mount, "wheel", event, part, key)
+				if reply ~= nil then
+					out.reply = merge(out.reply, reply)
+					out.taken = true
+					self:_emit(out, mount, action)
+					break
+				end
+			end
+		end
+		self:_pointer_shape(out)
 	elseif OTHER_POINTER_INPUTS[kind] then
 		self:_pointer_shape(out)
 	end

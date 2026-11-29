@@ -218,6 +218,7 @@ end
 -- narrowest or the widest a column goes the reply carries a vibration, once as it gets there (not while it
 -- stays): `haptic` is a ready pattern's name or a pattern of the page's own ("tick" where it says nothing),
 -- `false` for none.
+-- `scrollbar` is `"auto"` (the system's) or `"none"`: a grid with no bar.
 local Grid = core.component("grid", {
 	state = function()
 		return { cursor = nil, widths = {}, sort = nil }
@@ -234,6 +235,10 @@ local Grid = core.component("grid", {
 		end
 		if props.select ~= nil and props.select ~= "cell" and props.select ~= "row" then
 			return 'a grid chooses a "cell" or a "row", not ' .. tostring(props.select)
+		end
+		local bad = core.scrollbar_check(props, "a grid")
+		if bad then
+			return bad
 		end
 		if props.row_label ~= nil and type(props.row_label) ~= "function" then
 			return "a grid's row_label is a function (row) → the words to say the row by, or nil"
@@ -338,7 +343,7 @@ local Grid = core.component("grid", {
 			header:child(cell)
 		end
 
-		local body = pencere.div():id(body_name):col():w(room):h(body_h):no_shrink():scroll():focusable()
+		local body = pencere.div():id(body_name):col():w(room):h(body_h):no_shrink():scroll():scrollbar_width(props.scrollbar or "auto"):focusable()
 		body:list(rows, function(place)
 			local row_part = u:part(id, "row", place)
 			local line = pencere.div()
@@ -435,7 +440,7 @@ local Grid = core.component("grid", {
 			return line
 		end)
 
-		local grid = pencere.div():id(id):col():grow(1):min_h(0):min_w(0):scroll():role("table"):label(props.label or "Table"):table_size(props.count, #props.columns):child(header)
+		local grid = pencere.div():id(id):col():grow(1):min_h(0):min_w(0):scroll():scrollbar_width(props.scrollbar or "auto"):role("table"):label(props.label or "Table"):table_size(props.count, #props.columns):child(header)
 		-- A rule under the head is a row of its own on the cells of a terminal (a point is a row there),
 		-- one a table has not the rows to spare: the head is told from the rows by its words alone.
 		if not look.in_cells() then

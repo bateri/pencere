@@ -271,7 +271,9 @@ local TAB_WIDTH = 200
 -- it (`move { key, before }`: `before` is the key of the tab it goes in front of, nil for the end).
 -- A tab with unsaved changes (`dirty`) shows a dot where its cross is until the pointer is over it.
 -- The tab in front is scrolled into view once the page has been laid out. The arrow keys, home and
--- end on a tab move to another and choose it.
+-- end on a tab move to another and choose it. The strip has no scroll bar (`scrollbar = "auto"` gives
+-- it the system's), and what is in it thins out `fade` points (22; 0 for none) in from each end that
+-- has more tabs past it. A wheel turned down over it, with no trackpad, scrolls it across.
 controls.tabs = core.component("tabs", {
 	state = function()
 		return {}
@@ -280,11 +282,14 @@ controls.tabs = core.component("tabs", {
 		if type(props.items) ~= "table" then
 			return "tabs are items: tabs(id, { items = { { key =, title = } }, active = })"
 		end
-		return nil
+		if props.fade ~= nil and (type(props.fade) ~= "number" or props.fade ~= props.fade or props.fade < 0 or props.fade == math.huge) then
+			return "the fade of tabs is a number of points, 0 or more: tabs(id, { fade = 22 })"
+		end
+		return core.scrollbar_check(props, "tabs")
 	end,
 	view = function(u, id, props, state)
 		local t = u.theme
-		local strip = pencere.div():id(u:part(id, "strip")):row():scroll():grow(1):min_w(0):h(t.size.bar):role("tablist"):fallback_name("Tabs")
+		local strip = pencere.div():id(u:part(id, "strip")):row():scroll():scrollbar_width(props.scrollbar or "none"):scroll_fade(props.fade or 22):grow(1):min_w(0):h(t.size.bar):role("tablist"):fallback_name("Tabs")
 		local dragging = props.reorder and u.pointer:dragging() or nil
 		local active = props.active
 		for place, item in props.items do
@@ -431,6 +436,27 @@ controls.tabs = core.component("tabs", {
 			before = props.items[to + 1]
 		end
 		return true, { kind = "move", key = source.key, before = before and before.key or nil }
+	end,
+	-- A mouse's wheel turned down, which the strip does not take (it scrolls across only): across, where
+	-- the strip can go that way; a turn it cannot make, and one with a modifier held, is the page's.
+	wheel = function(u, id, _, _, event)
+		local mods = event.mods or {}
+		if event.precise or event.dy == 0 or (event.dx or 0) ~= 0 or mods.command or mods.control or mods.alt then
+			return nil
+		end
+		local strip = u:name(id, "strip")
+		local extent = layout.scroll_extent(strip)
+		if extent == nil then
+			return nil
+		end
+		local _, across = layout.scroll_offset(strip)
+		across = across or 0
+		local to = math.clamp(across + event.dy, 0, extent.max_offset_x)
+		if to == across then
+			return nil
+		end
+		layout.scroll_to(strip, { x = to })
+		return true
 	end,
 	cursor = function()
 		return nil

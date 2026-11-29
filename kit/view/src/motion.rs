@@ -1415,7 +1415,9 @@ impl Motions {
             let Some((origin, cut)) = laid.nodes.get(holder).map(|node| {
                 // What the box that held it cuts now, not as it did where it went from. A box that
                 // follows its size cuts what went from it at rest too: that is not the page's.
-                let cut = if node.clips || node.meta.motion.is_some_and(|motion| motion.auto_size) {
+                let cut = if node.clips {
+                    node.child_clip()
+                } else if node.meta.motion.is_some_and(|motion| motion.auto_size) {
                     node.cut()
                 } else {
                     node.clip

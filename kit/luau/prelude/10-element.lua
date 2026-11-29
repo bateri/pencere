@@ -1236,6 +1236,11 @@ local HAS = {
 	-- dragged to its limit (a split's, a grid's column's).
 	["ui.list.reveal"] = true, ["ui.grid.reveal"] = true, ["ui.list.radius"] = true,
 	["ui.split.haptic"] = true, ["ui.grid.haptic"] = true,
+	-- A strip of tabs with no bar that thins out where it goes on (`scrollbar`, `fade`), and the `scrollbar` of
+	-- the components that hold a box that scrolls.
+	["ui.tabs.scrollbar"] = true, ["ui.tabs.fade"] = true, ["ui.list.scrollbar"] = true,
+	["ui.grid.scrollbar"] = true, ["ui.tree.scrollbar"] = true, ["ui.palette.scrollbar"] = true,
+	["ui.picker.scrollbar"] = true, ["ui.completions.scrollbar"] = true, ["ui.popover.scrollbar"] = true,
 	-- The `rows` of an input of lines, and the size of the text of an input.
 	["ui.input.rows"] = true, ["ui.input.text_size"] = true,
 	-- The modules of the library that a page asks for before it requires them.

@@ -452,6 +452,7 @@ end
 -- it, and does not close again where the pointer was on the card when it ended: the card then goes at
 -- what else `dismiss` lists. `focus = true` is the card whose body the keys ↑ ↓ ⇞ ⇟ scroll (commands of the page, while it is
 -- open) and Escape closes, with the keyboard staying in the editor.
+-- `scrollbar` is `"auto"` (the system's) or `"none"`: the card's body with no bar.
 local Popover = core.component("popover", {
 	check = function(props)
 		local anchor = props.anchor
@@ -475,7 +476,7 @@ local Popover = core.component("popover", {
 		if props.hide_delay ~= nil and (type(props.hide_delay) ~= "number" or props.hide_delay < 0) then
 			return "a popover's hide_delay is a number of seconds"
 		end
-		return nil
+		return core.scrollbar_check(props, "a popover")
 	end,
 	state = function()
 		-- When the pointer left the word the card is for, while the card waits to go.
@@ -487,7 +488,7 @@ local Popover = core.component("popover", {
 		local body = props.body
 		if props.focus then
 			local scroller = u:part(id, "body")
-			body = pencere.div():id(scroller):scroll():max_h(props.max_height or 320):child(body)
+			body = pencere.div():id(scroller):scroll():scrollbar_width(props.scrollbar or "auto"):max_h(props.max_height or 320):child(body)
 			u:root_command(u:part(id, "up"), "Scroll Up", "up")
 			u:root_command(u:part(id, "down"), "Scroll Down", "down")
 			u:root_command(u:part(id, "page_up"), "Scroll Page Up", "page_up")

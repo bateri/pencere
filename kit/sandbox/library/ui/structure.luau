@@ -62,6 +62,7 @@ end
 -- the arrow keys, home, end and page up and down move, right opens a folder and goes into it, left
 -- closes it and goes out of it, enter opens a file or toggles a folder. `guides` (the default) draws a
 -- line down each level of depth.
+-- `scrollbar` is `"auto"` (the system's) or `"none"`: a tree with no bar.
 local Tree = core.component("tree", {
 	state = function()
 		return { expanded = {}, cursor = nil, marks = {} }
@@ -70,7 +71,7 @@ local Tree = core.component("tree", {
 		if type(props.roots) ~= "table" or type(props.children) ~= "function" then
 			return "a tree has roots and a way to their children: tree(id, { roots = { key }, children = function(key) … end, item = … })"
 		end
-		return nil
+		return core.scrollbar_check(props, "a tree")
 	end,
 	view = function(u, id, props, state)
 		local t = u.theme
@@ -96,6 +97,7 @@ local Tree = core.component("tree", {
 			role = "treeitem",
 			container_role = "tree",
 			container_name = "Tree",
+			scrollbar = props.scrollbar,
 			positions = false,
 			row = function(row, _, look_of)
 				local shown = row.shown

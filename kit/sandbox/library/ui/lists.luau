@@ -171,6 +171,7 @@ lists.move = move
 -- chosen already too. Rows the page has not read yet (`count` past
 -- the rows of `items`, which hold a place with nil) say `need { first, last }` as they come into view.
 -- An item's `checked` (true or false) is said to a screen reader of a row whose `role` is a checkbox.
+-- `scrollbar` is `"auto"` (the system's) or `"none"`: a list with no bar.
 local List = core.component("list", {
 	state = function()
 		return { cursor = nil, marks = {} }
@@ -182,6 +183,10 @@ local List = core.component("list", {
 		if props.row ~= nil and type(props.row) ~= "function" then
 			return "a list's row is a function (item, index, look) that makes what is in the row"
 		end
+		local bad = core.scrollbar_check(props, "a list")
+		if bad then
+			return bad
+		end
 		if props.row == nil then
 			return icons_check(props.items)
 		end
@@ -192,7 +197,7 @@ local List = core.component("list", {
 		local rows, height = rows_of(u, props)
 		local has_keys = props.active or u:focus_within(id)
 		state.marks = state.marks or {}
-		local box = pencere.div():id(id):grow(1):min_h(0):scroll():role(props.container_role or "listbox"):fallback_name(props.container_name or "List")
+		local box = pencere.div():id(id):grow(1):min_h(0):scroll():scrollbar_width(props.scrollbar or "auto"):role(props.container_role or "listbox"):fallback_name(props.container_name or "List")
 		if props.focusable ~= false then
 			box:focusable()
 		end
@@ -472,6 +477,7 @@ end
 -- points around the rows (4). On the cells of a terminal (`pencere.draws().cells`) a row is the theme's
 -- row, which is one, and there is no inset, unless the page says: a row of 32 points is two rows of
 -- cells, and four points are none.
+-- `scrollbar` is `"auto"` (the system's) or `"none"`: a palette with no bar.
 local Palette = core.component("palette", {
 	state = function()
 		return { query = "", cursor = nil, field = { value = "" } }
@@ -483,7 +489,7 @@ local Palette = core.component("palette", {
 		if type(props.label) ~= "string" then
 			return "a palette says what it is in words: palette(id, { label = \"Command palette\" })"
 		end
-		return icons_check(props.items)
+		return core.scrollbar_check(props, "a palette") or icons_check(props.items)
 	end,
 	view = function(u, id, props, state)
 		local t = u.theme
@@ -547,6 +553,7 @@ local Palette = core.component("palette", {
 				radius = concentric(t, inset),
 				pad = cells and 10 or aligned_pad(8, inset),
 				label = props.label,
+				scrollbar = props.scrollbar,
 				row = function(item, _, look)
 					local source = item.source
 					local title = pencere.text(source.title):truncate():grow(1):min_w(0)
@@ -724,6 +731,7 @@ end
 -- is found ("No results"). `side` ("below"), `gap` (4) and `align` place it as a popover; `width`
 -- (280), `rows` (how many rows it shows at the most, 8), `height` (how tall a row is: the theme's row
 -- and 4) and `inset` (the points around the rows, 4; none on the cells of a terminal) size it.
+-- `scrollbar` is `"auto"` (the system's) or `"none"`: a picker with no bar.
 local Picker = core.component("picker", {
 	state = function()
 		return { query = "", cursor = nil, field = { value = "" } }
@@ -741,7 +749,7 @@ local Picker = core.component("picker", {
 		if props.side ~= nil and not SIDES[props.side] then
 			return 'a picker\'s side is "above", "below", "left" or "right", not ' .. tostring(props.side)
 		end
-		return icons_check(props.items)
+		return core.scrollbar_check(props, "a picker") or icons_check(props.items)
 	end,
 	view = function(u, id, props, state)
 		local t = u.theme
@@ -798,6 +806,7 @@ local Picker = core.component("picker", {
 				pad = (cells or not search) and 8 or aligned_pad(6, inset),
 				role = props.multi and "checkbox" or nil,
 				label = props.label,
+				scrollbar = props.scrollbar,
 				row = function(item)
 					local source = item.source
 					local ink = source.enabled == false and t.ink_quiet or t.ink
@@ -921,6 +930,7 @@ lists.picker = Picker
 -- card is there: up and down move the cursor, enter and tab `pick { item }` it, escape `dismiss`es.
 -- The page says what to complete with (it reads the editor's text at the caret) and what picking does.
 -- `state` is `{ cursor }`.
+-- `scrollbar` is `"auto"` (the system's) or `"none"`: the card with no bar.
 local Completions = core.component("completions", {
 	state = function()
 		return { cursor = nil, marks = {} }
@@ -932,7 +942,7 @@ local Completions = core.component("completions", {
 		if type(props.items) ~= "table" then
 			return "completions are items: completions(id, { editor =, items = { { key =, title = } } })"
 		end
-		return icons_check(props.items)
+		return core.scrollbar_check(props, "completions") or icons_check(props.items)
 	end,
 	view = function(u, id, props, state)
 		local t = u.theme
@@ -975,6 +985,7 @@ local Completions = core.component("completions", {
 				inset = 3,
 				radius = concentric(t, 3),
 				row = props.row,
+				scrollbar = props.scrollbar,
 			}):h(shown * height + 6):grow(0))
 		return card
 	end,

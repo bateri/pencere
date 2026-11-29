@@ -1803,7 +1803,7 @@ void flatten(lua_State* L, int element, Flat& flat, int depth) {
         get(L, meta, "scroll_fade");
         {
             double fade = lua_type(L, -1) == LUA_TNUMBER ? lua_tonumber(L, -1) : 0.0;
-            nodes.ptr[at].scroll_fade = (fade > 0.0 && fade < 1.0e9) ? (float)fade : 0.0f;
+            nodes.ptr[at].scroll_fade = fade > 0.0 ? (float)(fade < 1.0e9 ? fade : 1.0e9) : 0.0f;
         }
         lua_pop(L, 1);
         get(L, meta, "label");

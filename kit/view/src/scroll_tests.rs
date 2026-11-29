@@ -1129,6 +1129,8 @@ fn a_box_that_says_scroll_fade_thins_out_at_the_edges_that_have_more_past_them()
     assert_eq!(fades(&again), Some([20.0, 0.0, 0.0, 0.0]));
     // What thins out can still be pressed, and a box that takes it off, or one that fits, is whole.
     assert_eq!(laid.hit(Point::new(196.0, 10.0)), Some(Id::new(TAB + 19)));
+    // The start, which is where the fade is at the end of the box, is pressed as well.
+    assert_eq!(laid.hit(Point::new(4.0, 10.0)), Some(Id::new(TAB + 16)));
     for page in [soft_strip(20, 0.0), soft_strip(3, 20.0)] {
         let laid = placed(&mut Scrolls::new(), page, 0.0);
         assert_eq!(fades(&laid), None);
@@ -1202,4 +1204,21 @@ fn a_text_that_thins_out_by_itself_in_a_box_that_fades_keeps_its_own_edge() {
     );
     let own = long.clip.fade.expect("its own edge");
     assert_eq!(own.rect.w, 50.0, "the box of the words, not the strip");
+}
+
+#[test]
+fn a_knob_held_while_its_box_comes_to_say_none_is_let_go() {
+    let mut scrolls = Scrolls::new();
+    scrolls.set_bars(Bars::Always);
+    let _ = placed(&mut scrolls, strip(ScrollbarWidth::Auto), 0.0);
+    assert!(scrolls.press(EDGE, 0.0));
+    assert!(scrolls.holding());
+    let _ = placed(&mut scrolls, strip(ScrollbarWidth::None), 1.0);
+    assert!(!scrolls.holding(), "there is no bar to hold");
+    assert!(
+        !scrolls.release(1.5),
+        "the release is the page's: the bar is gone"
+    );
+    scrolls.point(Some(Point::new(150.0, 22.0)), 2.0);
+    assert_eq!(scrolls.offset(STRIP).x, 0.0, "the pointer drags nothing");
 }

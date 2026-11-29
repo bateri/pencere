@@ -1733,6 +1733,54 @@ fn what_went_from_a_box_that_follows_its_size_is_cut_by_it_at_rest_too() {
 }
 
 #[test]
+fn what_goes_from_a_box_that_fades_keeps_the_soft_edge_it_has_now() {
+    let page = |open: bool| {
+        let mut lines: Vec<Element> = vec![
+            div().id(line(5)).h(40.0).no_shrink(),
+            div().id(line(6)).h(40.0).no_shrink(),
+        ];
+        if open {
+            lines.push(
+                div()
+                    .id(line(0))
+                    .h(40.0)
+                    .no_shrink()
+                    .motion(Motion::new(0.2).exit(Shift {
+                        opacity: 1.0,
+                        ..Shift::fade(0.6)
+                    })),
+            );
+        }
+        div().col().children(vec![
+            div().id(HEAD).h(20.0).no_shrink(),
+            div()
+                .id(BODY)
+                .col()
+                .h(50.0)
+                .no_shrink()
+                .scroll()
+                .scroll_fade(10.0)
+                .children(lines),
+            div().id(FOOT).h(20.0).no_shrink(),
+        ])
+    };
+    let mut motions = Motions::default();
+    lay_tall(&mut motions, page(true), 0.0);
+    let laid = lay_tall(&mut motions, page(false), 0.05);
+    let kept = node_of(&laid, BODY).child_clip();
+    assert_eq!(
+        kept.fade.map(|fade| fade.widths),
+        Some([0.0, 0.0, 0.0, 10.0]),
+        "the end of the box goes on"
+    );
+    let ghosts: Vec<_> = laid.nodes.iter().skip(6).collect();
+    assert!(!ghosts.is_empty(), "what went is still drawn");
+    for ghost in ghosts {
+        assert_eq!(ghost.clip.fade, kept.fade, "{:?}", ghost.clip);
+    }
+}
+
+#[test]
 fn what_goes_from_a_box_with_round_corners_that_follows_its_size_is_cut_at_the_corners_it_has_now()
 {
     let page = |open: bool| {
