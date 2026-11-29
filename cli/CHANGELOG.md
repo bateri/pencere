@@ -55,6 +55,14 @@ All notable changes to the `pencere` command are recorded here. The format follo
 - **`pencere dist` works on a Linux machine with the GNU library**: it asks the app what it needs by
   starting the app's Linux file for the machine's architecture, which runs there too, instead of
   stopping with "there is no file for x86_64-unknown-linux-gnu".
+- **`page:menu()` gives an entry's `keys` as words** (`ctrl+shift+k`, as `page:press` takes them),
+  not as Rust prints them.
+- **`locator:all()` of a locator that was picked** with `nth`, `first` or `last` is that one, not
+  the first of what the locator names.
+- **`get_by_text` finds words in points at any `scale`**: the box of the words, and a press on them,
+  no longer drift where `scale` is not 1.
+- **`locator:drag_to` fails where either end is not reached by a press at its middle**, found by id
+  as well as by role.
 
 ### Added
 

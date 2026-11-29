@@ -1750,3 +1750,223 @@ end)
     let (code, text) = tap(&app, &[]);
     assert_eq!(code, 0, "{text}");
 }
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn the_keys_of_a_menu_entry_are_written_as_the_page_presses_them() {
+    let app = App::new("menu-keys", &[]);
+    app.write(
+        "src/view/page.lua",
+        r#"return {
+	render = function()
+		return pencere.div():id("area"):size(200, 100)
+	end,
+	handle = function(e)
+		if e.type == "press" then
+			return { menu = { at = { x = 10, y = 10 }, entries = {
+				{ title = "Close", keys = "ctrl+w" },
+				{ title = "Rename", keys = "f2" },
+				{ title = "Find", keys = "ctrl+shift+k" },
+				{ title = "Open", keys = "cmd+shift+o" },
+				{ title = "Plain" },
+				"-",
+			} } }
+		end
+	end,
+}
+"#,
+    );
+    app.write(
+        "test/menu_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("an entry's keys are words, as page:press takes them, not what Rust prints", function()
+	local page = test.open({ calls = {} })
+	page:get_by_id("area"):click()
+	local menu = page:menu()
+	expect(menu).never:to_be_nil()
+	expect(menu.entries[1].keys):to_equal("ctrl+w")
+	expect(menu.entries[2].keys):to_equal("f2")
+	expect(menu.entries[3].keys):to_equal("ctrl+shift+k")
+	-- Written as the kit writes keys: control, alt, shift, then command.
+	expect(menu.entries[4].keys):to_equal("shift+cmd+o")
+	expect(menu.entries[5].keys):to_be_nil()
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_locator_that_is_picked_is_the_one_all_gives_and_one_that_is_not_gives_every_match() {
+    let app = App::new("all", &[]);
+    app.write(
+        "src/view/page.lua",
+        r#"return {
+	render = function()
+		return pencere.div():col()
+			:child(pencere.text("item 1"))
+			:child(pencere.text("item 2"))
+			:child(pencere.text("item 3"))
+	end,
+	handle = function() end,
+}
+"#,
+    );
+    app.write(
+        "test/all_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("what is picked is one, whichever is picked", function()
+	local page = test.open({ calls = {} })
+	local items = page:get_by_text("item")
+	expect(#items:all()):to_equal(3)
+	expect(items:all()[3]:words()):to_equal("item 3")
+	local last = items:last():all()
+	expect(#last):to_equal(1)
+	expect(last[1]:words()):to_equal("item 3")
+	local first = items:first():all()
+	expect(#first):to_equal(1)
+	expect(first[1]:words()):to_equal("item 1")
+	local second = items:nth(2):all()
+	expect(#second):to_equal(1)
+	expect(second[1]:words()):to_equal("item 2")
+	-- A pick of what is not there names nothing, and so there is none of it to list.
+	expect(#items:nth(4):all()):to_equal(0)
+	expect(#page:get_by_text("nothing"):last():all()):to_equal(0)
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn the_words_found_as_text_stand_in_points_at_a_scale_of_two_where_a_press_reaches_them() {
+    let app = App::new("runs-scale", &[]);
+    // A box of its own holds the words: the line is as tall as the box that holds it, and the box
+    // stands 100 points in, so that a place worked out in pixels is outside it.
+    app.write(
+        "src/view/page.lua",
+        r#"local ui = pencere.Ui.new()
+local clicks = 0
+return {
+	render = function()
+		return pencere.div():col():pt(30):pl(100)
+			:child(pencere.div():press("go"):w(60)
+				:child(pencere.text("Hello")))
+			:child(pencere.text("clicks " .. clicks))
+	end,
+	handle = function(event)
+		if event.type == "move" then
+			return ui:point(pencere.layout, event)
+		elseif event.type == "press" then
+			ui:press(pencere.layout, event)
+		elseif event.type == "release" then
+			if ui:release(pencere.layout, event) == "go" then
+				clicks = clicks + 1
+				return true
+			end
+		end
+	end,
+}
+"#,
+    );
+    app.write(
+        "test/runs_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("the words are where the box that holds them is, in the host's points", function()
+	local page = test.open({ calls = {}, scale = 2 })
+	local holder = page:get_by_id("go"):bounds()
+	local words = page:get_by_text("Hello"):bounds()
+	expect(holder.x):to_equal(100)
+	expect(words.x):to_equal(holder.x)
+	expect(words.y):to_equal(holder.y)
+	expect(words.h):to_equal(holder.h)
+end)
+
+test("a press on the words reaches the box that holds them", function()
+	local page = test.open({ calls = {}, scale = 2 })
+	page:get_by_text("Hello"):click()
+	expect(page:says("clicks 1")):to_be_truthy()
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_drag_from_or_to_an_element_a_press_does_not_reach_fails_whatever_the_other_end_is_found_by() {
+    let app = App::new("drag-reach", &[]);
+    // `near` and `far` are in the open; `under` is covered by a box that lies over it, `lost` is
+    // covered likewise, and `away` stands past the box that cuts it.
+    app.write(
+        "src/view/page.lua",
+        r#"return {
+	render = function()
+		return pencere.div():row():gap(20):p(10)
+			:child(pencere.div():id("near"):size(60, 30):child(pencere.text("Near")))
+			:child(pencere.div():id("far"):size(60, 30))
+			:child(pencere.div():size(60, 30)
+				:child(pencere.div():id("under"):size(60, 30))
+				:child(pencere.div():id("cover"):absolute():inset(0, 0, 0, 0)))
+			:child(pencere.div():size(60, 30)
+				:child(pencere.div():id("lost"):size(60, 30))
+				:child(pencere.div():id("lid"):absolute():inset(0, 0, 0, 0)))
+			:child(pencere.div():size(60, 30):clip():col()
+				:child(pencere.div():size(60, 30):no_shrink())
+				:child(pencere.div():id("away"):size(60, 30):no_shrink()))
+	end,
+	handle = function() end,
+}
+"#,
+    );
+    app.write(
+        "test/drag_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+local function reaches_not(from, to)
+	local ok, err = pcall(function() from:drag_to(to) end)
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain("does not reach it")
+end
+
+test("a drag between two things that are reached goes, found by id or by words", function()
+	local page = test.open({ calls = {} })
+	page:get_by_id("near"):drag_to(page:get_by_id("far"))
+	page:get_by_text("Near"):drag_to(page:get_by_id("far"))
+	page:get_by_id("far"):drag_to(page:get_by_text("Near"))
+	page:get_by_text("Near"):drag_to(page:get_by_text("Near"))
+end)
+
+test("a thing found by id that is covered is no end of a drag", function()
+	local page = test.open({ calls = {} })
+	reaches_not(page:get_by_id("near"), page:get_by_id("under"))
+	reaches_not(page:get_by_id("under"), page:get_by_id("near"))
+	reaches_not(page:get_by_id("under"), page:get_by_id("under"))
+	-- Nor is one that stands past the box that cuts what is in it.
+	reaches_not(page:get_by_id("near"), page:get_by_id("away"))
+	reaches_not(page:get_by_id("away"), page:get_by_id("near"))
+end)
+
+test("what is covered is no end of a drag whether the other end is found by words or by id", function()
+	local page = test.open({ calls = {} })
+	reaches_not(page:get_by_text("Near"), page:get_by_id("under"))
+	reaches_not(page:get_by_id("under"), page:get_by_text("Near"))
+	reaches_not(page:get_by_id("lost"), page:get_by_id("far"))
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}

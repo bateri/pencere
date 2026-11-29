@@ -470,9 +470,13 @@ local function point_of(item)
 	return item.x + item.w / 2, item.y + item.h / 2
 end
 
-local function reach(loc, what)
+-- The one thing the locator names and the point of it a press goes to. What is found by id is
+-- pressed by its name and has no point (the page's own calls take the name, and say whether it is
+-- reached), unless `at_middle` says that it is the point that is wanted: then it is held to being
+-- reached here, as the rest are.
+local function reach(loc, what, at_middle)
 	local item = the_one(loc, what)
-	if item.role == "id" then
+	if item.role == "id" and not at_middle then
 		return item, nil, nil
 	end
 	if not item.reachable then
@@ -548,9 +552,13 @@ function Locator:exists()
 end
 
 -- locator:all(): a list of locators, one for each thing it names now, in the page's order (its
--- `:nth(1)`, `:nth(2)` …), each looking again when it is used. It fails only where its scope (the
--- locator it was found inside) names two or more things.
+-- `:nth(1)`, `:nth(2)` …), each looking again when it is used. One that was picked (`nth`, `first`
+-- or `last`) names one thing, so it is the one in its own list, and an empty list where it names
+-- nothing. It fails only where its scope (the locator it was found inside) names two or more things.
 function Locator:all()
+	if self.pick ~= nil then
+		return #resolve(self) > 0 and { self } or {}
+	end
 	local all = {}
 	for index = 1, #resolve(self) do
 		table.insert(all, self:nth(index))
@@ -592,8 +600,8 @@ function Locator:words()
 end
 
 -- locator:bounds(): `{ x =, y =, w =, h = }`, the box of the one thing it names in the last frame,
--- in the host's points (words found as text: in the draw list's pixels, the same at the default
--- `scale` of 1); none or two things fail the test.
+-- in the host's points (words found as text: the line they stand on, from its top and as tall as the
+-- measure of the text says it is); none or two things fail the test.
 function Locator:bounds()
 	local item = the_one(self, "bounds")
 	return { x = item.x, y = item.y, w = item.w, h = item.h }
@@ -796,17 +804,15 @@ end
 
 -- locator:drag_to(other): the person drags from this thing's middle to that of the locator `other`
 -- (words found as text: 1 point in from their start), the button held. None or two things for
--- either fail the test, as does one by role out of reach, or this one where both are by id.
+-- either fail the test, as does either one, found by role or by id, that a press at its middle does
+-- not reach (it is covered or scrolled away, or it is an editor's caret, which a press does not
+-- reach).
 function Locator:drag_to(other)
-	local from, x1, y1 = reach(self, "drag_to")
-	local to, x2, y2 = reach(other, "drag_to")
+	local from, x1, y1 = reach(self, "drag_to", true)
+	local to, x2, y2 = reach(other, "drag_to", true)
 	if from.role == "id" and to.role == "id" then
 		return self.page.raw:drag_ids(from.id, to.id)
 	end
-	x1 = x1 or (from.x + from.w / 2)
-	y1 = y1 or (from.y + from.h / 2)
-	x2 = x2 or (to.x + to.w / 2)
-	y2 = y2 or (to.y + to.h / 2)
 	return self.page.raw:drag_between(x1, y1, x2, y2)
 end
 
@@ -1028,8 +1034,10 @@ for _, name in ipairs({
 	-- or tree of that name.
 	"reveal",
 	-- page:menu(): the menu the page asked for while it is open, { x =, y =, entries = } (host's
-	-- points); an entry is { title =, keys = (Rust's debug text, or nil), enabled = }, { title =,
-	-- enabled =, paste = } or { separator = true }. nil where no menu is open.
+	-- points); an entry is { title =, keys = (words as `page:press` takes them, the kit's way of
+	-- writing them: control, alt, shift, command, then the key, "ctrl+shift+k"; nil where it has
+	-- none), enabled = }, { title =, enabled =, paste = } or { separator = true }. nil where no menu
+	-- is open.
 	"menu",
 	-- page:pick(entry): the person picks an entry of the open menu by its number (from 1, separators
 	-- counted) or its title; no menu open, no entry there, or a separator or one of no use, fails.

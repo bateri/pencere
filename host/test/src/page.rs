@@ -8,11 +8,11 @@ use std::rc::Rc;
 use pencere_cli::mlua::{self, Lua, Table, UserData, UserDataMethods, Value};
 use pencere_cli::{from_json, to_json};
 use pencere_drive::Field;
-use pencere_drive::headless::{Error, Focus, Headless};
-use pencere_drive::reading::full;
+use pencere_drive::headless::{Error, Fixed, Focus, Headless};
+use pencere_drive::reading::{full, keys_of};
 use pencere_drive::shot::{Fonts, Palette};
 use pencere_view::edit::EditCommand;
-use pencere_view::{AccessibleRole, FieldKind, Id, Payload, Point, Rect};
+use pencere_view::{AccessibleRole, FieldKind, Id, Measure, Payload, Point, Rect};
 use serde_json::Value as Json;
 
 mod browsing;
@@ -300,6 +300,13 @@ fn field_table(lua: &Lua, index: usize, field: &Field, text: &str) -> mlua::Resu
     Ok(table)
 }
 
+/// What measures the text of the page of a test: the headless host's own fixed measure (every
+/// character as wide as every other, every line as tall), said here once so that the page is laid
+/// out by what the lines of its words are read by (`snapshot`).
+pub fn measure() -> Fixed {
+    Fixed::default()
+}
+
 /// What the page has on it now, for the locators of the test (they look for things in Lua): what
 /// a screen reader is told of it, its fields, and the words drawn with where they start.
 fn snapshot(lua: &Lua, page: &Headless<Any>) -> mlua::Result<Table> {
@@ -348,20 +355,29 @@ fn snapshot(lua: &Lua, page: &Headless<Any>) -> mlua::Result<Table> {
     out.set("fields", fields)?;
     let runs = lua.create_table()?;
     let mut count = 0;
-    for item in &page.list().items {
-        if let pencere_view::Paint::Text(run) = item {
-            let size = run.font.size;
-            let table = lua.create_table()?;
-            table.set("text", run.text.as_str())?;
-            table.set("x", run.origin.x)?;
-            table.set("y", run.origin.y)?;
-            table.set(
-                "w",
-                (run.clip.rect.x + run.clip.rect.w - run.origin.x).max(1.0),
-            )?;
-            table.set("h", size * 1.25)?;
-            count += 1;
-            runs.raw_set(count, table)?;
+    // The draw list is in the view's pixels, and what a test is told is in the host's points like
+    // the boxes of the screen reader, so that the one is placed by the other at any scale. A page
+    // that was not laid out has drawn nothing.
+    if let Some(laid) = page.laid() {
+        let scale = laid.scale().max(f32::MIN_POSITIVE);
+        let mut measure = measure();
+        for item in &page.list().items {
+            if let pencere_view::Paint::Text(run) = item {
+                // A run starts at the top of its line's box, which is as tall as the measure says
+                // the line is.
+                let line = measure.measure(&run.font, &run.text).height;
+                let width = ((run.clip.rect.x + run.clip.rect.w - run.origin.x) / scale).max(1.0);
+                let rect = place.to_host(Rect::new(
+                    run.origin.x / scale,
+                    run.origin.y / scale,
+                    width,
+                    line / scale,
+                ));
+                let table = rect_table(lua, rect)?;
+                table.set("text", run.text.as_str())?;
+                count += 1;
+                runs.raw_set(count, table)?;
+            }
         }
     }
     out.set("runs", runs)?;
@@ -1301,7 +1317,7 @@ impl UserData for Handle {
                         enabled,
                     } => {
                         item.set("title", title.as_str())?;
-                        item.set("keys", keys.as_ref().map(|keys| format!("{keys:?}")))?;
+                        item.set("keys", keys.map(keys_of))?;
                         item.set("enabled", *enabled)?;
                     }
                     pencere_view::MenuEntry::Paste {

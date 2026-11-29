@@ -12,7 +12,7 @@ use pencere_cli::{Config, Env, Exit, Files, Module, Project, Runner, from_json, 
 use pencere_drive::headless::{Calls, Failure, Headless, Opening};
 use serde_json::{Value as Json, json};
 
-use crate::page::{Handle, Open, Remake};
+use crate::page::{Handle, Open, Remake, measure};
 use crate::peer::Any;
 use crate::program::{App, Setting};
 
@@ -743,6 +743,7 @@ impl Spec {
         let opening = opening
             .size(self.size.0, self.size.1)
             .scale(self.scale)
+            .measure(measure())
             .reduce_motion(self.reduce_motion)
             .at(self.at)
             .terminal_look(self.look)
@@ -956,6 +957,7 @@ fn start_command(
     let opening = opening
         .size(spec.size.0, spec.size.1)
         .scale(spec.scale)
+        .measure(measure())
         .reduce_motion(spec.reduce_motion)
         .at(spec.at)
         .terminal_look(spec.look)
