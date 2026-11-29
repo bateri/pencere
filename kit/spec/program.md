@@ -72,7 +72,7 @@ A page that does not subscribe cannot tell that the topic is there, and neither 
 
 ## A page that starts again
 
-A page may start again while its program runs on: the terminal was restarted and shows the view anew (protocol, [Section 10.7](../../spec/draft/pencere.md#107-restart)). It begins with nothing. The terminal keeps neither the page's state nor the text of its fields.
+A page may start again while its program runs on: the terminal was restarted and shows the view anew (protocol, [Section 10.7](../../spec/draft/pencere.md#107-restart)), or the page failed and its program showed it again from the start (protocol, [Section 9.8](../../spec/draft/pencere.md#98-kit-views); the program's library does this at most once a minute). It begins with nothing. The terminal keeps neither the page's state nor the text of its fields.
 
 So what the program holds for the page (a filter, a sort, what is folded) the page reads back from the program's first answer, and does not overwrite with its own empty state. State the program shapes its answers by, such as a filter or a sort, has one owner: the program.
 
