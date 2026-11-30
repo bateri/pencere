@@ -32,7 +32,9 @@ local KINDS = { line = true, secret = true, lines = true }
 -- whenever it says another thing (`u:field_text`); what the person types is put in it. `label` says
 -- what it is to a screen reader (it is needed), `hint` what the field says while it is empty, `kind`
 -- is "line" (the default), "secret" or "lines", `tone` ("bad", a role of the theme or any colour the kit takes) colours its edge, `lead` and `trail`
--- are elements before and after the text (an icon, the options of a search). With `select`, what is
+-- are elements before and after the text (an icon, the options of a search): a button as tall as a control in
+-- them leaves the field as tall as a control (it stands over the border at the top and the bottom), and a thing
+-- taller makes the field as tall as itself. With `select`, what is
 -- put in the field is selected in it, as a palette opened again has its query. `escape` makes
 -- escape in it an action of its own (`{ kind = "escape" }`), where it would close the layer it is in.
 -- `rows` (a field of "lines"; a page asks `pencere.has("ui.input.rows")`) is how many lines the field
@@ -124,12 +126,23 @@ controls.input = core.component("input", {
 			:bg(t.field)
 			:border(1, edge)
 			:motion({ seconds = t.motion, color = true })
+		-- The border takes room inside the box, which a slot as tall as a control (a button) would stand that
+		-- much too tall in: a slot stands over the border at the top and the bottom, a point each, as it did
+		-- where a border took no room. So the box is as tall as it is without the slot, where the slot is no
+		-- taller than a control, and where it is taller, as tall as the slot.
+		-- (Only an element is given the margin: what is not one is refused where the page is made, as it was.)
+		local function slot(element)
+			if type(element) == "table" and type(element.my) == "function" then
+				element:my(-1)
+			end
+			return element
+		end
 		if props.lead ~= nil then
-			box:child(props.lead)
+			box:child(slot(props.lead))
 		end
 		box:child(field)
 		for _, element in props.trail or {} do
-			box:child(element)
+			box:child(slot(element))
 		end
 		look.ring(box, t, ringed)
 		return box

@@ -23,6 +23,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 - **The library's components keep their size now that a border takes room**: an input, a toast and a chosen grid cell have a point less of padding, and a card is two points taller for its border, with its chosen row inside it.
 - **A find bar's replace field has its words under those of the find field** where the page gives that one a `lead`.
 - **A dialog's field description is read once**: a screen reader and an agent are told it with the field, and not again as words under it.
+- **A field of one line stays as tall as a control with a button as large as a control in its `lead` or `trail`**: it no longer grows two points while the button is there.
 
 ### Added
 

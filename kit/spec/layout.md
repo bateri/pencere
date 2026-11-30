@@ -21,7 +21,7 @@ Every element is three boxes, each inside the one before it, as a style sheet's 
 
 A box of `w(100)` with `border(2)` and `p(4)` is 100 across and its children start 6 in from its edge and are 88 across. A box is never smaller than its border and padding.
 
-An element is drawn in this order: its shadow, its fill, its border, then what is inside it, and last its scroll bars and its ring. What is inside starts at the padding box, so it does not cover the border.
+An element is drawn in this order: its shadow, its fill, its border, then what is inside it, and last its scroll bars and its ring. What is inside starts at the padding box, so it does not cover the border, unless a negative margin puts it there (the library's field does so for what stands in its slots).
 
 ### The ring around a box
 

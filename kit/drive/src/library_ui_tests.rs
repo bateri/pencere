@@ -762,6 +762,90 @@ end
     assert!(why.contains("text_size is a number of points"), "{why}");
 }
 
+/// A page of fields, one under another, each named for what it holds: the height of each is read from its
+/// name, in the theme of `density`.
+fn fields_of(density: &str) -> Result<Headless, Error> {
+    open(&format!(
+        r#"
+options = {{ density = "{density}" }}
+view = function(u)
+    local function clear(name) return u:icon_button(name, {{ icon = "close", label = "Clear" }}) end
+    return pencere.div():gap(8):items_start():w(400)
+        :child(u:input("plain", {{ label = "Plain", hint = "Plain" }}))
+        :child(u:input("trail", {{ label = "Trail", hint = "Trail", trail = {{ clear("c1") }} }}))
+        :child(u:input("lead", {{ label = "Lead", hint = "Lead", lead = clear("c2") }}))
+        :child(u:input("both", {{ label = "Both", hint = "Both", lead = clear("c3"), trail = {{ clear("c4"), clear("c5") }} }}))
+        :child(u:input("secret", {{ label = "Secret", kind = "secret", trail = {{ clear("c6") }} }}))
+        :child(u:input("tall", {{ label = "Tall", trail = {{ pencere.div():size(30, 60) }} }}))
+        :child(u:input("big", {{ label = "Big", text_size = 20 }}))
+        :child(u:input("big_trail", {{ label = "Big trail", text_size = 20, trail = {{ clear("c7") }} }}))
+        :child(u:input("rows1", {{ label = "Rows 1", kind = "lines", rows = 1, trail = {{ clear("c8") }} }}))
+        :child(u:input("rows3", {{ label = "Rows 3", kind = "lines", rows = 3, trail = {{ clear("c9") }} }}))
+        :child(u:input("rows1_small", {{ label = "Rows 1 small", kind = "lines", rows = 1, trail = {{ pencere.div():size(4, 4) }} }}))
+        :child(u:input("rows3_small", {{ label = "Rows 3 small", kind = "lines", rows = 3, trail = {{ pencere.div():size(4, 4) }} }}))
+        :child(pencere.div():row():gap(8):child(u:input("beside", {{ label = "Beside", hint = "Beside" }})):child(pencere.div():size(30, 60):id("tall_beside")))
+        :child(pencere.div():w(70):child(u:input("narrow", {{ label = "Narrow", hint = "Narrow", trail = {{ clear("c10") }} }})))
+end
+"#
+    ))
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_field_of_one_line_stays_as_tall_as_a_control_with_a_slot_as_tall_as_a_control()
+-> Result<(), Error> {
+    for (density, control) in [("regular", 26.0), ("compact", 22.0)] {
+        let page = fields_of(density)?;
+        let height = |name: &str| bounds_of(&page, name).h;
+        // The theme's control, border included, with nothing in the slots.
+        assert_eq!(height("plain"), control, "{density}: plain");
+        // A button of the control's size, and a button at each end, do not make the field taller.
+        for name in ["trail", "lead", "both", "secret"] {
+            assert_eq!(height(name), control, "{density}: {name}");
+        }
+        // What is taller than a control makes the field as tall as itself, as it did before the border took
+        // room; and a field beside what is taller than it is as tall as that, as a box is that stretches.
+        assert_eq!(height("tall"), 60.0, "{density}: tall");
+        assert_eq!(height("beside"), 60.0, "{density}: beside");
+        // What is taller than the room inside the border is in the middle of the field, over the border
+        // at both sides, and not hung from the top of the room: a button of the control's size fills the
+        // field from edge to edge, as it did before the border took room.
+        for (name, button) in [("trail", "c1"), ("lead", "c2"), ("secret", "c6")] {
+            let (field, button) = (bounds_of(&page, name), bounds_of(&page, button));
+            assert_eq!(
+                (button.y, button.h),
+                (field.y, field.h),
+                "{density}: {name} {field:?} {button:?}"
+            );
+        }
+        // In a field that has no room for more, the button keeps its size and stays in the field.
+        let (narrow, button) = (bounds_of(&page, "narrow"), bounds_of(&page, "c10"));
+        assert_eq!(
+            (button.w, button.h),
+            (control, control),
+            "{density}: {button:?}"
+        );
+        assert!(
+            inside(button, narrow),
+            "{density}: {button:?} in {narrow:?}"
+        );
+        // The text that says its size makes the field as tall as a line of it, as before, and the slots
+        // still do not add to it.
+        assert!(height("big") > control, "{density}: big {}", height("big"));
+        assert_eq!(height("big_trail"), height("big"), "{density}: big_trail");
+        // A field of lines is as tall as its rows, and a slot does not change that either.
+        assert!(
+            height("rows3") > height("rows1"),
+            "{density}: {} {}",
+            height("rows3"),
+            height("rows1")
+        );
+        assert_eq!(height("rows3"), height("rows3_small"), "{density}: rows3");
+        assert_eq!(height("rows1"), height("rows1_small"), "{density}: rows1");
+    }
+    Ok(())
+}
+
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
 fn segments_choose_one_and_move_with_the_arrow_keys_as_radio_buttons_do() -> Result<(), Error> {
@@ -6029,6 +6113,38 @@ end"#
             others: &["w/replace/field"],
         },
     ]
+}
+
+/// A component with a field of its own, in either density, with a button as tall as a control in the
+/// field's `trail`: the field's box is as tall as a control, as it is without the button.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_fields_of_the_library_stay_as_tall_as_a_control_with_a_button_in_their_trail()
+-> Result<(), Error> {
+    let button = r#"trail = { u:icon_button("clear", { icon = "close", label = "Clear" }) }"#;
+    for (density, control) in [("regular", 26.0), ("compact", 22.0)] {
+        for Fielded { name, view, .. } in fielded() {
+            // The same page as `fielded()` has, with a button for the options it gives and without them.
+            let with = view.replace(FIELD_OPTIONS, button).replace(
+                "view = function(u)",
+                &format!("options = {{ density = \"{density}\" }}\nview = function(u)"),
+            );
+            let without = with.replace(button, "");
+            let mut heights = Vec::new();
+            for view in [&without, &with] {
+                let mut page = open(view)?;
+                page.advance(0.3)?;
+                let id = match name {
+                    "find_bar" => "w/query",
+                    _ => "w/input",
+                };
+                heights.push(bounds_of(&page, id).h);
+            }
+            assert_eq!(heights[0], control, "{density}: {name} without the button");
+            assert_eq!(heights[1], control, "{density}: {name} with the button");
+        }
+    }
+    Ok(())
 }
 
 /// A component with a field of its own hands the field what its page says of it. A component of the

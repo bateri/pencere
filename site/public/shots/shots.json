@@ -50,7 +50,7 @@
   "components/input": {
     "bleed": false,
     "diagnostics": [],
-    "height": 138.0,
+    "height": 210.0,
     "width": 400.0
   },
   "components/kbd": {
