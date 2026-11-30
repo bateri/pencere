@@ -306,12 +306,19 @@ fn the_images_say_whether_anything_is_still_on_its_way() {
         let _ = rig.woke.recv_timeout(Duration::from_secs(20));
     }
     assert!(rig.images.size("mark.svg", 1).is_some());
+    // What arrived so far is taken, so that what is told next is of the drawing.
+    rig.images.poll();
     assert!(
         rig.images
             .bitmap("mark.svg", 1, whole(40.0, 20.0))
             .is_none()
     );
-    assert!(rig.images.busy(), "being drawn at its size");
+    // Asked, it is on its way, or (the worker is quick, and this thread may be kept from looking)
+    // it has come and is there to take: there is no moment at which it is neither.
+    assert!(
+        rig.images.busy() || rig.images.poll().redraw,
+        "being drawn at its size, or drawn"
+    );
     while rig.images.busy() {
         let _ = rig.woke.recv_timeout(Duration::from_secs(20));
     }
