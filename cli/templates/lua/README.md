@@ -4,7 +4,9 @@ An app for [pencere](https://github.com/bateri/pencere): a program that shows a 
 the terminal it runs in.
 
 - `src/program/` is the program (`app.lua` and the modules it requires), `src/view/` the page it
-  shows (`page.lua`), `src/assets/` the pictures the page and the program name as `assets/…`.
+  shows (`page.lua`, and `lib/kept.lua`, with which it leaves its state with the program for when the
+  terminal starts the page again), `src/assets/` the pictures the page and the program name as
+  `assets/…`.
 - `pencere dev` runs it in this pane, and again when a file under `src/` changes.
 - `pencere build` makes one executable of it, `dist/{{name}}`.
 - `pencere test` runs the tests in `test/` against the page, under a host with no screen.

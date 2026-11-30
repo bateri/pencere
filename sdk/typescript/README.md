@@ -78,6 +78,11 @@ the view gave it up. The view side of all this is a few lines of JavaScript post
 its window's parent (specification §9.4); the [`containers`
 example](https://github.com/bateri/pencere/tree/main/examples/containers) has both halves.
 
+A page that starts again while the program runs (the terminal was updated, or the page failed and was
+shown again) begins with nothing, and leaves one value with the program for it: `serve` answers the
+reserved calls `pencere.keep` and `pencere.kept` itself and holds the value in memory while the program
+runs. You write nothing for them, and the router never reads the value.
+
 What a Lua page prints with `print` and `warn` reaches the program too, as a `call` of the reserved
 method `pencere.log` that `serve` answers itself, at once, and hands to the `log` option as a line:
 `{ level, text }`, where `level` is `"warn"` for `warn` and `"info"` for anything else. The text comes

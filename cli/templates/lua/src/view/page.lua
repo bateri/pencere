@@ -1,12 +1,22 @@
 -- The view of {{name}}: a page of the kit's page API, which the terminal draws in its own font and
 -- theme. It talks to app.lua with `pencere.call` (ask once) and `pencere.subscribe` (listen).
+-- A terminal that is updated starts the page anew while the program runs on: lib/kept.lua leaves the
+-- greeting with the program and takes it back, so that the person sees the page as it was.
 
 local b = pencere
 local ui = b.Ui.new()
+local kept = require("./lib/kept")
 
 local BUTTON = "greet"
 local greeting = "Press the button."
 local seconds = nil
+
+kept.read(function(was)
+	if was and was.greeting then
+		greeting = was.greeting
+	end
+	return true
+end)
 
 b.subscribe("clock", nil, function(value)
 	seconds = math.floor(value.now) % 86400
@@ -16,6 +26,7 @@ end)
 local function greet()
 	b.call("hello", { name = "pencere" }, function(result, err)
 		greeting = err and ("It failed: " .. tostring(err.message or err.code)) or result.message
+		kept.keep({ greeting = greeting })
 		return true
 	end)
 end

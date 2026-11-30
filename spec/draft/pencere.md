@@ -1428,13 +1428,15 @@ an answer that comes after its `cancel`.
 The `code` of an `error` is the program's to choose and a view acts on the ones it knows. The libraries
 of this repository use `not-found` (the program has no method or topic of that name), `busy` (too many
 calls are being answered at once), `internal` (the handler failed, or its result cannot be written as
-JSON) and `message-too-long` (the answer is over the size of a message, Section 9.3), and a view
-SHOULD read any other code as the plain failure.
+JSON), `message-too-long` (the answer is over the size of a message, Section 9.3), and `bad-params`
+and `not-read`, with which `pencere.keep` refuses a value (below), and a view SHOULD read any other
+code as the plain failure.
 
 A method or a topic whose name begins with `pencere.` is reserved for this specification and the
 kit. A program MUST NOT give a method or a topic of its own such a name, so that a name defined later
-cannot collide with one a program already serves. This version defines a method, `pencere.log`, and a topic,
-`pencere.take` (Section 10.9), and a later version MAY define more.
+cannot collide with one a program already serves. This version defines three methods, `pencere.log`,
+`pencere.kept` and `pencere.keep`, and a topic, `pencere.take` (Section 10.9), and a later version MAY
+define more.
 
 **`pencere.log`** is a `call` of the view that asks the program to write a line where it keeps what
 is for the person who writes the program and not for the person who uses it: its log. Its `params`
@@ -1453,6 +1455,60 @@ the same.
 ```frame fixtures/to-program/msg-call-log.frame
 <ESC>_pencere;msg;id=3;{"call":{"id":5,"method":"pencere.log","params":{"level":"warn","text":"no row for id 7"}}}<ESC>\
 ```
+
+**`pencere.kept`** and **`pencere.keep`** are calls of the view for a page that starts again while its
+program runs on: the terminal restarted and shows the view anew (Section 10.7), or the page failed and
+its program shows it again from the start (Section 9.8). Such a page begins with nothing, and the
+terminal keeps neither its state nor the text of its fields. With the two a page leaves its program one
+JSON value of its own to hold, and asks for it when it opens. The program holds the value for as long as
+it runs, in memory, and does not read it: it is the page's, and a page that has several things to leave
+makes them members of one object. A program that shows a view of the kind `lua` SHOULD serve them, and
+one that does not answers `not-found`, as it does for any name it has none of; a view that is told
+`not-found` SHOULD send no more of them.
+
+`pencere.kept` has no `params`, or an object whose members are ignored. A program that serves it
+answers an object, `{"value": …}`: the value the page left last with `pencere.keep`, or `null` when it
+has left none. Asking is what lets a view leave a value (below). When the view is the one the program
+shows again after the page failed (Section 9.8), the answer to each of its `pencere.kept` has one more
+member, `failed`, `true`, and the answer to the views after it has none. The program does not know whether
+what it holds had to do with the failure: what is put back is the page's to choose.
+
+```frame fixtures/to-program/msg-call-kept.frame
+<ESC>_pencere;msg;id=3;{"call":{"id":1,"method":"pencere.kept"}}<ESC>\
+```
+
+```frame fixtures/to-host/msg-kept.frame
+<ESC>_pencere;msg;id=4;{"response":{"id":1,"result":{"value":{"fold":[3,9],"tab":2}}}}<ESC>\
+```
+
+```frame fixtures/to-host/msg-kept-failed.frame
+<ESC>_pencere;msg;id=4;{"response":{"id":1,"result":{"failed":true,"value":{"fold":[3,9],"tab":2}}}}<ESC>\
+```
+
+`pencere.keep` has `params`, an object with a member `value`, which is any JSON value, `null`
+included. It replaces what the program holds with the `value` and answers `{}`. Another member of the
+`params` is ignored. A program that serves it refuses the call, and what it holds stays as it was, in
+three cases:
+
+- the `params` are not an object with a `value`: the error `bad-params`;
+- the view has not asked for what was kept (`pencere.kept`) since it began: the error `not-read`, so
+  that a page that starts with nothing, and has not asked, cannot write over what it has not been
+  given back;
+- the answer to a `pencere.kept` that carried the `value` and `failed` would be over the size of a
+  message (Section 9.3), whatever its `id`: the error `message-too-long`.
+
+```frame fixtures/to-program/msg-call-keep.frame
+<ESC>_pencere;msg;id=3;{"call":{"id":2,"method":"pencere.keep","params":{"value":{"fold":[3,9],"tab":2}}}}<ESC>\
+```
+
+```frame fixtures/to-host/msg-keep-done.frame
+<ESC>_pencere;msg;id=4;{"response":{"id":2,"result":{}}}<ESC>\
+```
+
+What the program holds is the program's own and not the view's: it stays when a view ends, and the next
+view has to ask for it before it may leave a value. It is held for as long as the program runs, through a
+restart (Section 10.7), the terminal handing the shell back and taking it again, and the program showing
+its view again; it is not written anywhere, and it ends with the program.
 
 The program and the view each read what the other says as untrusted: an object that is not one of
 these, or lacks a member, has one of the wrong kind, has an `id` of 0, or is a `response` with both
@@ -1939,7 +1995,9 @@ being an explanation. A program that wants its person to see them prints them on
 its own again; the host does not write to the screen the program shares with the shell. A host
 that has nothing to say leaves `message` out. A host MAY end a page that fails in the same way (its
 web view's process ends, say) with the same `reason` and `code`. A program may show the view again
-from the start, as it does for any view after the first (Section 10.2), instead of ending with it.
+from the start, as it does for any view after the first (Section 10.2), instead of ending with it; the
+page starts with nothing then, and what it left its program (`pencere.kept`, Section 9.2) is the one thing
+it can ask for, with `failed` to tell it that it is the view shown again after it failed.
 
 ```frame fixtures/to-program/closed-error-view.frame
 <ESC>_pencere;closed;id=5,re=2;{"reason":"error","code":"view","message":"script:12: attempt to index nil with 'x'"}<ESC>\
@@ -2103,7 +2161,7 @@ A host in that position MAY restart the view: it writes an unsolicited `welcome`
 the host speaks, in the host's own order, since no `hello` asks) into the pane's input. A program that has
 a view open, or believes it has, treats it as a request to start again: it forgets
 what it knew of its view, and sends `open` with the new token, which runs Sections 6 to 8 again with the bundle
-served from the store and the view starting afresh: it asks its program again for what it shows, as at any first start. A program with no view open
+served from the store and the view starting afresh: it asks its program again for what it shows, as at any first start, and for what it left its program (`pencere.kept`, Section 9.2), since the terminal kept nothing of the view. A program with no view open
 ignores it. The restart `welcome` has a `host` as every `welcome` has, and it MAY be another host
 than the one that answered the `hello`: the terminal was updated, or the pane was taken up by another
 computer. The host of a program is the one of the last `welcome` it acted on, and a program that tells

@@ -17,6 +17,7 @@ use pencere::{
     CloseResult, Conversation, Error, FileError, HandOffResult, Kind, LogLevel, Options,
     ReopenResult, Said, Take, TakeKind, View, ViewControl, ViewError,
 };
+use pencere_wire::messages::MAX_BYTES;
 use serde_json::{Value, json};
 
 mod common;
@@ -404,11 +405,163 @@ fn a_reserved_name_is_not_found_when_the_library_has_nothing_at_it<S: Side>() {
     view.end();
 }
 
+fn what_a_page_leaves_is_given_back_to_the_view_that_asks_for_it<S: Side>() {
+    let mut view = S::start(|options| options);
+    let said = |view: &mut S, id: u64, method: &str, params: Value| {
+        view.send(&call(id, method, &params));
+        view.said()
+    };
+    let refused = |answer: &Value, id: u64, code: &str| {
+        assert_eq!(answer["response"]["id"], id, "{answer}");
+        assert_eq!(answer["response"]["error"]["code"], code, "{answer}");
+    };
+
+    // A view that has not asked for what was left cannot leave a value.
+    let answer = said(&mut view, 1, "pencere.keep", json!({ "value": 1 }));
+    refused(&answer, 1, "not-read");
+    // Nothing was left: the answer says `null`, and params it does not know are no matter.
+    let answer = said(&mut view, 2, "pencere.kept", json!({ "unknown": true }));
+    assert_eq!(
+        answer,
+        json!({ "response": { "id": 2, "result": { "value": null } } })
+    );
+    let answer = said(
+        &mut view,
+        3,
+        "pencere.keep",
+        json!({ "value": { "tab": 2 } }),
+    );
+    assert_eq!(answer, json!({ "response": { "id": 3, "result": {} } }));
+    let answer = said(&mut view, 4, "pencere.kept", json!(null));
+    assert_eq!(
+        answer,
+        json!({ "response": { "id": 4, "result": { "value": { "tab": 2 } } } })
+    );
+
+    // Params with no `value` are refused and what was left stays; `null` is a value.
+    for (id, params) in [
+        (5, json!(null)),
+        (6, json!({})),
+        (7, json!([1])),
+        (8, json!({ "val": 1 })),
+    ] {
+        let answer = said(&mut view, id, "pencere.keep", params);
+        refused(&answer, id, "bad-params");
+    }
+    let answer = said(&mut view, 9, "pencere.kept", json!({}));
+    assert_eq!(
+        answer["response"]["result"],
+        json!({ "value": { "tab": 2 } })
+    );
+    let answer = said(&mut view, 10, "pencere.keep", json!({ "value": null }));
+    assert_eq!(answer["response"]["result"], json!({}));
+    let answer = said(&mut view, 11, "pencere.kept", json!(null));
+    assert_eq!(answer["response"]["result"], json!({ "value": null }));
+    let answer = said(
+        &mut view,
+        12,
+        "pencere.keep",
+        json!({ "value": [1, "two", { "three": 3 }] }),
+    );
+    assert_eq!(answer["response"]["result"], json!({}));
+
+    // The view ends and another is shown: what was left is still there, and the new view has to
+    // ask for it before it may leave a value.
+    view.reopened();
+    let answer = said(
+        &mut view,
+        1,
+        "pencere.keep",
+        json!({ "value": "too early" }),
+    );
+    refused(&answer, 1, "not-read");
+    let answer = said(&mut view, 2, "pencere.kept", json!(null));
+    assert_eq!(
+        answer,
+        json!({ "response": { "id": 2, "result": { "value": [1, "two", { "three": 3 }] } } })
+    );
+    view.end();
+}
+
+fn a_value_the_answer_cannot_carry_is_refused_and_the_one_before_stays<S: Side>() {
+    let mut view = S::start(|options| options);
+    let said = |view: &mut S, id: u64, method: &str, params: Value| {
+        view.send(&call(id, method, &params));
+        view.said()
+    };
+    said(&mut view, 1, "pencere.kept", json!(null));
+    said(&mut view, 2, "pencere.keep", json!({ "value": "before" }));
+
+    // The widest answer is the one with `failed`, and with the greatest `id` a view can use: a text
+    // one byte over what it can carry is asked in a request that is within a message's limit itself.
+    let answer_of = |text: &str| {
+        json!({ "response": { "id": 9_007_199_254_740_991_u64, "result": { "value": text, "failed": true } } })
+            .to_string()
+            .len()
+    };
+    let room = MAX_BYTES - answer_of("");
+    let over = "x".repeat(room + 1);
+    assert!(
+        call(3, "pencere.keep", &json!({ "value": over }))
+            .to_string()
+            .len()
+            <= MAX_BYTES
+    );
+    let answer = said(&mut view, 3, "pencere.keep", json!({ "value": over }));
+    assert_eq!(
+        answer["response"]["error"]["code"], "message-too-long",
+        "{answer}"
+    );
+    let answer = said(&mut view, 4, "pencere.kept", json!(null));
+    assert_eq!(answer["response"]["result"], json!({ "value": "before" }));
+
+    // One byte less is left, and given back.
+    let fits = "x".repeat(room);
+    let answer = said(&mut view, 5, "pencere.keep", json!({ "value": fits }));
+    assert_eq!(answer["response"]["result"], json!({}));
+    let answer = said(&mut view, 6, "pencere.kept", json!(null));
+    assert_eq!(
+        answer["response"]["result"]["value"].as_str().map(str::len),
+        Some(room)
+    );
+    view.end();
+}
+
 crate::both_ways!(
     a_line_of_the_views_log_reaches_the_sink_and_is_answered_with_nothing,
     a_view_is_answered_when_the_program_has_no_place_for_its_log,
     a_reserved_name_is_not_found_when_the_library_has_nothing_at_it,
+    what_a_page_leaves_is_given_back_to_the_view_that_asks_for_it,
+    a_value_the_answer_cannot_carry_is_refused_and_the_one_before_stays,
 );
+
+#[test]
+fn what_a_page_leaves_is_asked_and_answered_in_the_bytes_of_the_fixtures() {
+    let Some(kept) = fixture_payload("to-program/msg-call-kept.frame") else {
+        return;
+    };
+    let keep = fixture_payload("to-program/msg-call-keep.frame").expect("a fixture");
+    let mut conversation = Conversation::new(Options::new());
+    let mut said = |payload: &str| -> String {
+        assert!(conversation.send(payload));
+        match conversation.receive(WITHIN) {
+            Some(Said::Message(answer)) => answer,
+            other => panic!("an answer: {other:?}"),
+        }
+    };
+    assert_eq!(
+        said(&kept),
+        r#"{"response":{"id":1,"result":{"value":null}}}"#
+    );
+    assert_eq!(
+        said(&keep),
+        fixture_payload("to-host/msg-keep-done.frame").expect("a fixture")
+    );
+    assert_eq!(
+        said(&kept),
+        fixture_payload("to-host/msg-kept.frame").expect("a fixture")
+    );
+}
 
 #[test]
 fn a_program_that_gives_a_method_or_a_topic_a_reserved_name_is_refused_by_serve() {

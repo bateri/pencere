@@ -2199,7 +2199,7 @@ fn an_app_made_by_new_and_built_is_a_program_that_shows_a_view() {
     );
     assert!(run.status.success(), "{}", run.text());
     run.in_order(&[
-        r#"program: open id=2 view=lua version=0.1 title="greeter" bundle of 2 files"#,
+        r#"program: open id=2 view=lua version=0.1 title="greeter" bundle of 3 files"#,
         "view: -> subscribe id=1 clock",
         "program: msg id=* push=1",
         r#"view: <- push id=1 value={"now":"#,
@@ -2238,10 +2238,11 @@ fn an_app_whose_page_is_several_files_sends_all_of_them_as_scripts_of_the_view()
         &[&project.join("dist/split").to_string_lossy()],
     );
     assert!(run.status.success(), "{}", run.text());
-    // The page, the two scripts it requires and the picture of the template: the paths are the
-    // ones the page writes, relative to the page's own directory, and the scripts are typed as one.
+    // The page, the two scripts it requires, the template's own (`lib/kept.lua`) and its picture: the
+    // paths are the ones the page writes, relative to the page's own directory, and the scripts are
+    // typed as one.
     run.in_order(&[
-        r#"program: open id=2 view=lua version=0.1 title="split" bundle of 4 files"#,
+        r#"program: open id=2 view=lua version=0.1 title="split" bundle of 5 files"#,
         "view: kind=lua version=0.1",
     ]);
     for (path, text) in [("screens/logs.lua", logs), ("parts/init.luau", parts)] {

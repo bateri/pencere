@@ -190,6 +190,14 @@ The notice runs on the thread that runs `serve`, before the view is opened; keep
 call a `ViewControl` method that waits for the terminal (`reopen`, `close`, `hand_off`) from inside it.
 The page is not told: it asks your program with a `call` of its own.
 
+## What a page leaves
+
+A page that starts again while your program runs (the terminal was updated, or the page failed and was
+shown again) begins with nothing. The library holds one value for it, in memory while the program runs:
+the page leaves it with the reserved call `pencere.keep` and asks for it with `pencere.kept`. Both are
+answered by the library itself, and you write nothing for them. The value is the page's and the library
+never reads it.
+
 ## What a page prints
 
 A page of the kit has no terminal of its own, and the one under it is yours, which you must not write to

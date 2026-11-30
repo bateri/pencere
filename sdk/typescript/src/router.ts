@@ -5,10 +5,11 @@
  * `serve` writes them to the host; a test, or a harness that drives the handlers of an app
  * without a terminal, writes them where it likes. There is one dispatch: `serve` uses this one.
  *
- * One method is the router's own: `pencere.log`, with which a page's `print` and `warn` reach the
- * program (§9.2). The router answers it, hands the line to the `log` handler if there is one, and
- * never asks the app's `calls` for it. Every name that begins with `pencere.` is reserved for the
- * protocol, so an app's calls and topics may not use one.
+ * Three methods are the router's own: `pencere.log`, with which a page's `print` and `warn` reach the
+ * program (§9.2), and `pencere.kept` and `pencere.keep`, with which a page leaves a value of its own
+ * for when it starts again and asks for it. The router answers them, hands a line of the log to the
+ * `log` handler if there is one, and never asks the app's `calls` for any of them. Every name that
+ * begins with `pencere.` is reserved for the protocol, so an app's calls and topics may not use one.
  *
  * ```ts
  * const sent: unknown[] = [];
@@ -111,6 +112,15 @@ export const RESERVED_PREFIX = "pencere.";
 /** The method a page's `print` and `warn` call (§9.2); the router answers it, never the app. */
 export const LOG_METHOD = "pencere.log";
 
+/** The method with which a page asks for the value it left, and for whether it is shown again after it failed (§9.2). */
+export const KEPT_METHOD = "pencere.kept";
+
+/** The method with which a page leaves a value to be given back when it starts again (§9.2). */
+export const KEEP_METHOD = "pencere.keep";
+
+/** The greatest `id` a view can give a request (§9.2). */
+const WIDEST_ID = Number.MAX_SAFE_INTEGER;
+
 /** What a router is given to answer with. */
 export interface RouterHandlers {
   /** The calls the view may make, by method. A method that is not here is answered `not-found`. */
@@ -150,7 +160,15 @@ export interface Router {
    * it is of a kind the program did not say it takes.
    */
   take(take: Take): boolean;
-  /** The view is over: every call is cancelled, and every subscription is stopped and its cleanup run. */
+  /**
+   * The view that is shown next is the one the program shows again after the page failed (§9.8):
+   * each of its `pencere.kept` says so, and the views after it do not.
+   */
+  afterFailure(): void;
+  /**
+   * The view is over: every call is cancelled, and every subscription is stopped and its cleanup run.
+   * What the page left stays, and the next view has to ask for it again.
+   */
   end(): void;
 }
 
@@ -249,6 +267,12 @@ export function createRouter(handlers: RouterHandlers, send: Send): Router {
   /** What was handed to the program that no subscription to {@link TAKE_TOPIC} has had yet. */
   const waiting: Take[] = [];
   const takes = new Set<TakeKind>(handlers.takes ?? []);
+  /** What the page left (§9.2): `null` until it leaves something, and it lasts as long as the router. */
+  let kept: unknown = null;
+  /** Whether the view shown now has asked for it: until it has, it cannot leave a value. */
+  let asked = false;
+  /** Whether the view shown now is the one shown again after the page failed. */
+  let shownAgain = false;
 
   /** Writes a message toward the view; `false` when it was not (the view is gone, or it is over a message's limit). */
   const tell = (payload: string): boolean => {
@@ -297,12 +321,58 @@ export function createRouter(handlers: RouterHandlers, send: Send): Router {
     answer(id, {});
   };
 
+  /** What the page left, and `failed` for the view shown again after the page failed (§9.2). The view has asked from now on. */
+  const keptAnswer = (id: number): void => {
+    asked = true;
+    answer(id, shownAgain ? { failed: true, value: kept } : { value: kept });
+  };
+
+  /** A value the page leaves (§9.2): left when the view has asked for what was left and the answer can carry it. */
+  const keep = (id: number, params: unknown): void => {
+    if (
+      typeof params !== "object" ||
+      params === null ||
+      Array.isArray(params) ||
+      !Object.hasOwn(params, "value")
+    ) {
+      tell(failurePayload(id, "bad-params", "there is no `value` to keep"));
+      return;
+    }
+    if (!asked) {
+      tell(
+        failurePayload(
+          id,
+          "not-read",
+          "this view has not asked for what was kept (`pencere.kept`) yet",
+        ),
+      );
+      return;
+    }
+    const value = (params as { value: unknown }).value;
+    // The widest answer it can be given in: with `failed`, and the greatest `id` a view can use.
+    const widest = responsePayload(WIDEST_ID, { value, failed: true });
+    if (unescapedLength(widest) > MAX_VIEW_MESSAGE) {
+      tell(failurePayload(id, "message-too-long", "the value is over what an answer can carry"));
+      return;
+    }
+    kept = value;
+    answer(id, {});
+  };
+
   const call = (request: Extract<ViewRequest, { type: "call" }>): void => {
     const { id } = request;
     // An id that is out is not used again; a view that does is not following §9.2.
     if (calls.has(id) || subs.has(id)) return;
     if (request.method === LOG_METHOD) {
       log(id, request.params);
+      return;
+    }
+    if (request.method === KEPT_METHOD) {
+      keptAnswer(id);
+      return;
+    }
+    if (request.method === KEEP_METHOD) {
+      keep(id, request.params);
       return;
     }
     const handler = handlerOf(handlers.calls, request.method);
@@ -429,7 +499,13 @@ export function createRouter(handlers: RouterHandlers, send: Send): Router {
       return true;
     },
 
+    afterFailure() {
+      shownAgain = true;
+    },
+
     end() {
+      asked = false;
+      shownAgain = false;
       const pending = [...calls.values()];
       const subscribed = [...subs.values()];
       calls.clear();

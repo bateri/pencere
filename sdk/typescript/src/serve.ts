@@ -768,6 +768,9 @@ class TerminalSession implements ViewTarget {
     this.#accepted = false;
     this.#heard = false;
     this.#live = true;
+    // The view the program shows again after the page failed (§9.8) is told so when it asks for what
+    // the page left.
+    if (this.#revival !== undefined) this.#router.afterFailure();
     this.#openId = this.#link.send(
       "open",
       openPayload({

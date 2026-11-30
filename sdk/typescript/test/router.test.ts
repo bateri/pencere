@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_VIEW_MESSAGE } from "../src/messages.js";
+import { MAX_VIEW_MESSAGE, responsePayload } from "../src/messages.js";
 import { ViewError, createRouter, visibleControls } from "../src/router.js";
 import type { LogLine, RouterHandlers } from "../src/router.js";
 import { Rig, shown } from "./support.js";
@@ -400,6 +400,113 @@ describe("what it ignores (§9.2)", () => {
 /** A `pencere.log` call, as the page's `print` makes it. */
 const logCall = (id: number, params?: unknown) => ({
   call: { id, method: "pencere.log", ...(params === undefined ? {} : { params }) },
+});
+
+/** A `pencere.kept` or `pencere.keep` call, as a page makes it. */
+const keptCall = (id: number, params?: unknown) => ({
+  call: { id, method: "pencere.kept", ...(params === undefined ? {} : { params }) },
+});
+const keepCall = (id: number, params?: unknown) => ({
+  call: { id, method: "pencere.keep", ...(params === undefined ? {} : { params }) },
+});
+
+describe("pencere.kept and pencere.keep (§9.2)", () => {
+  it("answers `null` when nothing was left, and then what the page left, with no handler of the app's", () => {
+    const { router, sent } = rig({});
+    router.handle(keepCall(1, { value: 1 }));
+    router.handle(keptCall(2, { unknown: true }));
+    router.handle(keepCall(3, { value: { tab: 2 }, more: "ignored" }));
+    router.handle(keptCall(4));
+    expect(sent).toEqual([
+      { response: { id: 1, error: expect.objectContaining({ code: "not-read" }) } },
+      { response: { id: 2, result: { value: null } } },
+      { response: { id: 3, result: {} } },
+      { response: { id: 4, result: { value: { tab: 2 } } } },
+    ]);
+  });
+
+  it("refuses params that are not an object with a `value`, keeps what was left, and takes `null` as a value", () => {
+    const { router, sent } = rig({});
+    router.handle(keptCall(1));
+    router.handle(keepCall(2, { value: 7 }));
+    for (const [id, params] of [
+      [3, undefined],
+      [4, {}],
+      [5, [1]],
+      [6, "value"],
+      [7, { val: 1 }],
+    ] as const)
+      router.handle(keepCall(id, params));
+    router.handle(keptCall(8));
+    router.handle(keepCall(9, { value: null }));
+    router.handle(keptCall(10));
+    const answers = sent.map((m) => (m as { response: Record<string, unknown> }).response);
+    expect(answers.slice(2, 7).map((r) => (r.error as { code: string }).code)).toEqual(
+      Array(5).fill("bad-params"),
+    );
+    expect(answers[7]).toEqual({ id: 8, result: { value: 7 } });
+    expect(answers[9]).toEqual({ id: 10, result: { value: null } });
+  });
+
+  it("keeps what was left when the view ends, and the next view has to ask before it may leave a value", () => {
+    const { router, sent } = rig({});
+    router.handle(keptCall(1));
+    router.handle(keepCall(2, { value: ["a", 1] }));
+    router.end();
+    router.handle(keepCall(1, { value: "too early" }));
+    router.handle(keptCall(2));
+    expect(sent.slice(2)).toEqual([
+      { response: { id: 1, error: expect.objectContaining({ code: "not-read" }) } },
+      { response: { id: 2, result: { value: ["a", 1] } } },
+    ]);
+  });
+
+  it("says `failed` to the one view shown again after the page failed", () => {
+    const { router, sent } = rig({});
+    router.handle(keptCall(1));
+    router.handle(keepCall(2, { value: "draft" }));
+    router.end();
+    router.afterFailure();
+    router.handle(keptCall(1));
+    router.handle(keptCall(2));
+    router.end();
+    router.handle(keptCall(1));
+    expect(sent.slice(2)).toEqual([
+      { response: { id: 1, result: { value: "draft", failed: true } } },
+      { response: { id: 2, result: { value: "draft", failed: true } } },
+      { response: { id: 1, result: { value: "draft" } } },
+    ]);
+  });
+
+  it("refuses a value whose widest answer is over a message, and the one before stays", () => {
+    const { router, sent } = rig({});
+    router.handle(keptCall(1));
+    router.handle(keepCall(2, { value: "before" }));
+    // The widest answer has `failed`, and the greatest `id` a view can use.
+    const room =
+      MAX_VIEW_MESSAGE -
+      responsePayload(Number.MAX_SAFE_INTEGER, { value: "", failed: true }).length;
+    router.handle(keepCall(3, { value: "x".repeat(room + 1) }));
+    router.handle(keptCall(4));
+    router.handle(keepCall(5, { value: "x".repeat(room) }));
+    router.handle(keptCall(6));
+    const answers = sent.map((m) => (m as { response: Record<string, unknown> }).response);
+    expect(answers[2]).toEqual({
+      id: 3,
+      error: expect.objectContaining({ code: "message-too-long" }),
+    });
+    expect(answers[3]).toEqual({ id: 4, result: { value: "before" } });
+    expect(answers[4]).toEqual({ id: 5, result: {} });
+    expect((answers[5]?.result as { value: string }).value).toHaveLength(room);
+  });
+
+  it("never asks the app's calls for them", () => {
+    const asked: string[] = [];
+    const { router } = rig({ calls: { list: () => void asked.push("list") } });
+    router.handle(keptCall(1));
+    router.handle(keepCall(2, { value: 1 }));
+    expect(asked).toEqual([]);
+  });
 });
 
 describe("pencere.log (§9.2)", () => {

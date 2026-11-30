@@ -13,6 +13,7 @@ const RUNNER: &str = env!("CARGO_BIN_EXE_pencere-test");
 
 /// The page the templates of `pencere new` have: a button, a greeting, a clock.
 const PAGE: &str = include_str!("../../../cli/templates/lua/src/view/page.lua");
+const KEPT: &str = include_str!("../../../cli/templates/lua/src/view/lib/kept.lua");
 const ICON: &str = include_str!("../../../cli/templates/lua/src/assets/icon.svg");
 const PROGRAM: &str = include_str!("../../../cli/templates/lua/src/program/app.lua");
 const TEMPLATE_TEST: &str = include_str!("../../../cli/templates/lua/test/page_test.lua");
@@ -44,6 +45,7 @@ impl App {
         let app = Self::new(name, &[]);
         app.write("src/program/app.lua", &PROGRAM.replace("{{name}}", "demo"));
         app.write("src/view/page.lua", &PAGE.replace("{{name}}", "demo"));
+        app.write("src/view/lib/kept.lua", KEPT);
         app.write("src/assets/icon.svg", ICON);
         app.write(
             "test/page_test.lua",
@@ -823,6 +825,142 @@ end)
 
 #[test]
 #[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn what_a_page_leaves_its_program_is_given_back_by_the_library_and_not_asked_of_the_app() {
+    let app = App::template("page-leaves");
+    app.write(
+        "src/view/page.lua",
+        r#"local text = "waiting"
+pencere.call("pencere.keep", { value = 1 }, function(_, early)
+	pencere.call("pencere.kept", nil, function(first)
+		pencere.call("pencere.keep", { value = { n = 2 } }, function()
+			pencere.call("pencere.kept", nil, function(second)
+				text = string.format("early=%s first=%s second=%d", early.code, tostring(first.value), second.value.n)
+				return true
+			end)
+			return true
+		end)
+		return true
+	end)
+	return true
+end)
+return { render = function() return pencere.text(text) end }
+"#,
+    );
+    app.write(
+        "test/page_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("the program of the app answers the pair itself, with no call of the app's for it", function()
+	local page = test.open()
+	expect(page):to_say("early=not-read first=nil second=2")
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn the_page_the_templates_make_leaves_its_state_with_the_program_once_and_only_when_it_changes() {
+    let app = App::template("page-keeps");
+    app.write(
+        "test/page_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+local function keeps(page)
+	local list = {}
+	for _, call in ipairs(page:calls()) do
+		if call.method == "pencere.keep" then
+			list[#list + 1] = call.params.value
+		end
+	end
+	return list
+end
+
+test("it asks for what was left when it opens, and leaves nothing before it has the answer", function()
+	local page = test.open()
+	expect(page):to_say("Press the button.")
+	expect(page:calls()[1].method):to_equal("pencere.kept")
+	expect(keeps(page)):to_equal({})
+end)
+
+test("the greeting is left once, as it changes", function()
+	local page = test.open()
+	local greet = page:get_by_role("button", { name = "Greet" })
+	greet:click()
+	expect(page):to_say("Hello, pencere!")
+	greet:click()
+	expect(page):to_say("Hello, pencere!")
+	expect(keeps(page)):to_equal({ { greeting = "Hello, pencere!" } })
+end)
+
+test("a program that has no such call leaves the page quiet", function()
+	local page = test.open({ calls = { hello = function() return { message = "Hi" } end } })
+	page:get_by_role("button", { name = "Greet" }):click()
+	expect(page):to_say("Hi")
+	expect(keeps(page)):to_equal({})
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn the_helper_of_the_templates_leaves_nothing_as_null_and_a_value_that_changes_once_it_stood_still()
+{
+    let app = App::template("page-keeps-quiet");
+    app.write(
+        "src/view/page.lua",
+        r#"local kept = require("./lib/kept")
+local shown = "waiting"
+kept.read(function(was, failed)
+	shown = "read " .. tostring(was) .. " " .. tostring(failed)
+	kept.keep({ n = 0 })
+	kept.keep(nil)
+	-- What the program holds now, asked for as the page asks: the null replaced the table.
+	pencere.call("pencere.kept", nil, function(result)
+		shown = shown .. " then " .. tostring(result.value and result.value.n)
+		return true
+	end)
+	kept.keep({ n = 1 }, 0.5)
+	kept.keep({ n = 2 }, 0.5)
+	kept.keep({ n = 3 }, 0.5)
+	return true
+end)
+return { render = function() return pencere.text(shown) end }
+"#,
+    );
+    app.write(
+        "test/page_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("nil is left as null at once, and the value that stands still for the time is left once", function()
+	local page = test.open()
+	expect(page):to_say("read nil false then nil")
+	local first = page:calls("pencere.keep")
+	expect(#first):to_equal(2)
+	expect(first[1].params.value):to_equal({ n = 0 })
+	page:advance(0.4)
+	expect(#page:calls("pencere.keep")):to_equal(2)
+	page:advance(0.2)
+	local keeps = page:calls("pencere.keep")
+	expect(#keeps):to_equal(3)
+	expect(keeps[3].params.value):to_equal({ n = 3 })
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
 fn a_test_drives_the_fingers_of_a_trackpad_and_the_side_buttons_of_a_mouse() {
     let app = App::template("trackpad");
     app.write(
@@ -1502,6 +1640,7 @@ fn the_page_of_a_cargo_package_is_tested_with_the_program_it_builds_on_a_pty() {
         "src/view/page.lua",
         &PAGE.replace("{{name}}", "package-app"),
     );
+    app.write("src/view/lib/kept.lua", KEPT);
     app.write("src/assets/icon.svg", ICON);
     app.write(
         "test/page_test.lua",
@@ -1531,6 +1670,7 @@ fn the_page_of_a_typescript_project_is_tested_with_stand_ins_and_its_program_is_
     let _ = std::fs::remove_file(app.dir.join("src/program/app.lua"));
     app.write("src/program/main.ts", "// the program\n");
     app.write("src/view/page.lua", &PAGE.replace("{{name}}", "ts-app"));
+    app.write("src/view/lib/kept.lua", KEPT);
     app.write("src/view/assets/icon.svg", ICON);
     app.write(
         "test/page_test.lua",

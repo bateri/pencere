@@ -185,6 +185,54 @@
       "errors": []
     },
     {
+      "file": "to-host/msg-kept.frame",
+      "direction": "to-host",
+      "note": "msg carrying the program's answer to pencere.kept: the value the page left",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "msg",
+          "id": 4,
+          "control": {},
+          "payload": "{\"response\":{\"id\":1,\"result\":{\"value\":{\"fold\":[3,9],\"tab\":2}}}}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-host/msg-kept-failed.frame",
+      "direction": "to-host",
+      "note": "msg carrying the program's answer to pencere.kept for a view shown again after the page failed: the value, and failed",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "msg",
+          "id": 4,
+          "control": {},
+          "payload": "{\"response\":{\"id\":1,\"result\":{\"failed\":true,\"value\":{\"fold\":[3,9],\"tab\":2}}}}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-host/msg-keep-done.frame",
+      "direction": "to-host",
+      "note": "msg carrying the program's answer to pencere.keep: the value was kept",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "msg",
+          "id": 4,
+          "control": {},
+          "payload": "{\"response\":{\"id\":2,\"result\":{}}}"
+        }
+      ],
+      "errors": []
+    },
+    {
       "file": "to-host/msg-chunked.frame",
       "direction": "to-host",
       "note": "msg in three chunks of 59 payload bytes, the sender's choice",
@@ -808,6 +856,38 @@
           "id": 3,
           "control": {},
           "payload": "{\"call\":{\"id\":5,\"method\":\"pencere.log\",\"params\":{\"level\":\"warn\",\"text\":\"no row for id 7\"}}}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/msg-call-kept.frame",
+      "direction": "to-program",
+      "note": "msg carrying a call of the reserved method pencere.kept, which asks the program for the value the page left",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "msg",
+          "id": 3,
+          "control": {},
+          "payload": "{\"call\":{\"id\":1,\"method\":\"pencere.kept\"}}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/msg-call-keep.frame",
+      "direction": "to-program",
+      "note": "msg carrying a call of the reserved method pencere.keep, which leaves the program a value of the page",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "msg",
+          "id": 3,
+          "control": {},
+          "payload": "{\"call\":{\"id\":2,\"method\":\"pencere.keep\",\"params\":{\"value\":{\"fold\":[3,9],\"tab\":2}}}}"
         }
       ],
       "errors": []

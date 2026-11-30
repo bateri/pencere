@@ -516,6 +516,123 @@ fn a_view_that_fails_after_it_ran_is_asked_for_again_and_the_tty_is_not_given_ba
     assert_eq!(closed.by, EndedBy::Signal(2));
 }
 
+/// The page's call `method` with `params`, and the answer to it.
+fn page_calls(pane: &mut Pane, id: u64, method: &str, params: &Value) -> Value {
+    pane.send(
+        "msg",
+        None,
+        &json!({ "call": { "id": id, "method": method, "params": params } }),
+    );
+    serde_json::from_str(&pane.expect("msg").payload).expect("JSON")
+}
+
+#[test]
+fn what_a_page_left_is_given_back_after_a_failure_and_says_so_for_that_view_only() {
+    let _one = one_at_a_time();
+    let mut pane = Pane::new();
+    let handle = serve_on(pane.terminal(), |options| {
+        options.retry_window(Duration::from_millis(100))
+    });
+    let open = shown(&mut pane);
+    let answer = page_calls(&mut pane, 1, "pencere.kept", &json!(null));
+    assert_eq!(answer["response"]["result"], json!({ "value": null }));
+    page_calls(&mut pane, 2, "pencere.keep", &json!({ "value": "draft" }));
+
+    // The page fails and the program shows it again: it is told, and what it left is there.
+    view_failed(&mut pane, open.id, "script:12: boom");
+    let hello = asked_again(&mut pane);
+    pane.welcome(hello, TOKEN_2, &web_views());
+    let second = pane.expect("open");
+    pane.send("need", Some(second.id), &json!({ "missing": [] }));
+    let answer = page_calls(&mut pane, 1, "pencere.kept", &json!(null));
+    assert_eq!(
+        answer["response"]["result"],
+        json!({ "value": "draft", "failed": true })
+    );
+    page_calls(
+        &mut pane,
+        2,
+        "pencere.keep",
+        &json!({ "value": "written after" }),
+    );
+
+    // The terminal starts the view again: that is not a failure, and it is not said to be one.
+    pane.send(
+        "welcome",
+        None,
+        &json!({
+            "version": 1,
+            "token": TOKEN,
+            "features": ["dismiss"],
+            "views": web_views(),
+            "restart": true,
+        }),
+    );
+    let third = pane.expect("open");
+    pane.send("need", Some(third.id), &json!({ "missing": [] }));
+    let answer = page_calls(&mut pane, 1, "pencere.kept", &json!(null));
+    assert_eq!(
+        answer["response"]["result"],
+        json!({ "value": "written after" })
+    );
+
+    // A failure again, after the window: the view shown again is told so once more.
+    std::thread::sleep(Duration::from_millis(150));
+    view_failed(&mut pane, third.id, "again");
+    let hello = asked_again(&mut pane);
+    pane.welcome(hello, TOKEN_2, &web_views());
+    let fourth = pane.expect("open");
+    pane.send("need", Some(fourth.id), &json!({ "missing": [] }));
+    let answer = page_calls(&mut pane, 1, "pencere.kept", &json!(null));
+    assert_eq!(
+        answer["response"]["result"],
+        json!({ "value": "written after", "failed": true })
+    );
+
+    interrupt();
+    let bye = pane.expect("bye");
+    pane.send("closed", Some(bye.id), &json!({ "reason": "program" }));
+    let Outcome::Closed(closed) = finished(handle) else {
+        panic!("closed");
+    };
+    assert_eq!(closed.by, EndedBy::Signal(2));
+}
+
+#[test]
+fn a_view_shown_again_after_a_failure_is_told_so_in_the_bytes_of_the_fixtures() {
+    let Some(kept) = fixture_payload("to-program/msg-call-kept.frame") else {
+        return;
+    };
+    let keep = fixture_payload("to-program/msg-call-keep.frame").expect("a fixture");
+    let _one = one_at_a_time();
+    let mut pane = Pane::new();
+    let handle = serve_on(pane.terminal(), |options| options);
+    let open = shown(&mut pane);
+    let ask = |pane: &mut Pane, payload: &str| -> String {
+        let call: Value = serde_json::from_str(payload).expect("JSON");
+        pane.send("msg", None, &call);
+        pane.expect("msg").payload
+    };
+    ask(&mut pane, &kept);
+    assert_eq!(
+        ask(&mut pane, &keep),
+        fixture_payload("to-host/msg-keep-done.frame").expect("a fixture")
+    );
+    view_failed(&mut pane, open.id, "script:12: boom");
+    let hello = asked_again(&mut pane);
+    pane.welcome(hello, TOKEN_2, &web_views());
+    let second = pane.expect("open");
+    pane.send("need", Some(second.id), &json!({ "missing": [] }));
+    assert_eq!(
+        ask(&mut pane, &kept),
+        fixture_payload("to-host/msg-kept-failed.frame").expect("a fixture")
+    );
+    interrupt();
+    let bye = pane.expect("bye");
+    pane.send("closed", Some(bye.id), &json!({ "reason": "program" }));
+    finished(handle);
+}
+
 #[test]
 fn a_second_failure_inside_the_window_ends_serve_with_that_failure() {
     let _one = one_at_a_time();

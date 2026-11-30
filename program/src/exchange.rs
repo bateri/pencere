@@ -24,6 +24,7 @@ use crate::handlers::{
     TopicHandler, ViewError, Work, fits, payload_of, read_message, run_call, run_deferred,
     run_topic,
 };
+use crate::kept::{self, Kept};
 use crate::log;
 use crate::{TAKE_TOPIC, Take};
 
@@ -72,6 +73,8 @@ pub(crate) struct Exchange {
     waiting_takes: VecDeque<Value>,
     /// The lanes that have had calls, by name: they last as long as the exchange.
     lanes: HashMap<Arc<str>, Lane>,
+    /// What the page left for when it starts again (§9.2): it lasts as long as the exchange.
+    kept: Kept,
 }
 
 impl Exchange {
@@ -84,6 +87,7 @@ impl Exchange {
             subscriptions: HashMap::new(),
             waiting_takes: VecDeque::new(),
             lanes: HashMap::new(),
+            kept: Kept::default(),
         }
     }
 
@@ -115,9 +119,11 @@ impl Exchange {
 
     /// What the view had asked is over with it: calls are cancelled, subscriptions stop, and what
     /// their handlers still have to say is about a view that is gone. What the view shown next
-    /// asks is served as the first view's was; the lanes go on.
+    /// asks is served as the first view's was; the lanes go on, and so does what the page left (the
+    /// next view has to ask for it again).
     pub(crate) fn end_view(&mut self) {
         self.view += 1;
+        self.kept.end_view();
         for (_, call) in self.calls.drain() {
             call.flag.raise();
         }
@@ -166,26 +172,43 @@ impl Exchange {
 
     /// A call of a name the protocol reserves (§9.2): `pencere.log` says a line to the program's log,
     /// and is answered `{}` whether the program has a place for it or not (a view that was told
-    /// `not-found` stops saying them); any other is a name the library has nothing at.
+    /// `not-found` stops saying them); `pencere.kept` and `pencere.keep` are what the page left
+    /// for when it starts again; any other is a name the library has nothing at.
     fn on_reserved_call(
+        &mut self,
         options: &Options,
         id: u64,
         method: &str,
         params: &Value,
         toward: &mut dyn Toward,
     ) {
-        if method != log::METHOD {
-            Self::tell_failure(
+        match method {
+            log::METHOD => {
+                if let (Some(sink), Some((level, text))) = (&options.log, log::read(params)) {
+                    sink(level, &log::visible(text));
+                }
+                Self::tell(toward, &payload_of(&Message::answer(id, json!({}))));
+            }
+            kept::KEPT => {
+                let answer = self.kept.ask();
+                Self::answer(toward, id, answer);
+            }
+            kept::KEEP => match self.kept.leave(params) {
+                Ok(answer) => Self::answer(toward, id, answer),
+                Err(error) => Self::tell_failure(toward, id, &error),
+            },
+            _ => Self::tell_failure(
                 toward,
                 id,
                 &ViewError::with_message("not-found", "there is nothing to call by that name"),
-            );
-            return;
+            ),
         }
-        if let (Some(sink), Some((level, text))) = (&options.log, log::read(params)) {
-            sink(level, &log::visible(text));
-        }
-        Self::tell(toward, &payload_of(&Message::answer(id, json!({}))));
+    }
+
+    /// The program shows the view again after the page failed (§9.8): the view that opens is told
+    /// so by each of its `pencere.kept`, and the views after it are not.
+    pub(crate) fn shown_again_after_failure(&mut self) {
+        self.kept.failed();
     }
 
     fn on_call(
@@ -203,7 +226,7 @@ impl Exchange {
         // The names that begin with `pencere.` are the protocol's (§9.2): the library answers the
         // ones it knows, and no handler of the program's is asked for any of them.
         if method.starts_with(log::RESERVED_PREFIX) {
-            Self::on_reserved_call(options, id, &method, &params, toward);
+            self.on_reserved_call(options, id, &method, &params, toward);
             return;
         }
         let Some(entry) = options.calls.get(&method) else {

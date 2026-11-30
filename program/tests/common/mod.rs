@@ -23,6 +23,20 @@ use pencere_wire::frame::{
 };
 use serde_json::{Value, json};
 
+/// The payload of the one message a fixture of the specification holds (`to-program/msg-call.frame`):
+/// what the frame carries after `msg;id=N;`. None where this is not the repository, which a
+/// published crate is not.
+pub fn fixture_payload(name: &str) -> Option<String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    if !root.join("Cargo.toml").is_file() {
+        return None;
+    }
+    let bytes = std::fs::read(root.join("spec/draft/fixtures").join(name)).expect("a fixture");
+    let text = String::from_utf8(bytes).expect("text");
+    let body = text.strip_suffix("\x1b\\").expect("a frame");
+    Some(body.splitn(4, ';').nth(3).expect("a payload").to_owned())
+}
+
 pub const TOKEN: &str = "q7Vh2sB0xJm9kLw4TzN1cA";
 pub const TOKEN_2: &str = "Zk3mP8rD5uYb1Xe6HqS0vg";
 pub const REPLY: &[u8] = b"\x1b[?62;4c";

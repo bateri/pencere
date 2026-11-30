@@ -20,6 +20,10 @@ const LUA: Template = &[
         include_str!("../templates/lua/src/view/page.lua"),
     ),
     (
+        "src/view/lib/kept.lua",
+        include_str!("../templates/lua/src/view/lib/kept.lua"),
+    ),
+    (
         "src/assets/icon.svg",
         include_str!("../templates/lua/src/assets/icon.svg"),
     ),
@@ -85,6 +89,10 @@ const TS_LUA: Template = &[
         include_str!("../templates/lua/src/view/page.lua"),
     ),
     (
+        "src/view/lib/kept.lua",
+        include_str!("../templates/lua/src/view/lib/kept.lua"),
+    ),
+    (
         "src/view/assets/icon.svg",
         include_str!("../templates/lua/src/assets/icon.svg"),
     ),
@@ -113,6 +121,10 @@ const RUST: Template = &[
     (
         "src/view/page.lua",
         include_str!("../templates/lua/src/view/page.lua"),
+    ),
+    (
+        "src/view/lib/kept.lua",
+        include_str!("../templates/lua/src/view/lib/kept.lua"),
     ),
     (
         "src/assets/icon.svg",

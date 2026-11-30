@@ -631,6 +631,45 @@ describe("when the host ends the view", () => {
       expect(await served).toEqual({ kind: "closed", by: "user", view });
     });
 
+    it("gives back what the page left to the view shown again, and says `failed` to that view only", async () => {
+      const rig = new Rig();
+      const { served } = await shown(rig, { retryWindow: 40 });
+      rig.say("msg", payloadOf("to-program/msg-call-kept.frame"));
+      expect((await rig.next("msg")).payload).toBe('{"response":{"id":1,"result":{"value":null}}}');
+      rig.say("msg", payloadOf("to-program/msg-call-keep.frame"));
+      expect((await rig.next("msg")).payload).toBe(payloadOf("to-host/msg-keep-done.frame"));
+
+      rig.say("closed", fell("boom"));
+      const hello = await rig.next("hello");
+      rig.say("welcome", welcomePayload(TOKEN_2), hello.id);
+      const again = await rig.next("open");
+      rig.say("need", need(), again.id);
+      await rig.settle();
+      rig.say("msg", payloadOf("to-program/msg-call-kept.frame"));
+      expect((await rig.next("msg")).payload).toBe(payloadOf("to-host/msg-kept-failed.frame"));
+
+      // The terminal starts the view again: not a failure, and not said to be one.
+      rig.say("welcome", welcomePayload(TOKEN, undefined, undefined, { restart: true }));
+      const restarted = await rig.next("open");
+      rig.say("need", need(), restarted.id);
+      await rig.settle();
+      rig.say("msg", payloadOf("to-program/msg-call-kept.frame"));
+      expect((await rig.next("msg")).payload).toBe(payloadOf("to-host/msg-kept.frame"));
+
+      // A failure after the window: said once more.
+      await sleep(60);
+      rig.say("closed", fell("again"));
+      const hello2 = await rig.next("hello");
+      rig.say("welcome", welcomePayload(TOKEN_2), hello2.id);
+      const third = await rig.next("open");
+      rig.say("need", need(), third.id);
+      await rig.settle();
+      rig.say("msg", payloadOf("to-program/msg-call-kept.frame"));
+      expect((await rig.next("msg")).payload).toBe(payloadOf("to-host/msg-kept-failed.frame"));
+      rig.say("closed", closed("user"));
+      expect(await served).toMatchObject({ kind: "closed", by: "user" });
+    });
+
     it("ends the program with the second failure inside the window", async () => {
       const rig = new Rig();
       const { served } = await shown(rig);
