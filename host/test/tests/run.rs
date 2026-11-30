@@ -973,19 +973,24 @@ fn the_helper_of_the_templates_does_not_send_a_value_the_program_refused_again_a
         r#"local kept = require("./lib/kept")
 local shown = "waiting"
 local big = string.rep("x", 1048510)
--- Each step is a call of its own into the page, which is given no more than a quarter of a second.
+-- Each step is a call of its own into the page, which is given no more than a quarter of a second:
+-- the long value is made text once in a call and no more, so that a machine with much else to do
+-- does not run a step out of its time.
 kept.read(function()
 	kept.keep("small")
 	kept.keep("small")
 	pencere.time.after(0.05, function()
 		kept.keep(big)
 		pencere.time.after(0.05, function()
-			-- The refusal has come by now: the value is not sent again, and what stands is not either.
+			-- The refusal has come by now: the value is not sent again,
 			kept.keep(big)
-			kept.keep("small")
-			pencere.call("pencere.kept", nil, function(result)
-				shown = "holds " .. tostring(result.value)
-				return true
+			pencere.time.after(0.05, function()
+				-- and what stands is not either.
+				kept.keep("small")
+				pencere.call("pencere.kept", nil, function(result)
+					shown = "holds " .. tostring(result.value)
+					return true
+				end)
 			end)
 		end)
 	end)
@@ -1001,7 +1006,7 @@ local expect = test.expect
 
 test("a refused value is not the one the program holds, and is sent once", function()
 	local page = test.open()
-	page:advance(0.2)
+	page:advance(0.3)
 	expect(page):to_say("holds small")
 	local keeps = page:calls("pencere.keep")
 	expect(#keeps):to_equal(2)
