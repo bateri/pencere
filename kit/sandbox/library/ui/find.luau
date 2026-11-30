@@ -11,6 +11,8 @@
 
 local core = require("./core")
 
+local layout = pencere.layout
+
 local find = {}
 
 -- The options of a search that the bar has a toggle for, and the order they are drawn in.
@@ -100,9 +102,9 @@ end
 -- `options` is a list of "case", "word" and "regex": the options the search has, as many toggles as it
 -- names (all three unless it says). The bar asks the page nothing until the person types or toggles: a
 -- page that opens it with a query in it does that search itself, and a bar keeps its source. The find
--- field takes what `u:input` says of its own: `lead` (an element before the words: the words of the replace
--- field do not move with it), `trail` (elements after the toggles) and `description`; `text_size` is the size
--- of the words of both fields.
+-- field takes what `u:input` says of its own: `lead` (an element before the words: the replace field is
+-- given as much room before its words, so that the words of the two fields stand one under the other),
+-- `trail` (elements after the toggles) and `description`; `text_size` is the size of the words of both fields.
 local Bar = core.component("find_bar", {
 	state = function()
 		return {
@@ -173,6 +175,11 @@ local Bar = core.component("find_bar", {
 			select = true,
 		})
 		options.trail = toggles
+		-- What stands before the words of the find field is measured (`settle`), so that the replace field
+		-- has as much room before its own words.
+		if props.lead ~= nil then
+			options.lead = pencere.div():id(u:name(id, "lead")):row():items_center():no_shrink():child(props.lead)
+		end
 		local query = u:input(u:part(id, "query"), options)
 		-- The bar's rows are one grid, so that what is in one stands over what is in the other: the toggle
 		-- of the replace row in the first column, the fields in the second (as wide as the bar lets them
@@ -220,6 +227,7 @@ local Bar = core.component("find_bar", {
 				label = "Replace with",
 				escape = true,
 				text_size = props.text_size,
+				lead = state.lead_width ~= nil and pencere.div():w(state.lead_width):no_shrink() or nil,
 			})))
 			grid:child(
 				buttons()
@@ -307,6 +315,22 @@ local Bar = core.component("find_bar", {
 			return ask({ command = "replace_all", text = state.replacement }, "replace_all", { text = state.replacement })
 		end
 		return nil
+	end,
+	-- The bar was laid out: how wide what stands before the words of the find field is, as laid out (kept
+	-- while the replace row is shut too, so that it opens right). Where that is not what the replace field
+	-- was given, and it is shown, the bar is drawn again.
+	settle = function(u, id, props, state)
+		local width = nil
+		if props.lead ~= nil and not props.compact then
+			local box = layout.bounds(u:name(id, "lead"))
+			width = box ~= nil and box.w or state.lead_width
+		end
+		local seen = state.lead_width
+		if width == seen or (width ~= nil and seen ~= nil and math.abs(width - seen) <= 0.5) then
+			return false
+		end
+		state.lead_width = width
+		return state.replacing == true
 	end,
 	editor = function(u, id, props, state, event)
 		if event.type == "found" then

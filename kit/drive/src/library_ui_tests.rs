@@ -4668,6 +4668,85 @@ end
     Ok(())
 }
 
+/// Where the words of the field named `name` start, as laid out.
+fn field_words_at(page: &Headless, name: &str) -> f32 {
+    page.outline()
+        .fields
+        .iter()
+        .find(|field| field.id == pencere_view::Id::named(name))
+        .unwrap_or_else(|| panic!("no field {name}"))
+        .text
+        .x
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_replace_field_of_a_find_bar_has_its_words_under_those_of_the_find_field_whatever_stands_before_them()
+-> Result<(), Error> {
+    let mut page = open(
+        r#"
+S.find = { query = "foo", replacement = "bar", replacing = false }
+S.lead = 24
+view = function(u)
+    return pencere.div():col():gap(8)
+        :child(u:find_bar("find", { source = "page", state = S.find, compact = S.compact,
+            lead = S.lead and pencere.div():w(S.lead):h(16):bg("accent") or nil }))
+        :child(u:button("wider", { title = "Wider" }))
+        :child(u:button("none", { title = "None" }))
+end
+on_action = function(act)
+    if act.from == "wider" then
+        S.lead = 60
+    elseif act.from == "none" then
+        S.lead = nil
+    end
+end
+"#,
+    )?;
+    let under = |page: &Headless, what: &str| {
+        let (find, replace) = (
+            field_words_at(page, "find/query/field"),
+            field_words_at(page, "find/replace/field"),
+        );
+        assert!((find - replace).abs() <= 0.5, "{what}: {find} {replace}");
+        find
+    };
+    page.advance(0.3)?;
+    assert!(page.bounds("find/replace").is_none());
+    let narrow = field_words_at(&page, "find/query/field");
+    // A lead that gets wider while the replace row is shut moves the find field's words, and the replace
+    // field, opened after, has its words under them.
+    page.click("wider")?;
+    page.advance(0.3)?;
+    page.click("find/replacing")?;
+    let wide = under(&page, "a lead that is wider, the replace row opened after");
+    assert!((wide - narrow - 36.0).abs() <= 0.5, "{narrow} {wide}");
+    // With none, the words of both start where a field's do.
+    page.click("none")?;
+    page.advance(0.3)?;
+    let bare = under(&page, "no lead");
+    assert!(bare < narrow, "{bare} {narrow}");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_compact_find_bar_keeps_the_lead_it_is_given_and_has_no_replace_field_to_line_up()
+-> Result<(), Error> {
+    let mut page = open(
+        r#"
+S.find = { query = "foo", replacement = "bar", replacing = true }
+view = function(u)
+    return u:find_bar("find", { source = "page", state = S.find, compact = true, lead = pencere.text("LEAD") })
+end
+"#,
+    )?;
+    page.advance(0.3)?;
+    assert!(said(&page, "LEAD"), "{:?}", page.words());
+    assert!(page.bounds("find/replace").is_none());
+    Ok(())
+}
+
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
 fn the_number_of_a_row_of_a_grid_is_in_the_middle_of_it_and_a_column_that_ends_at_the_end_ends_there()
