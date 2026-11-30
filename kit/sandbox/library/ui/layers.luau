@@ -137,7 +137,7 @@ end
 
 -- A question the page asks and the person answers: `title`, `message`, an `input` (`{ value, hint,
 -- label, description }`: the answer is typed; `description` is said under the field, and read as its
--- description; `lead`, `trail` and `text_size` are the field's own, as `u:input` says them) and `actions`
+-- description only (the words under it are for the eye, a screen reader does not come to them again); `lead`, `trail` and `text_size` are the field's own, as `u:input` says them) and `actions`
 -- (`{ key, title, primary, danger, tip, keys }`, the last drawn last). Enter does the button that has the keyboard, and the `primary` one (the first, where none is) from the card
 -- or the field; escape and a click on the scrim give up. The `keys` of an action (`"d"`, `"cmd+d"`) do
 -- it from wherever the keyboard is in the dialog, and are said in its tip (a letter alone is typed, and
@@ -187,7 +187,9 @@ local Dialog = core.component("dialog", {
 			}))
 			body:child(field)
 			if props.input.description ~= nil then
-				body:child(pencere.text(props.input.description):color(t.ink_dim):text_size(t.text.small):wrap())
+				-- Shown for the eye: the field says it already (as its description), so that a screen reader and an
+				-- agent are told it once, with the field, and not again as words of the dialog.
+				body:child(pencere.text(props.input.description):color(t.ink_dim):text_size(t.text.small):wrap():role("none"))
 			end
 			initial = u:name(u:part(id, "input"), "field")
 		end

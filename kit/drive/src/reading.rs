@@ -139,6 +139,9 @@ pub struct FieldReading {
     pub kind: FieldKind,
     pub label: Option<String>,
     pub hint: Option<String>,
+    /// What the field is for, more than its label says: what the page gave it, else what its tip says
+    /// more than its name does, as an item's is.
+    pub description: Option<String>,
     /// What it holds, as far as the host says: `None` for a secret, whose value is never read, and
     /// for a field the host does not know.
     pub value: Option<String>,
@@ -591,6 +594,12 @@ impl Reading {
             {
                 out.push_str(&format!(" = {}", quoted(&clean(value, VALUE_LIMIT))));
             }
+            if let Some(words) = &field.description {
+                out.push_str(&format!(
+                    " [description {}]",
+                    quoted(&clean(words, WORDS_LIMIT))
+                ));
+            }
             if field.covered {
                 out.push_str(" (covered)");
             }
@@ -786,6 +795,10 @@ impl Reading {
                     },
                     "label": field.label.as_deref().map(|l| clean(l, WORDS_LIMIT)),
                     "hint": field.hint.as_deref().map(|h| clean(h, WORDS_LIMIT)),
+                    "description": field
+                        .description
+                        .as_deref()
+                        .map(|words| clean(words, WORDS_LIMIT)),
                     "value": field
                         .value
                         .as_deref()
@@ -1099,6 +1112,11 @@ pub(crate) fn read(page: &mut Page, input: &ReadingInput<'_>, rest: Rest) -> Rea
             kind: field.kind,
             label: field.label.clone(),
             hint: field.hint.clone(),
+            description: outline
+                .accessible
+                .iter()
+                .find(|item| item.id == Some(field.id))
+                .and_then(|item| item.detail.description.clone()),
             // A secret's value is not asked for: it is in no reading, whatever the host holds.
             value: match field.kind {
                 FieldKind::Secret => None,

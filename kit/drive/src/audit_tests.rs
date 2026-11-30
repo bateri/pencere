@@ -26,6 +26,7 @@ fn field(name: &str, label: Option<&str>) -> FieldReading {
         kind: FieldKind::Line,
         label: label.map(str::to_owned),
         hint: None,
+        description: None,
         value: None,
         covered: false,
         rect: Rect::new(0.0, 0.0, 10.0, 10.0),

@@ -4137,6 +4137,56 @@ fn a_dialog_is_read_whole_by_its_title_its_message_its_field_and_its_buttons() -
     Ok(())
 }
 
+const DIALOG_FIELD: &str = r#"
+view = function(u)
+    return pencere.div():gap(8):child(u:dialog("ask", {
+        title = "Rename it",
+        input = { value = "a.lua", label = "New name", description = "A name another file has is refused." },
+        actions = { { key = "cancel", title = "Cancel" }, { key = "rename", title = "Rename", primary = true } } }))
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_description_of_the_field_of_a_dialog_is_said_once_to_a_screen_reader_and_to_an_agent()
+-> Result<(), Error> {
+    let mut page = open(DIALOG_FIELD)?;
+    page.advance(0.3)?;
+    let words = "A name another file has is refused.";
+    // The field says it as its description, and that is where it is said; the words under the field are
+    // what a person sees, and a screen reader does not come to them again.
+    assert_eq!(
+        accessible(&page, "ask/input/field")
+            .detail
+            .description
+            .as_deref(),
+        Some(words)
+    );
+    let apart: Vec<_> = page
+        .outline()
+        .accessible
+        .iter()
+        .filter(|item| item.words == words)
+        .map(|item| item.role)
+        .collect();
+    assert_eq!(apart, [], "{:?}", reading_of(&page));
+    assert!(said(&page, words), "drawn: {:?}", page.words());
+    // An agent is told it on the line of the field, once.
+    let reading = page.reading().text();
+    assert_eq!(reading.matches(words).count(), 1, "{reading}");
+    let line = reading
+        .lines()
+        .find(|line| line.contains("field \"New name\""))
+        .unwrap_or_else(|| panic!("no line for the field: {reading}"));
+    assert!(
+        line.ends_with(&format!(" = \"a.lua\" [description \"{words}\"]")),
+        "{line}"
+    );
+    let json: serde_json::Value = serde_json::from_str(&page.reading().json()).expect("json");
+    assert_eq!(json["fields"][0]["description"], words, "{json}");
+    Ok(())
+}
+
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
 fn a_popover_toasts_and_a_menu_are_read_whole() -> Result<(), Error> {

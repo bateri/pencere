@@ -183,6 +183,7 @@ fn what_stands_in_a_reading_that_a_page_did_not_say_in_words_is_cleaned_too_and_
             kind: FieldKind::Secret,
             label: Some("Password".to_owned()),
             hint: None,
+            description: None,
             value: Some("hunter2".to_owned()),
             covered: false,
             rect: Rect::new(0.0, 0.0, 10.0, 10.0),
@@ -359,6 +360,7 @@ fn a_reading_is_written_for_a_person_and_for_a_program_from_the_same_parts() {
             kind: FieldKind::Line,
             label: None,
             hint: Some("Search".to_owned()),
+            description: Some("Words to look for".to_owned()),
             value: Some("api".to_owned()),
             covered: false,
             rect: Rect::new(0.0, 20.0, 100.0, 20.0),
@@ -423,7 +425,9 @@ fn a_reading_is_written_for_a_person_and_for_a_program_from_the_same_parts() {
         "{text}"
     );
     assert!(
-        text.contains(&format!("{q}  field \"Search\" = \"api\"")),
+        text.contains(&format!(
+            "{q}  field \"Search\" = \"api\" [description \"Words to look for\"]"
+        )),
         "{text}"
     );
     assert!(
@@ -451,6 +455,7 @@ fn a_reading_is_written_for_a_person_and_for_a_program_from_the_same_parts() {
     assert_eq!(json["items"][0]["box"], json!([0.0, 0.0, 10.0, 10.0]));
     assert_eq!(json["fields"][0]["value"], json!("api"));
     assert_eq!(json["fields"][0]["kind"], json!("line"));
+    assert_eq!(json["fields"][0]["description"], json!("Words to look for"));
     assert_eq!(json["editors"][0]["lines"]["from"], json!(9));
     assert_eq!(
         json["editors"][0]["selection"]["to"],

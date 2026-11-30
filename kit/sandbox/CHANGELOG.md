@@ -22,6 +22,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 - **An input of lines is the field itself in a box of the theme**: its ground, border and padding are the field element's own, so that the host scrolls the text in the padding and the first line stands a padding from the edge (it stood 2 points from it); an element around it, as large as it is, carries the input's name. An input with a `lead` or a `trail`, and the inputs of one line, are made as they were.
 - **The library's components keep their size now that a border takes room**: an input, a toast and a chosen grid cell have a point less of padding, and a card is two points taller for its border, with its chosen row inside it.
 - **A find bar's replace field has its words under those of the find field** where the page gives that one a `lead`.
+- **A dialog's field description is read once**: a screen reader and an agent are told it with the field, and not again as words under it.
 
 ### Added
 
