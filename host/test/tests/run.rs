@@ -961,6 +961,81 @@ end)
 
 #[test]
 #[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_test_starts_the_page_again_on_the_program_that_runs_on_and_the_page_is_given_back_what_it_left()
+ {
+    let app = App::template("page-restarts");
+    app.write(
+        "test/page_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("the page the terminal starts again is as the person left it", function()
+	local page = test.open()
+	expect(page):to_say("Press the button.")
+	page:restart()
+	expect(page):to_say("Press the button.")
+	page:get_by_role("button", { name = "Greet" }):click()
+	expect(page):to_say("Hello, pencere!")
+	page:restart()
+	expect(page):to_say("Hello, pencere!")
+	page:restart_after_failure()
+	expect(page):to_say("Hello, pencere!")
+	-- The page is a new one: it asked for what was left, and the program was asked by it.
+	expect(page:calls()[1].method):to_equal("pencere.kept")
+end)
+
+test("a stand-in holds nothing of the page, which opens anew", function()
+	local page = test.open({ calls = { hello = function() return { message = "Hi" } end } })
+	page:get_by_role("button", { name = "Greet" }):click()
+	expect(page):to_say("Hi")
+	page:restart()
+	expect(page):to_say("Press the button.")
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("1..2"), "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn the_page_shown_again_after_a_failure_is_told_so_by_the_program_and_the_next_page_is_not() {
+    let app = App::template("page-restarts-failed");
+    app.write(
+        "src/view/page.lua",
+        r#"local kept = require("./lib/kept")
+local shown = "waiting"
+kept.read(function(was, failed)
+	shown = "failed=" .. tostring(failed)
+	return true
+end)
+return { render = function() return pencere.text(shown) end }
+"#,
+    );
+    app.write(
+        "test/page_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("the program tells the page it is shown again after a failure, once", function()
+	local page = test.open()
+	expect(page):to_say("failed=false")
+	page:restart()
+	expect(page):to_say("failed=false")
+	page:restart_after_failure()
+	expect(page):to_say("failed=true")
+	page:restart()
+	expect(page):to_say("failed=false")
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
 fn a_test_drives_the_fingers_of_a_trackpad_and_the_side_buttons_of_a_mouse() {
     let app = App::template("trackpad");
     app.write(
@@ -1594,6 +1669,19 @@ test("the Rust example's page, with its program on a pty", function()
 	expect(page):to_say("Containers")
 end)
 
+test("a page with its program on a pty is not started again for it", function()
+	local page = test.open({
+		command = { pencere.env.get("CONTAINERS_RUST") },
+		size = { 900, 500 },
+	})
+	for _, restart in ipairs({ page.restart, page.restart_after_failure }) do
+		local ok, err = pcall(restart, page)
+		expect(ok):to_be(false)
+		expect(tostring(err)):to_contain("a program on a pty")
+	end
+	expect(page):to_say("Containers")
+end)
+
 test("a program that is not there is said", function()
 	local ok, err = pcall(test.open, { command = { "/no/such/program" } })
 	expect(ok):to_be(false)
@@ -1605,7 +1693,7 @@ end)
     let binary = binary.display().to_string();
     let (code, text) = app.run_with(&["--reporter", "tap"], &[("CONTAINERS_RUST", &binary)]);
     assert_eq!(code, 0, "{text}");
-    assert!(text.contains("1..2"), "{text}");
+    assert!(text.contains("1..3"), "{text}");
 }
 
 #[test]

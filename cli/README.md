@@ -494,6 +494,13 @@ end)
 - **What the page prints** (`print`, `warn`) is `page:logged()`: the lines in order, each `{ level =, text = }`, as
   the page said them to its program, whichever program that is; they are not among `page:calls()`. A
   program of the app's own writes them to its log behind `view: `, which `page:log()` reads.
+- **The terminal starting again**: `page:restart()` plays a terminal that starts the page again while
+  its program runs on (it was updated, or the pane moved to another computer). The page is opened
+  anew with the same options and the same program, and what the page left with its program
+  (`pencere.keep`) is given back when the new page asks. `page:restart_after_failure()` plays the
+  program showing the page again after it failed: the `pencere.kept` of the new page says `failed`.
+  A program on a pty fails the test, as `page:reopen()` does; with a stand-in (`calls`) the page is only
+  opened anew, since a stand-in holds nothing of it.
 - **Finding things** as a person does, not by the page's own names: `get_by_text`, `get_by_role`
   (button, field, editor, link, checkbox, heading …), `get_by_field` (a field by its label or its
   hint), `get_by_label` (by its label alone), and `get_by_id` for what the page names. A locator looks again when it is used, wants exactly one match, and says what is on the

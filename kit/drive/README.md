@@ -206,6 +206,13 @@ A page is opened with the program only for a view it shows — the first, or one
 opened on a view an earlier page had is over at once, since the program still holds what the
 earlier page asked.
 
+The terminal can end the page's view too, without the program asking: it was updated, or the pane
+moved to another computer, and it starts the view again (specification §10.7). `restart()` of the
+`InProcess` plays it: the page's view is over, with what it had asked, and the page opened next
+with the program is the view shown anew. The program keeps what the page left with it
+(`pencere.keep`) and gives it back to that page. `restart_after_failure()` plays the program
+showing the page again after it failed (§9.8): the `pencere.kept` of the next page says `failed`.
+
 The program's back-pressure is the conversation's: the host takes what it said a terminal's read
 (64 KiB) at a time, and a handler that pushes faster waits, as it would for a terminal. A page's own (`pencere.send` answered `false`, then `room`) is
 not played: the headless host takes everything a page says at once.

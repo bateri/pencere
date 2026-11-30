@@ -15,7 +15,7 @@ use pencere_view::{
 };
 use serde_json::json;
 
-use crate::headless::{Calls, Error, Failure, Files, Focus, Headless, Logged};
+use crate::headless::{Calls, Error, Failure, Files, Focus, Headless, Logged, Peer};
 
 fn example(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -65,6 +65,64 @@ fn pictures(page: &Headless) -> usize {
             _ => false,
         })
         .count()
+}
+
+/// A program that owes the page an answer for as long as it is not asked for anything else.
+struct Owing {
+    owes: bool,
+}
+
+impl Peer for Owing {
+    fn heard(&mut self, _message: &str) {
+        self.owes = true;
+    }
+    fn said(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+    fn busy(&mut self) -> bool {
+        self.owes
+    }
+    // A program that keeps its own time lets time pass while it is waited for.
+    fn wait(&mut self, within: std::time::Duration) {
+        std::thread::sleep(within.min(std::time::Duration::from_millis(20)));
+    }
+}
+
+/// The patience given after the page is open is the one the next settling waits: a page opens with
+/// the host's patience, and the program that never answers is given up on after the shorter one.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_patience_set_after_the_page_is_open_is_the_one_the_next_settling_waits() -> Result<(), Error>
+{
+    let mut page = Headless::script(
+        r#"
+return {
+    render = function()
+        return pencere.div():command("go", "Go")
+    end,
+    handle = function(event)
+        if event.type == "command" and event.id == "go" then
+            pencere.call("never")
+        end
+    end,
+}
+"#,
+    )
+    .peer(Owing { owes: false })
+    .open()?;
+    let shorter = std::time::Duration::from_millis(300);
+    page.set_patience(shorter);
+    let began = std::time::Instant::now();
+    let result = page.command("go");
+    assert!(
+        matches!(&result, Err(Error::Slow { waited, .. }) if *waited == shorter),
+        "{result:?}"
+    );
+    assert!(
+        began.elapsed() < std::time::Duration::from_secs(20),
+        "the settling waited the patience the page was opened with"
+    );
+    Ok(())
 }
 
 /// The example app's page, its program answering: the list asked for once, the readings subscribed

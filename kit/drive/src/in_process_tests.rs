@@ -5,8 +5,9 @@
 use std::ffi::OsStr;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, ExitStatus};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -171,4 +172,108 @@ fn a_program_that_lends_the_terminal_or_shows_its_view_anew_speaks_to_the_page_o
         .map(drop);
     over(again, "closed its view");
     Ok(())
+}
+
+/// A page that asks its program for what it left when it opens, shows it and whether the program
+/// says it failed, leaves a count that grows, and holds a call and a subscription open.
+const KEEPING: &str = r#"
+local n, failed = "?", "?"
+pencere.call("pencere.kept", nil, function(result, err)
+    n = err and err.code or tostring(result.value and result.value.n or 0)
+    failed = tostring(result ~= nil and result.failed == true)
+    return true
+end)
+pencere.subscribe("count", nil, function() return true end)
+return {
+    render = function()
+        return pencere.div():command("bump", "Bump"):command("hold", "Hold")
+            :child(pencere.text("n " .. n))
+            :child(pencere.text("failed " .. failed))
+    end,
+    handle = function(event)
+        if event.type == "command" and event.id == "bump" then
+            n = tostring(tonumber(n) + 1)
+            pencere.call("pencere.keep", { value = { n = tonumber(n) } })
+            return true
+        elseif event.type == "command" and event.id == "hold" then
+            pencere.call("hold")
+        end
+    end,
+}
+"#;
+
+/// A terminal that starts the view again while the program runs on: the page's view is over with
+/// the call and the subscription it held, the page opened next is the view shown anew and is given
+/// what the one before it left, and is told `failed` where the program showed the page again after
+/// it failed, and no page after that.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_terminal_that_starts_the_view_again_ends_the_page_and_gives_back_what_it_left()
+-> Result<(), Error> {
+    let (held, ended) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (stopped, over_for_topic) = (Arc::clone(&held), Arc::clone(&ended));
+    let options = Options::new()
+        .call("hold", move |_params, call| {
+            while !call.sleep(Duration::from_millis(10)) {}
+            stopped.store(true, Ordering::SeqCst);
+            Ok(json!(null))
+        })
+        .topic("count", move |_params, subscription| {
+            let ended = Arc::clone(&over_for_topic);
+            subscription.on_end(move || ended.store(true, Ordering::SeqCst));
+            Ok(())
+        });
+    let mut page = Headless::script(KEEPING)
+        .peer(InProcess::new(options))
+        .open()?;
+    assert_eq!(shown(&page, "n "), "0", "nothing was left yet");
+    assert_eq!(shown(&page, "failed "), "false");
+    page.command("bump")?;
+    page.command("bump")?;
+    assert_eq!(shown(&page, "n "), "2");
+    // The program holds the call and does not answer it: a settling waits all of its patience for
+    // that, which is short once the page is open.
+    page.set_patience(Duration::from_millis(500));
+    assert!(matches!(page.command("hold"), Err(Error::Slow { .. })));
+
+    // The terminal starts the view again: the page is over, with what it asked.
+    assert!(page.peer_mut().restart());
+    over(
+        page.wait_for(WITHIN, |_| false),
+        "the terminal started the view again",
+    );
+    wait_for(&held, "the call it held to be told");
+    wait_for(&ended, "the subscription it held to end");
+    let mut page = Headless::script(KEEPING).peer(page.into_peer()).open()?;
+    assert_eq!(shown(&page, "n "), "2", "what the page before it left");
+    assert_eq!(shown(&page, "failed "), "false");
+    page.command("bump")?;
+
+    // The program shows the page again after it failed: that page is told, and the next is not.
+    assert!(page.peer_mut().restart_after_failure());
+    over(page.wait_for(WITHIN, |_| false), "the page failed");
+    let mut page = Headless::script(KEEPING).peer(page.into_peer()).open()?;
+    assert_eq!(shown(&page, "n "), "3");
+    assert_eq!(shown(&page, "failed "), "true");
+    assert!(page.peer_mut().restart());
+    over(
+        page.wait_for(WITHIN, |_| false),
+        "the terminal started the view again",
+    );
+    let page = Headless::script(KEEPING).peer(page.into_peer()).open()?;
+    assert_eq!(shown(&page, "n "), "3");
+    assert_eq!(shown(&page, "failed "), "false");
+    Ok(())
+}
+
+/// Waits for `flag`, as long as a test waits for what a program says on its own.
+fn wait_for(flag: &AtomicBool, what: &str) {
+    let until = std::time::Instant::now() + WITHIN;
+    while !flag.load(Ordering::SeqCst) {
+        assert!(std::time::Instant::now() < until, "{what}");
+        thread::sleep(Duration::from_millis(5));
+    }
 }

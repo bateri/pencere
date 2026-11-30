@@ -626,6 +626,81 @@ fn a_conversation_never_asks_a_handler_for_a_reserved_name() {
 // ---- what only a conversation has ------------------------------------------------------------
 
 #[test]
+fn a_terminal_that_starts_the_view_again_ends_what_it_asked_and_leaves_what_the_page_left() {
+    let (call_stopped, topic_ended) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (stopped, ended) = (Arc::clone(&call_stopped), Arc::clone(&topic_ended));
+    let mut conversation = Conversation::new(
+        Options::new()
+            .call("slow", move |_params, call| {
+                while !call.sleep(Duration::from_millis(10)) {}
+                stopped.store(true, Ordering::SeqCst);
+                Ok(json!(null))
+            })
+            .topic("ticks", move |_params, subscription| {
+                let ended = Arc::clone(&ended);
+                subscription.on_end(move || ended.store(true, Ordering::SeqCst));
+                Ok(())
+            }),
+    );
+    let ask = |conversation: &mut Conversation, message: Value| -> Value {
+        assert!(conversation.send(&message.to_string()));
+        match conversation.receive(Duration::from_secs(5)) {
+            Some(Said::Message(answer)) => serde_json::from_str(&answer).expect("JSON"),
+            other => panic!("an answer: {other:?}"),
+        }
+    };
+    ask(&mut conversation, call(1, "pencere.kept", &json!(null)));
+    ask(
+        &mut conversation,
+        call(2, "pencere.keep", &json!({ "value": { "tab": 2 } })),
+    );
+    assert!(conversation.send(&call(3, "slow", &json!(null)).to_string()));
+    conversation.send(&json!({ "subscribe": { "id": 4, "topic": "ticks" } }).to_string());
+
+    // The terminal starts the view again: what it asked is over.
+    assert!(conversation.restart());
+    wait_for("the call to be told", || {
+        call_stopped.load(Ordering::SeqCst)
+    });
+    wait_for("the topic to end", || topic_ended.load(Ordering::SeqCst));
+    // What the handler returned after is not the next view's answer, which numbers from 1 again.
+    assert!(
+        conversation
+            .receive(Duration::from_millis(100))
+            .is_none_or(|said| !matches!(said, Said::Message(_)))
+    );
+
+    // The next view has to ask, is given what was left, and is not told `failed`.
+    let answer = ask(
+        &mut conversation,
+        call(1, "pencere.keep", &json!({ "value": "too early" })),
+    );
+    assert_eq!(answer["response"]["error"]["code"], "not-read");
+    let answer = ask(&mut conversation, call(2, "pencere.kept", &json!(null)));
+    assert_eq!(
+        answer["response"]["result"],
+        json!({ "value": { "tab": 2 } })
+    );
+
+    // The page failed and the program shows it again: that view is told, and the one after is not.
+    assert!(conversation.restart_after_failure());
+    let answer = ask(&mut conversation, call(1, "pencere.kept", &json!(null)));
+    assert_eq!(
+        answer["response"]["result"],
+        json!({ "failed": true, "value": { "tab": 2 } })
+    );
+    assert!(conversation.restart());
+    let answer = ask(&mut conversation, call(1, "pencere.kept", &json!(null)));
+    assert_eq!(
+        answer["response"]["result"],
+        json!({ "value": { "tab": 2 } })
+    );
+}
+
+#[test]
 fn a_conversation_can_be_handed_to_another_thread() {
     fn sendable<T: Send>() {}
     sendable::<Conversation>();
@@ -668,6 +743,9 @@ fn the_programs_closing_and_reopening_are_said_and_answered_at_once() {
     assert!(!conversation.send(&call(2, "ping", &json!(null)).to_string()));
     assert!(conversation.receive(Duration::from_millis(100)).is_none());
     assert_eq!(control.close(), CloseResult::Unavailable);
+    // Nor is there a view for a terminal to start again.
+    assert!(!conversation.restart());
+    assert!(!conversation.restart_after_failure());
 }
 
 /// A conversation whose handler `attach` attaches the bytes it is given and answers with how that went:

@@ -1440,6 +1440,55 @@ impl UserData for Handle {
                     .is_some_and(|program| program.give_back(status)))
             })
         });
+        for (name, after_failure) in [("restart", false), ("restart_after_failure", true)] {
+            methods.add_method(name, move |_, this, ()| {
+                let mut open = this
+                    .0
+                    .try_borrow_mut()
+                    .map_err(|_| words("the page is in use"))?;
+                if open.remake.is_none() {
+                    return Err(words(format!(
+                        "{name}: a program on a pty keeps its terminal in the test's pty, and is not told it restarted: open the page again with `test.open`"
+                    )));
+                }
+                let page = open
+                    .page
+                    .as_mut()
+                    .ok_or_else(|| words("the page is over: the test that opened it has ended"))?;
+                // The program is told first, so that a refusal leaves the page as it is.
+                match page.peer_mut() {
+                    Any::InProcess(program) => {
+                        let started = if after_failure {
+                            program.restart_after_failure()
+                        } else {
+                            program.restart()
+                        };
+                        if !started {
+                            return Err(words(format!(
+                                "{name}: the program has no view up to start again: it closed its view or lent the terminal"
+                            )));
+                        }
+                    }
+                    // A stand-in holds nothing of the page: it is opened anew, as `reopen` has it.
+                    Any::Calls(_) => {}
+                    Any::Program(_) => {
+                        return Err(words(format!(
+                            "{name}: a program on a pty is not told it restarted: open the page again with `test.open`"
+                        )));
+                    }
+                }
+                let remake = open.remake.as_ref().ok_or_else(|| words("no way to open the page again"))?;
+                let opening = remake().map_err(words)?;
+                let page = open
+                    .page
+                    .take()
+                    .ok_or_else(|| words("the page is over: the test that opened it has ended"))?;
+                let peer = page.into_peer();
+                let restarted = opening.peer(peer).open().map_err(|error| trouble(&error))?;
+                open.page = Some(restarted);
+                Ok(())
+            });
+        }
         methods.add_method("reopen", |_, this, ()| {
             let mut open = this
                 .0

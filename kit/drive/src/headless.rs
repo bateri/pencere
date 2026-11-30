@@ -847,6 +847,15 @@ impl<P: Peer> Headless<P> {
         self.take(true)
     }
 
+    /// How long the host waits for what takes real time from the next settling on, as
+    /// [`Opening::patience`] says for the opening: a test that opens the page with the patience
+    /// every test has (a page opens in the time a busy machine gives it) and then wants a program
+    /// that does not answer found out sooner gives the shorter patience here, once the page is
+    /// open.
+    pub fn set_patience(&mut self, patience: Duration) {
+        self.patience = patience;
+    }
+
     /// Settles the page, drawing the frames that come of it where `frames` (a view that is not seen
     /// draws none).
     fn take(&mut self, frames: bool) -> Result<(), Error> {

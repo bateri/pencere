@@ -366,6 +366,12 @@ answer (unanswered, it is `FileError::Unsupported`). No
 command runs; the `Lent` of a hand-off says how it ended (`lent.returned(status)`), and until then
 there is no view to hear.
 
+It plays the terminal that starts the view again too: `restart()` ends the view that was up, with
+the calls and subscriptions it held, as a terminal that was updated does, and the next view asks
+for what the page left (`pencere.kept`) and is given it. `restart_after_failure()` plays the
+program showing the page again after it failed: that view is told `failed`. Both say whether there
+was a view up to start again.
+
 To test the handlers with the page they serve, `pencere-drive`'s host with no screen runs the page
 in the kit and serves it the handlers by a conversation (`headless::InProcess`, with the crate's
 feature `program`), with no terminal and no pty between them.

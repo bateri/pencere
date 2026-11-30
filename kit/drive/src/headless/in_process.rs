@@ -33,7 +33,11 @@ const READ: usize = 64 * 1024;
 /// - it **lends the terminal** to a command, which no terminal runs here: the page's view is over
 ///   until the test says how the command ended ([`InProcess::lent`], [`InProcess::give_back`]), as a
 ///   person's editor or shell ends, and the program speaks to the page opened next with it, as to
-///   the view a terminal shows again.
+///   the view a terminal shows again;
+/// - the **terminal starts the view again** ([`InProcess::restart`], [`InProcess::restart_after_failure`]),
+///   which the program did not ask for: the page's view is over, and the page opened next with the
+///   program is the view shown anew, as it is after an update of the terminal or when the page
+///   failed, and asks the program for what its page left.
 ///
 /// A page is opened with the program only for a view the program shows: the first, or one it shows
 /// anew. A page opened on a view an earlier page had (it ended, or the test put it away) is over at
@@ -98,6 +102,45 @@ impl InProcess {
     /// say it takes ([`Options::takes`]), nor one that comes after the page's view is over.
     pub fn hand_over(&mut self, take: &Take) -> bool {
         self.over.is_none() && self.conversation.hand_over(take)
+    }
+
+    /// The terminal starts the view again while the program runs on (specification §10.7: it was
+    /// updated, or the pane moved to another computer): the page's view is over, with what it had
+    /// asked, and the page opened next with this program is the view shown anew. What the page left
+    /// with its program (`pencere.keep`) stays. Whether there was a view up to start again: not when
+    /// the program closed it or lent the terminal.
+    pub fn restart(&mut self) -> bool {
+        self.start_again(false)
+    }
+
+    /// The page failed and the program shows it again from the start (specification §9.8): as
+    /// [`InProcess::restart`], and the `pencere.kept` of the page opened next says `failed`.
+    pub fn restart_after_failure(&mut self) -> bool {
+        self.start_again(true)
+    }
+
+    fn start_again(&mut self, after_failure: bool) -> bool {
+        // What the program asked of its view meanwhile (a closing, a lending) is seen first.
+        self.take(None);
+        if self.ended || self.lent.is_some() {
+            return false;
+        }
+        let started = if after_failure {
+            self.conversation.restart_after_failure()
+        } else {
+            self.conversation.restart()
+        };
+        if started {
+            self.end(
+                if after_failure {
+                    "the page failed and the program showed it again"
+                } else {
+                    "the terminal started the view again"
+                }
+                .to_owned(),
+            );
+        }
+        started
     }
 
     /// The command the program lent the terminal to, until the test says how it ended

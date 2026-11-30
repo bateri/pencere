@@ -448,6 +448,39 @@ impl Conversation {
         true
     }
 
+    /// The terminal starts the view again while the program runs on (specification §10.7), which the
+    /// program did not ask for: the view that was up is over, with what it had asked (its calls are
+    /// cancelled, its subscriptions end, and what the handlers still say of them is told to no one),
+    /// and the next view is the program's to show anew, which asks for what the page left
+    /// (`pencere.kept`, §9.2): that stays. Whether there was a view up to start again: not when the
+    /// program closed it or lent the terminal.
+    pub fn restart(&mut self) -> bool {
+        self.start_again(false)
+    }
+
+    /// The page failed and the program shows it again from the start (specification §9.8): the view
+    /// that was up is over as [`Conversation::restart`] has it, and the `pencere.kept` of the next
+    /// view says `failed`, and no view after that.
+    pub fn restart_after_failure(&mut self) -> bool {
+        self.start_again(true)
+    }
+
+    fn start_again(&mut self, after_failure: bool) -> bool {
+        self.settle_lent();
+        if !self.up() {
+            return false;
+        }
+        // What the program said to the view that is gone is not the next one's, which numbers its
+        // requests from 1 again.
+        self.said.retain(|said| !matches!(said, Said::Message(_)));
+        self.waiting = 0;
+        self.exchange.end_view();
+        if after_failure {
+            self.exchange.shown_again_after_failure();
+        }
+        true
+    }
+
     /// What the program says next, if it has said something; does not wait.
     pub fn try_receive(&mut self) -> Option<Said> {
         self.next(None)

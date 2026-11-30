@@ -1346,6 +1346,21 @@ function Page:reopen()
 	return self.raw:reopen()
 end
 
+-- page:restart(): the terminal starts the page again while its program runs on (it was updated, or
+-- the pane moved to another computer): the page is put away and opened anew with the same options
+-- and the same program, which keeps what the page left with it (`pencere.keep`) and gives it back
+-- when the new page asks. A program on a pty fails the test; with a stand-in (`calls`) the page is
+-- only opened anew, since a stand-in holds nothing of it.
+function Page:restart()
+	return self.raw:restart()
+end
+
+-- page:restart_after_failure(): as page:restart(), for a page that failed and is shown again by its
+-- program: the `pencere.kept` of the new page says `failed`, and the next restart's does not.
+function Page:restart_after_failure()
+	return self.raw:restart_after_failure()
+end
+
 -- ## Reading the page
 
 -- page:shot([name][, { theme = }]): a PNG of the last frame (each character a box, the fields with
