@@ -66,6 +66,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
 - **`locator:drag_to` fails where either end is not reached by a press at its middle**, found by id
   as well as by role.
 - **`pencere dev` leaves with 0 on a ⌃C pressed the moment it says it waits for a change**, not with the status of an interrupted process.
+- **`pencere dev` shows the view or runs the app again once for a save**, not twice when the save was caught half done; it reacts a quarter of a second later than before.
 
 ### Added
 

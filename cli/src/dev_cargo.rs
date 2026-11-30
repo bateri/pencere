@@ -16,7 +16,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use crate::dev::{Stamps, append, changed};
+use crate::dev::{Stamps, append, watch_by};
 use crate::leaving;
 
 /// How often the files are looked at.
@@ -78,17 +78,7 @@ fn stamps(root: &Path) -> Stamps {
 
 /// Looks at the project until `stop`, and tells which files change.
 fn watch(root: PathBuf, tell: Sender<String>, stop: Arc<AtomicBool>) {
-    let mut before = stamps(&root);
-    while !stop.load(Ordering::SeqCst) {
-        std::thread::sleep(EVERY);
-        let after = stamps(&root);
-        for path in changed(&before, &after) {
-            if tell.send(path).is_err() {
-                return;
-            }
-        }
-        before = after;
-    }
+    watch_by(|| stamps(&root), EVERY, &tell, &stop);
 }
 
 /// Builds the package with Cargo (`cargo build` and `extra`), its messages on standard error, and

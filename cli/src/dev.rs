@@ -80,18 +80,62 @@ pub fn changed(before: &Stamps, after: &Stamps) -> Vec<String> {
     found
 }
 
+/// What is told of the files that change: a file that changed is told once the files hold still for
+/// a look, not at the look that found them changing. A save is a truncation and a write, and a
+/// look can come between them: it finds a file that is empty and, a look later, one that is
+/// whole, and told at once that would be two changes (the view shown again twice, or the app run
+/// again on a script that was half written).
+pub struct Settling {
+    told: Stamps,
+    last: Stamps,
+}
+
+impl Settling {
+    /// What the files are at the start: nothing is told of it.
+    pub fn new(first: Stamps) -> Self {
+        Self {
+            told: first.clone(),
+            last: first,
+        }
+    }
+
+    /// Looks at the files as they are now; the files that differ from what was told before, if
+    /// they are as they were at the look before this one.
+    pub fn look(&mut self, now: Stamps) -> Vec<String> {
+        let still = now == self.last;
+        self.last = now;
+        if !still {
+            return Vec::new();
+        }
+        let found = changed(&self.told, &self.last);
+        if !found.is_empty() {
+            self.told.clone_from(&self.last);
+        }
+        found
+    }
+}
+
 /// Looks at the directory until `stop`, and tells which files change.
 fn watch(project: Arc<Project>, tell: Sender<String>, stop: Arc<AtomicBool>) {
-    let mut before = stamps(&project.files());
+    watch_by(|| stamps(&project.files()), EVERY, &tell, &stop);
+}
+
+/// Looks at the files with `look` every `every` until `stop`, and tells which change (see
+/// [`Settling`]).
+pub fn watch_by(
+    mut look: impl FnMut() -> Stamps,
+    every: Duration,
+    tell: &Sender<String>,
+    stop: &AtomicBool,
+) {
+    let mut settling = Settling::new(look());
     while !stop.load(Ordering::SeqCst) {
-        std::thread::sleep(EVERY);
-        let after = stamps(&project.files());
-        for path in changed(&before, &after) {
+        std::thread::sleep(every);
+        for path in settling.look(look()) {
             if tell.send(path).is_err() {
                 return;
             }
         }
-        before = after;
     }
 }
 
@@ -342,5 +386,63 @@ mod tests {
             classify("view/parts/init.luau", &pages),
             Change::View("view/parts/init.luau".into())
         );
+    }
+
+    #[test]
+    fn a_save_seen_half_done_is_told_once_when_it_is_done() {
+        let at_first: Stamps = [("page.lua".to_owned(), stamp(1))].into();
+        let mut settling = Settling::new(at_first.clone());
+        // Nothing changed: nothing is told, at any look.
+        assert!(settling.look(at_first.clone()).is_empty());
+        // The file was truncated, and a look came before the write.
+        let truncated: Stamps = [("page.lua".to_owned(), (stamp(2).0, 0))].into();
+        assert!(settling.look(truncated).is_empty());
+        // The write came: the files are not as they were at the look before.
+        let written: Stamps = [("page.lua".to_owned(), stamp(3))].into();
+        assert!(settling.look(written.clone()).is_empty());
+        // Then they hold still: the change is told, once.
+        assert_eq!(settling.look(written.clone()), ["page.lua"]);
+        assert!(settling.look(written.clone()).is_empty());
+        // A file that is new is told the same way, and one that is gone.
+        let mut more = written;
+        more.insert("lib/new.lua".to_owned(), stamp(4));
+        assert!(settling.look(more.clone()).is_empty());
+        assert_eq!(settling.look(more.clone()), ["lib/new.lua"]);
+        let gone: Stamps = [("lib/new.lua".to_owned(), stamp(4))].into();
+        assert!(settling.look(gone.clone()).is_empty());
+        assert_eq!(settling.look(gone), ["page.lua"]);
+    }
+
+    #[test]
+    fn a_save_that_a_look_comes_in_the_middle_of_is_one_change_to_the_watch() {
+        let first: Stamps = [("page.lua".to_owned(), stamp(1))].into();
+        let truncated: Stamps = [("page.lua".to_owned(), (stamp(2).0, 0))].into();
+        let written: Stamps = [("page.lua".to_owned(), stamp(3))].into();
+        let looks = [
+            first.clone(),
+            first,
+            truncated,
+            written.clone(),
+            written.clone(),
+            written,
+        ];
+        let stop = AtomicBool::new(false);
+        let (tell, told) = channel();
+        let mut next = 0;
+        watch_by(
+            || {
+                let now = looks[next].clone();
+                next += 1;
+                if next == looks.len() {
+                    stop.store(true, Ordering::SeqCst);
+                }
+                now
+            },
+            Duration::from_millis(1),
+            &tell,
+            &stop,
+        );
+        drop(tell);
+        assert_eq!(told.iter().collect::<Vec<_>>(), ["page.lua"]);
     }
 }
