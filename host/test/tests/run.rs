@@ -974,8 +974,8 @@ fn the_helper_of_the_templates_does_not_send_a_value_the_program_refused_again_a
 local shown = "waiting"
 local big = string.rep("x", 1048510)
 -- Each step is a call of its own into the page, which is given no more than a quarter of a second:
--- the long value is made text once in a call and no more, so that a machine with much else to do
--- does not run a step out of its time.
+-- the long value is left in one step and nothing else is done in it, so that a machine with much
+-- else to do has the whole of that time for it.
 kept.read(function()
 	kept.keep("small")
 	kept.keep("small")

@@ -453,7 +453,7 @@ export const PAGES = [
     source: "kit/spec/program.md",
     title: "The page and its program: the pencere kit",
     description:
-      "How a page talks to its program, what a page that starts again reads back and leaves with it, what print and warn do, and the other scripts of a bundle.",
+      "How a page talks to its program, what a page that starts again reads back from its program and leaves with it, what print and warn do, and the other scripts of a bundle.",
   },
   {
     path: "sdk/lua",

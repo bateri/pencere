@@ -78,7 +78,7 @@ So what the program holds for the page (a filter, a sort, what is folded) the pa
 
 ### Keeping the page's state: `kept.read` and `kept.keep`
 
-State that only the page holds (the item that is open, where the cursor is, what the person has typed) the page leaves with the program's library to keep: it holds one value of the page in memory, for as long as the program runs. The template of `pencere new` has the helper for it, `lib/kept.lua`, which asks nothing of the kit:
+State that only the page holds (the item that is open, where the cursor is, what the person has typed) the page leaves with the program's library, which keeps one value of the page in memory, for as long as the program runs. The template of `pencere new` has the helper for it, `lib/kept.lua`, which asks nothing of the kit:
 
 ```lua
 local kept = require("./lib/kept")
@@ -100,21 +100,24 @@ kept.keep({ draft = draft, open = open, cursor = cursor })
 
 - **`kept.read(function(was, failed) … end)`** asks once, when the page opens. `was` is the value the page left last, or nil when it left none. The page may ask at the same time as it asks the program for what it shows (`boot`, say).
 - **`kept.keep(value)`** leaves a value, after each event: it sends only a value that differs from the last one, and nothing until the answer to `kept.read` has come, so that a page that opens empty cannot write over what it was left. `kept.keep(value, seconds)` is for what changes at every key: the value is sent once it has stood still for that long.
-- **After a failure** the page decides what to put back, since the program cannot know whether what was kept made it fail: the text the person wrote and the lists the person made, and not the place the page was at (the item that is open, the filter, what is folded, the cursor), which `failed` tells the page to leave out. The next `kept.keep` writes those empty. After the terminal restarts nothing is left out.
+- **After a failure** the page decides what to put back, since the program cannot know whether what was kept made it fail: the text the person wrote and the lists the person made, and not the place the page was at (the item that is open, a filter the page itself applies, what is folded, the cursor), which `failed` tells the page to leave out. The next `kept.keep` writes those empty. After the terminal restarts nothing is left out.
 
 ### The two calls: `pencere.kept` and `pencere.keep`
 
 The helper is two calls of the protocol ([Section 9.2](../../spec/draft/pencere.md#92-the-six-messages)), answered by the program's library itself and never asked of the application:
 
 - `pencere.call("pencere.kept", nil, done)` answers `{ value = … }`: the value left last, and nil when none was. For the view shown again after the page failed it answers `{ value = …, failed = true }`; the view after that has no `failed`.
-- `pencere.call("pencere.keep", { value = … }, done)` replaces the value, and answers `{}`. The value is any JSON value, `null` included; the page puts what it has to put back into one table. Nil cannot be a member of a table: the helper sends nil as `null`.
+- `pencere.call("pencere.keep", { value = … }, done)` replaces the value, and answers `{}`. The value is any JSON value, `null` included; the page puts what it has to put back into one table. Nil cannot be a member of a table, so `{ value = nil }` is a table with no `value`: the helper sends nil as `null`.
 
-A call that is refused leaves what was kept as it was:
+A page that makes the calls itself asks first and leaves nothing until the answer to `pencere.kept` has come: a page that opens empty and leaves before it knows what it was left writes over it.
 
-- `not-read`: the view has not asked (`pencere.kept`) since it began;
-- `bad-params`: the `params` have no `value`;
-- `message-too-long`: the value does not fit an answer;
-- `not-found`: the program's library does not know the pair, and the page works as it did, with nothing kept.
+A `pencere.keep` that is refused leaves what was kept as it was:
+
+- `not-read`: the view has not asked (`pencere.kept`) since it began, so that a page that has not asked cannot write over what it was left;
+- `bad-params`: the `params` are not a table with a `value`;
+- `message-too-long`: the value does not fit an answer.
+
+A program whose library does not know the pair answers `not-found` to both, and the page works as it did, with nothing kept.
 
 ## `print` and `warn`
 

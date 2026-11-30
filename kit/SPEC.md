@@ -34,7 +34,7 @@ The kit of the kind `lua` has one file for each topic, listed here. [The Lua pag
 
 ## The program
 
-- [The page and its program](spec/program.md): How a page talks to its program, what a page that starts again reads back and leaves with it, what `print` and `warn` do, and the other scripts of a bundle.
+- [The page and its program](spec/program.md): How a page talks to its program, what a page that starts again reads back from its program and leaves with it, what `print` and `warn` do, and the other scripts of a bundle.
 
 ## Versions and hosts
 
