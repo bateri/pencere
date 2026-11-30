@@ -109,6 +109,35 @@ impl Rig {
         total
     }
 
+    /// Waits until the host has looked at all that came, the wakes for it are taken, and nothing is
+    /// on its way: the host is at rest, as [`Rig::quiet`] has it. What it looked at on the way.
+    ///
+    /// What the host did not look at is woken for, once, and that wake may not have been sent yet
+    /// when the state shows what came: a test that went on at the sight of it would find the wake
+    /// at rest.
+    fn rest(&self) -> Arrival {
+        let mut total = Arrival::default();
+        loop {
+            let came = self.images.poll();
+            if !came.is_empty() {
+                self.woke
+                    .recv_timeout(Duration::from_secs(20))
+                    .expect("the wake of what came");
+                total.relayout |= came.relayout;
+                total.redraw |= came.redraw;
+                total.diagnostics.extend(came.diagnostics);
+                continue;
+            }
+            if !self.images.busy() {
+                return total;
+            }
+            let more = self.wait();
+            total.relayout |= more.relayout;
+            total.redraw |= more.redraw;
+            total.diagnostics.extend(more.diagnostics);
+        }
+    }
+
     /// Nothing wakes the host for a while.
     fn quiet(&self) {
         assert_eq!(
@@ -524,6 +553,7 @@ fn an_svg_is_drawn_at_a_few_sizes_and_a_size_nothing_asks_for_any_more_gives_its
             break;
         }
     }
+    told.extend(rig.rest().diagnostics);
     let [one] = told.as_slice() else {
         panic!("told once, got {told:?}");
     };
