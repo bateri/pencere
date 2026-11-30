@@ -318,6 +318,53 @@ fn a_page_asks_and_the_box_glides_there_and_past_the_end_is_the_end() {
 }
 
 #[test]
+fn a_box_that_leaves_the_page_mid_glide_leaves_nothing_moving_and_is_where_it_was_sent_when_it_comes_back()
+ {
+    let mut scrolls = Scrolls::new();
+    let mut laid = placed(&mut scrolls, list(), 0.0);
+    scrolls.ask(ask(LIST, 60.0, true));
+    scrolls.place(&mut laid, 1.0, false);
+    scrolls.place(&mut laid, 1.1, false);
+    assert!(scrolls.moving(1.1), "on its way");
+    // The page lays out without the box (a panel closed), and for as long as it stays so.
+    for now in [1.15, 1.2, 5.0] {
+        placed(&mut scrolls, div().size(200.0, 100.0), now);
+        assert!(!scrolls.moving(now), "nothing to move at {now}");
+        assert_eq!(scrolls.wake_at(now), None, "nothing to wake for at {now}");
+    }
+    // It comes back where the page sent it (where an ask that does not animate puts it), not where
+    // it was a frame before it went.
+    let back = placed(&mut scrolls, list(), 6.0);
+    let mut at_once = Scrolls::new();
+    let mut at_once_laid = placed(&mut at_once, list(), 0.0);
+    at_once.ask(ask(LIST, 60.0, false));
+    at_once.place(&mut at_once_laid, 1.0, false);
+    assert_eq!(scrolls.offset(LIST), at_once.offset(LIST));
+    assert_eq!(scrolls.offset(LIST).y, 60.0);
+    assert_eq!(row_y(&back, 3), row_y(&at_once_laid, 3));
+    assert_eq!(row_y(&back, 3), 20.0);
+    assert!(!scrolls.moving(6.0));
+}
+
+#[test]
+fn a_box_that_leaves_the_page_springing_back_leaves_nothing_moving() {
+    let mut scrolls = Scrolls::new();
+    scrolls.set_elastic(true);
+    let laid = placed(&mut scrolls, list(), 0.0);
+    scrolls.wheel(&laid, OVER, 0.0, 0.0, Phase::Begin, 0.0);
+    scrolls.wheel(&laid, OVER, 0.0, -100.0, Phase::Move, 0.0);
+    scrolls.wheel(&laid, OVER, 0.0, 0.0, Phase::Lift, 0.0);
+    assert!(scrolls.moving(0.0), "springing back");
+    placed(&mut scrolls, div().size(200.0, 100.0), 0.1);
+    assert!(!scrolls.moving(0.1));
+    assert_eq!(scrolls.wake_at(0.1), None);
+    // On the page again it is at rest, not drawn pulled.
+    let back = placed(&mut scrolls, list(), 5.0);
+    assert_eq!(row_y(&back, 0), 20.0);
+    assert!(!scrolls.moving(5.0));
+}
+
+#[test]
 fn an_ask_for_a_box_that_is_not_on_the_page_yet_waits_for_it() {
     let mut scrolls = Scrolls::new();
     let mut empty = lay(div());

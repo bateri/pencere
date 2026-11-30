@@ -731,6 +731,13 @@ impl Scrolls {
             );
             placed.push((index, id));
         }
+        // A box that is not on the page is not moved on: nothing of it is drawn, so nothing it was
+        // doing keeps the page awake. It stands where it was going.
+        for (id, b) in &mut self.boxes {
+            if !placed.iter().any(|(_, on_page)| on_page == id) {
+                rest(b);
+            }
+        }
         // An ask for a box that is not on the page yet waits there: it is where the box will be.
         for ask in asks {
             if ask.zoom.is_some() {
@@ -1015,6 +1022,18 @@ fn let_go(b: &mut Scroller, now: f64, reduce: bool) {
         });
     }
     b.moved_at = Some(now);
+}
+
+/// A box that left the page: what was moving it is over, and it stands where it was going.
+fn rest(b: &mut Scroller) {
+    if let Some(glide) = b.glide.take() {
+        b.offset = glide.to;
+    }
+    b.spring = None;
+    b.pull = Point::new(0.0, 0.0);
+    b.stretch = Point::new(0.0, 0.0);
+    // Its bars are not drawn, and are not shown for a while after.
+    b.moved_at = None;
 }
 
 /// Moves a box springing back or going where it was asked on to `now`.
