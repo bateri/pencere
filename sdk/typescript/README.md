@@ -80,7 +80,7 @@ example](https://github.com/bateri/pencere/tree/main/examples/containers) has bo
 
 A page that starts again while the program runs (the terminal was updated, or the page failed and was
 shown again) begins with nothing, and leaves one value with the program for it: `serve` answers the
-reserved calls `pencere.keep` and `pencere.kept` itself and holds the value in memory for as long as
+reserved calls `pencere.keep` and `pencere.kept` itself and keeps the value in memory for as long as
 that `serve` runs. You write nothing for them, and the router never reads the value. A program that
 calls `serve` again starts with nothing: the value is not kept past one `serve`, and not on disk.
 

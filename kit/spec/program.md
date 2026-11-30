@@ -76,7 +76,9 @@ A page may start again while its program runs on: the terminal was restarted and
 
 So what the program holds for the page (a filter, a sort, what is folded) the page reads back from the program's first answer, and does not overwrite with its own empty state. State the program shapes its answers by, such as a filter or a sort, has one owner: the program.
 
-State that only the page holds (the item that is open, where the cursor is, what the person has typed) the page leaves with the program's library, which holds one value of the page for as long as the program runs. The template of `pencere new` has the helper for it, `lib/kept.lua`, which asks nothing of the kit:
+### Keeping the page's state: `kept.read` and `kept.keep`
+
+State that only the page holds (the item that is open, where the cursor is, what the person has typed) the page leaves with the program's library to keep: it holds one value of the page in memory, for as long as the program runs. The template of `pencere new` has the helper for it, `lib/kept.lua`, which asks nothing of the kit:
 
 ```lua
 local kept = require("./lib/kept")
@@ -99,6 +101,8 @@ kept.keep({ draft = draft, open = open, cursor = cursor })
 - **`kept.read(function(was, failed) … end)`** asks once, when the page opens. `was` is the value the page left last, or nil when it left none. The page may ask at the same time as it asks the program for what it shows (`boot`, say).
 - **`kept.keep(value)`** leaves a value, after each event: it sends only a value that differs from the last one, and nothing until the answer to `kept.read` has come, so that a page that opens empty cannot write over what it was left. `kept.keep(value, seconds)` is for what changes at every key: the value is sent once it has stood still for that long.
 - **After a failure** the page decides what to put back, since the program cannot know whether what was kept made it fail: the text the person wrote and the lists the person made, and not the place the page was at (the item that is open, the filter, what is folded, the cursor), which `failed` tells the page to leave out. The next `kept.keep` writes those empty. After the terminal restarts nothing is left out.
+
+### The two calls: `pencere.kept` and `pencere.keep`
 
 The helper is two calls of the protocol ([Section 9.2](../../spec/draft/pencere.md#92-the-six-messages)), answered by the program's library itself and never asked of the application:
 
