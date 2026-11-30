@@ -984,6 +984,10 @@ pub(crate) fn read_piece(file: &mut fs::File, piece: &mut [u8]) -> io::Result<us
 mod tests {
     use super::*;
 
+    /// The parts being written are the process's, and giving the terminal back deletes every one
+    /// there is: the tests that make a part or give the terminal back take turns.
+    static PARTS_TURN: Mutex<()> = Mutex::new(());
+
     #[test]
     fn a_name_the_person_gave_is_its_last_part_and_nothing_a_path_could_be_made_of() {
         assert_eq!(safe_name("photo.png"), "photo.png");
@@ -997,6 +1001,7 @@ mod tests {
 
     #[test]
     fn a_part_is_written_anew_and_the_way_out_deletes_one_its_helper_did_not() {
+        let _turn = PARTS_TURN.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = std::env::temp_dir().join(format!("pencere-parts-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("a directory");
@@ -1228,6 +1233,7 @@ mod tests {
 
     #[test]
     fn a_file_given_by_its_path_is_copied_with_the_rights_of_the_receiver_not_the_givers() {
+        let _turn = PARTS_TURN.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = std::env::temp_dir().join(format!("pencere-copy-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("a directory");
