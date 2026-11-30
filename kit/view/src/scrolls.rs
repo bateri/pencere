@@ -734,8 +734,20 @@ impl Scrolls {
         // A box that is not on the page is not moved on: nothing of it is drawn, so nothing it was
         // doing keeps the page awake. It stands where it was going.
         for (id, b) in &mut self.boxes {
-            if !placed.iter().any(|(_, on_page)| on_page == id) {
-                rest(b);
+            if placed.iter().any(|(_, on_page)| on_page == id) {
+                continue;
+            }
+            rest(b);
+            // It answers no pointer and no fingers: a knob held, a bar pointed at, a gesture that
+            // began on it are let go (the press a knob was held for stays the bar's to its release).
+            if self.held.is_some_and(|held| held.id == *id) {
+                self.held = None;
+            }
+            if self.over.is_some_and(|(over, _)| over == *id) {
+                self.over = None;
+            }
+            if self.latch.is_some_and(|(latched, _)| latched == *id) {
+                self.latch = None;
             }
         }
         // An ask for a box that is not on the page yet waits there: it is where the box will be.
@@ -1024,7 +1036,8 @@ fn let_go(b: &mut Scroller, now: f64, reduce: bool) {
     b.moved_at = Some(now);
 }
 
-/// A box that left the page: what was moving it is over, and it stands where it was going.
+/// A box that left the page: what was moving it is over, it stands where it was going and has no bars
+/// to answer a pointer.
 fn rest(b: &mut Scroller) {
     if let Some(glide) = b.glide.take() {
         b.offset = glide.to;
@@ -1032,7 +1045,8 @@ fn rest(b: &mut Scroller) {
     b.spring = None;
     b.pull = Point::new(0.0, 0.0);
     b.stretch = Point::new(0.0, 0.0);
-    // Its bars are not drawn, and are not shown for a while after.
+    // Its bars are not drawn, stand nowhere and are not shown for a while after.
+    b.rect = Rect::default();
     b.moved_at = None;
 }
 

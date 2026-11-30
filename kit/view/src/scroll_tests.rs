@@ -364,6 +364,71 @@ fn a_box_that_leaves_the_page_springing_back_leaves_nothing_moving() {
     assert!(!scrolls.moving(5.0));
 }
 
+/// On the right edge of the list's box, where its bar stands.
+const LIST_BAR: Point = Point::new(197.0, 60.0);
+
+#[test]
+fn a_box_that_left_the_page_has_no_bar_to_press_or_point_at() {
+    let mut scrolls = Scrolls::new();
+    placed(&mut scrolls, list(), 0.0);
+    placed(&mut scrolls, div().size(200.0, 100.0), 0.1);
+    assert!(
+        !scrolls.point(Some(LIST_BAR), 0.2),
+        "nothing to light where the bar was"
+    );
+    assert!(!scrolls.press(LIST_BAR, 0.2), "the press is the page's");
+    assert!(!scrolls.holding());
+    // Another box where it stood answers for itself.
+    let other = div().size(200.0, 100.0).child(
+        div()
+            .id(INNER)
+            .size(200.0, 100.0)
+            .scroll()
+            .child(div().h(300.0).no_shrink()),
+    );
+    placed(&mut scrolls, other, 0.3);
+    assert!(
+        scrolls.press(LIST_BAR, 0.3),
+        "the box that is there has its bar"
+    );
+    scrolls.release(0.3);
+    assert_eq!(
+        scrolls.offset(LIST).y,
+        0.0,
+        "and the gone box was not moved"
+    );
+}
+
+#[test]
+fn a_bar_held_when_its_box_leaves_the_page_is_let_go() {
+    let mut scrolls = Scrolls::new();
+    scrolls.set_track_jumps(true);
+    placed(&mut scrolls, list(), 0.0);
+    assert!(scrolls.press(LIST_BAR, 0.1));
+    assert!(scrolls.holding());
+    placed(&mut scrolls, div().size(200.0, 100.0), 0.2);
+    assert!(!scrolls.holding(), "nothing to hold");
+    let was = scrolls.offset(LIST);
+    scrolls.point(Some(Point::new(197.0, 90.0)), 0.3);
+    assert_eq!(scrolls.offset(LIST), was, "the pointer moves nothing");
+    assert!(
+        scrolls.release(0.4),
+        "the release is the press's, the bar's"
+    );
+}
+
+#[test]
+fn a_gesture_that_began_on_a_box_that_left_the_page_is_the_pages_again() {
+    let mut scrolls = Scrolls::new();
+    let laid = placed(&mut scrolls, list(), 0.0);
+    scrolls.wheel(&laid, OVER, 0.0, 0.0, Phase::Begin, 0.0);
+    assert!(scrolls.wheel(&laid, OVER, 0.0, 10.0, Phase::Move, 0.1).took);
+    let gone = placed(&mut scrolls, div().size(200.0, 100.0), 0.2);
+    let wheeled = scrolls.wheel(&gone, OVER, 0.0, 10.0, Phase::Move, 0.3);
+    assert!(!wheeled.took, "no box is under the fingers");
+    assert_eq!(wheeled.left, Point::new(0.0, 10.0));
+}
+
 #[test]
 fn an_ask_for_a_box_that_is_not_on_the_page_yet_waits_for_it() {
     let mut scrolls = Scrolls::new();
