@@ -558,6 +558,15 @@ fn an_svg_is_drawn_at_a_few_sizes_and_a_size_nothing_asks_for_any_more_gives_its
         panic!("told once, got {told:?}");
     };
     assert!(one.message.contains("more than 8 sizes"), "{one}");
+    // A frame asks for every size it shows in one pass, and then for the one that has no place: the
+    // eight are in use, and none of them is given up for it however long they took to draw.
+    for width in 20..=27 {
+        assert!(
+            rig.images
+                .bitmap("icon.svg", 1, whole(width as f32, 10.0))
+                .is_some()
+        );
+    }
     let nearest = rig.images.bitmap("icon.svg", 1, whole(59.0, 10.0)).unwrap();
     assert_eq!(nearest.width, 27);
     rig.quiet();
