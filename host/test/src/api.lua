@@ -1237,9 +1237,11 @@ end
 -- ## The program
 
 -- page:calls([method]): the calls the page made to its program, in order (only those of `method`
--- when given), each { id, method, params, answered, cancelled }; not its prints (`page:logged()`).
+-- when given), each { id, method, params, answered, cancelled }; not its prints (`page:logged()`),
+-- nor what it leaves with the program's library for when it starts again (`pencere.keep`) and asks
+-- for (`pencere.kept`), unless `method` is one of those two.
 function Page:calls(method)
-	local all = self.raw:calls()
+	local all = self.raw:calls(method)
 	if method == nil then
 		return all
 	end
@@ -1349,8 +1351,8 @@ end
 -- page:restart(): the terminal starts the page again while its program runs on (it was updated, or
 -- the pane moved to another computer): the page is put away and opened anew with the same options
 -- and the same program, which keeps what the page left with it (`pencere.keep`) and gives it back
--- when the new page asks. A program on a pty fails the test; with a stand-in (`calls`) the page is
--- only opened anew, since a stand-in holds nothing of it.
+-- when the new page asks; a stand-in (`calls`) keeps it as a program's library does. A program on a
+-- pty fails the test.
 function Page:restart()
 	return self.raw:restart()
 end

@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use pencere_wire::kept::{self, Kept};
 use pencere_wire::messages::{Error as Failure, Message};
 use serde_json::Value;
 
@@ -95,11 +96,24 @@ type Handler = Box<dyn FnMut(&Value) -> Result<Value, Failure>>;
 /// does this one, at once with `{}`: the lines are kept apart ([`Calls::logged`]), they are not in
 /// [`Calls::calls`], [`Calls::methods`] or [`Calls::waiting`], and a handler given for that name
 /// ([`Calls::on`]) is never called.
+///
+/// **What the page leaves for when it starts again is not the application's either.** A program's
+/// library holds one value for its page (`pencere.keep`) and gives it back to the view that asks
+/// (`pencere.kept`, specification §9.2), and so does this one, by the same code: the value is held
+/// ([`Calls::kept`]), `null` where the page left none, and a view that has not asked cannot leave one.
+/// Neither call is in [`Calls::calls`], [`Calls::methods`] or [`Calls::waiting`], and a handler given
+/// for either name is never called. A page opened again with this program is given the value back
+/// ([`Calls::restart`] and [`Calls::restart_after_failure`] end the view the way a terminal that starts
+/// it again does).
 #[derive(Default)]
 pub struct Calls {
     handlers: HashMap<String, Handler>,
     calls: Vec<Heard>,
     logged: Vec<Logged>,
+    /// What the page left for when it starts again.
+    kept: Kept,
+    /// The next page opened is the one shown again after the page failed.
+    failure_next: bool,
     subscriptions: Vec<Subscription>,
     /// What the page said that was not one of the messages a page says.
     noise: Vec<String>,
@@ -159,12 +173,47 @@ impl Calls {
         self.outbox.push(message.to_owned());
     }
 
-    /// Every call the page made, in order. Not the lines it printed ([`Calls::logged`]).
+    /// What the page left for when it starts again (`pencere.keep`), `null` where it left none.
+    pub fn kept(&self) -> &Value {
+        self.kept.value()
+    }
+
+    /// The terminal starts the page's view again while this program runs on (specification §10.7):
+    /// what the view asked is over — its calls are given up, its subscriptions end, what was to be
+    /// said to it is not said — and the page opened next is given what the last one left. The value
+    /// stays.
+    pub fn restart(&mut self) {
+        self.start_again(false);
+    }
+
+    /// The page failed and the program shows it again (specification §9.8): as [`Calls::restart`],
+    /// and the `pencere.kept` of the page opened next says `failed`.
+    pub fn restart_after_failure(&mut self) {
+        self.start_again(true);
+    }
+
+    fn start_again(&mut self, after_failure: bool) {
+        for call in &mut self.calls {
+            if !call.answered {
+                call.cancelled = true;
+            }
+        }
+        for subscription in &mut self.subscriptions {
+            subscription.live = false;
+        }
+        self.outbox.clear();
+        self.kept.end_view();
+        self.failure_next = after_failure;
+    }
+
+    /// Every call the page made, in order. Not the lines it printed ([`Calls::logged`]), nor what it
+    /// left for when it starts again ([`Calls::kept`]).
     pub fn calls(&self) -> &[Heard] {
         &self.calls
     }
 
-    /// The methods the page called, in order. Not [`LOG_METHOD`], which its `print` and `warn` call.
+    /// The methods the page called, in order. Not [`LOG_METHOD`], which its `print` and `warn` call,
+    /// nor the two it leaves a value and asks for it by.
     pub fn methods(&self) -> Vec<&str> {
         self.calls.iter().map(|call| call.method.as_str()).collect()
     }
@@ -223,10 +272,26 @@ impl Calls {
 }
 
 impl Peer for Calls {
+    fn opened(&mut self) {
+        // A page that opens is a view that has asked for nothing yet.
+        self.kept.end_view();
+        if std::mem::take(&mut self.failure_next) {
+            self.kept.failed();
+        }
+    }
+
     fn heard(&mut self, message: &str) {
         match Message::parse(message) {
             Ok(Message::Call(call)) if call.method == LOG_METHOD => {
                 self.log(call.id, &call.params);
+            }
+            Ok(Message::Call(call)) if call.method == kept::KEPT => {
+                let answer = self.kept.ask();
+                self.outbox.push(response(call.id, Ok(answer)));
+            }
+            Ok(Message::Call(call)) if call.method == kept::KEEP => {
+                let answer = self.kept.leave(&call.params);
+                self.outbox.push(response(call.id, answer));
             }
             Ok(Message::Call(call)) => {
                 let answered = match self.handlers.get_mut(&call.method) {
@@ -345,6 +410,101 @@ mod tests {
         assert_eq!(calls.calls().len(), 1);
         assert_eq!(calls.waiting().len(), 1);
         assert!(calls.noise().is_empty());
+    }
+
+    #[test]
+    fn what_the_page_leaves_is_held_and_given_back_and_is_not_one_of_its_calls() {
+        let mut calls = Calls::new().on("pencere.kept", |_| panic!("never called"));
+        calls.opened();
+        // A view that has not asked cannot leave a value, and params with none are refused.
+        calls.heard(r#"{"call":{"id":1,"method":"pencere.keep","params":{"value":1}}}"#);
+        calls.heard(r#"{"call":{"id":2,"method":"pencere.kept"}}"#);
+        calls.heard(r#"{"call":{"id":3,"method":"pencere.keep","params":{}}}"#);
+        calls.heard(r#"{"call":{"id":4,"method":"pencere.keep","params":{"value":{"tab":2}}}}"#);
+        calls.heard(r#"{"call":{"id":5,"method":"list"}}"#);
+        let said = calls.said();
+        assert!(
+            said[0].contains(r#""id":1"#) && said[0].contains("not-read"),
+            "{said:?}"
+        );
+        assert_eq!(said[1], r#"{"response":{"id":2,"result":{"value":null}}}"#);
+        assert!(
+            said[2].contains(r#""id":3"#) && said[2].contains("bad-params"),
+            "{said:?}"
+        );
+        assert_eq!(said[3], r#"{"response":{"id":4,"result":{}}}"#);
+        assert_eq!(calls.kept(), &json!({ "tab": 2 }));
+        // The application's calls are the one `list`, which waits.
+        assert_eq!(calls.methods(), ["list"]);
+        assert_eq!(calls.waiting().len(), 1);
+        assert!(calls.noise().is_empty());
+        // A value the answer could not carry (one byte over, in the widest answer there is) is
+        // refused though its request is within a message's limit, and the one before stays.
+        let widest = Message::answer(
+            pencere_wire::messages::MAX_ID,
+            json!({ "failed": true, "value": "" }),
+        )
+        .text()
+        .len();
+        let over = "x".repeat(pencere_wire::messages::MAX_BYTES - widest + 1);
+        let request =
+            json!({ "call": { "id": 6, "method": "pencere.keep", "params": { "value": over } } })
+                .to_string();
+        assert!(request.len() <= pencere_wire::messages::MAX_BYTES);
+        calls.heard(&request);
+        assert!(calls.said()[0].contains("message-too-long"));
+        assert_eq!(calls.kept(), &json!({ "tab": 2 }));
+    }
+
+    #[test]
+    fn a_page_opened_again_is_given_back_what_the_one_before_left_and_is_told_it_failed_once() {
+        let mut calls = Calls::new();
+        calls.opened();
+        calls.heard(r#"{"call":{"id":1,"method":"pencere.kept"}}"#);
+        calls.heard(r#"{"call":{"id":2,"method":"pencere.keep","params":{"value":"draft"}}}"#);
+        calls.heard(r#"{"call":{"id":3,"method":"slow"}}"#);
+        calls.heard(r#"{"subscribe":{"id":4,"topic":"ticks"}}"#);
+        calls.said();
+
+        // The terminal starts the view again: what it asked is over, the value stays, the next view
+        // has to ask before it may leave one.
+        calls.restart();
+        assert!(calls.waiting().is_empty(), "the call is given up");
+        assert!(calls.calls()[0].cancelled);
+        assert!(!calls.subscriptions()[0].live);
+        assert!(calls.said().is_empty());
+        calls.opened();
+        calls.heard(r#"{"call":{"id":1,"method":"pencere.keep","params":{"value":"early"}}}"#);
+        calls.heard(r#"{"call":{"id":2,"method":"pencere.kept"}}"#);
+        let said = calls.said();
+        assert!(said[0].contains("not-read"), "{said:?}");
+        assert_eq!(
+            said[1],
+            r#"{"response":{"id":2,"result":{"value":"draft"}}}"#
+        );
+
+        // The page failed and is shown again: that view is told, each time it asks, and not the next.
+        calls.restart_after_failure();
+        calls.opened();
+        for id in [1, 2] {
+            calls.heard(&format!(
+                r#"{{"call":{{"id":{id},"method":"pencere.kept"}}}}"#
+            ));
+        }
+        assert_eq!(
+            calls.said(),
+            [
+                r#"{"response":{"id":1,"result":{"failed":true,"value":"draft"}}}"#,
+                r#"{"response":{"id":2,"result":{"failed":true,"value":"draft"}}}"#,
+            ]
+        );
+        calls.restart();
+        calls.opened();
+        calls.heard(r#"{"call":{"id":1,"method":"pencere.kept"}}"#);
+        assert_eq!(
+            calls.said(),
+            [r#"{"response":{"id":1,"result":{"value":"draft"}}}"#]
+        );
     }
 
     #[test]

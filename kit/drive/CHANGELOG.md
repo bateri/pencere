@@ -19,6 +19,7 @@ All notable changes to the `pencere-drive` crate are recorded here. The format f
 
 - **`Headless::set_patience`.** A test opens the page with the patience every test has and shortens it afterwards, for the program that never answers.
 - **`InProcess::restart` and `restart_after_failure`.** The terminal starts the view again while the program runs on: the page opened next gets back what the earlier one left.
+- **`Calls` holds what the page leaves for when it starts again.** It answers `pencere.kept` and `pencere.keep` as a program's library does, keeps them out of its calls, and gives the value back after `restart` or `restart_after_failure`.
 - **Pictures of a page line up a row's words on one baseline** (`items_baseline`). The headless measure reports an `ascent`.
 - **Pictures of a page draw the soft edge of a clip** (`Clip::fade`).
 - **`Headless::scroll_extent`** tells how far a box scrolls and, for an editor, how tall a row is.

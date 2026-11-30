@@ -15,6 +15,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::sync::Arc;
 
+use pencere_wire::kept::{self, Kept};
 use pencere_wire::messages::Message;
 use serde_json::{Value, json};
 
@@ -24,7 +25,6 @@ use crate::handlers::{
     TopicHandler, ViewError, Work, fits, payload_of, read_message, run_call, run_deferred,
     run_topic,
 };
-use crate::kept::{self, Kept};
 use crate::log;
 use crate::{TAKE_TOPIC, Take};
 
@@ -195,7 +195,11 @@ impl Exchange {
             }
             kept::KEEP => match self.kept.leave(params) {
                 Ok(answer) => Self::answer(toward, id, answer),
-                Err(error) => Self::tell_failure(toward, id, &error),
+                Err(refused) => Self::tell_failure(
+                    toward,
+                    id,
+                    &ViewError::with_message(refused.code, refused.message),
+                ),
             },
             _ => Self::tell_failure(
                 toward,

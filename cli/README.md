@@ -499,8 +499,9 @@ end)
   anew with the same options and the same program, and what the page left with its program
   (`pencere.keep`) is given back when the new page asks. `page:restart_after_failure()` plays the
   program showing the page again after it failed: the `pencere.kept` of the new page says `failed`.
-  A program on a pty fails the test, as `page:reopen()` does; with a stand-in (`calls`) the page is only
-  opened anew, since a stand-in holds nothing of it.
+  A stand-in (`calls`) holds what the page leaves as a program's library does, and gives it back the
+  same way; neither `pencere.kept` nor `pencere.keep` is among `page:calls()` unless asked for by name
+  (`page:calls("pencere.keep")`). A program on a pty fails the test, as `page:reopen()` does.
 - **Finding things** as a person does, not by the page's own names: `get_by_text`, `get_by_role`
   (button, field, editor, link, checkbox, heading …), `get_by_field` (a field by its label or its
   hint), `get_by_label` (by its label alone), and `get_by_id` for what the page names. A locator looks again when it is used, wants exactly one match, and says what is on the

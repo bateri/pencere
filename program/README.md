@@ -193,10 +193,11 @@ The page is not told: it asks your program with a `call` of its own.
 ## What a page leaves
 
 A page that starts again while your program runs (the terminal was updated, or the page failed and was
-shown again) begins with nothing. The library holds one value for it, in memory while the program runs:
-the page leaves it with the reserved call `pencere.keep` and asks for it with `pencere.kept`. Both are
-answered by the library itself, and you write nothing for them. The value is the page's and the library
-never reads it.
+shown again) begins with nothing. The library holds one value for it, in memory for as long as the
+`serve` that holds the view runs: the page leaves it with the reserved call `pencere.keep` and asks for
+it with `pencere.kept`. Both are answered by the library itself, and you write nothing for them. The
+value is the page's and the library never reads it. A program that calls `serve` again starts with
+nothing: the value is not kept past one `serve`, and not on disk.
 
 ## What a page prints
 

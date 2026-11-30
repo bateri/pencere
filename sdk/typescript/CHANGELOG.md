@@ -8,8 +8,7 @@ All notable changes to `@pencere/sdk` are recorded here. The format follows
 
 ### Added
 
-- **A page can leave a value with the program for when it starts again.** The router answers `pencere.kept` and `pencere.keep` itself and holds the value while the program runs. A page shown again after it failed is told so.
-
+- **A page can leave a value with the program for when it starts again.** The router answers `pencere.kept` and `pencere.keep` itself and holds the value for as long as its `serve` runs. A page shown again after it failed is told so.
 - **`Host`, `onHost` of `serve` and `ViewControl.host`: which terminal the program runs in (specification
   §5.2).** The host names itself in its `welcome`, and `onHost` is called with its `name` and `version`
   when it is first known and when a restart `welcome` names another one; `control.host` has the last,

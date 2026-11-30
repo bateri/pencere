@@ -872,10 +872,8 @@ local expect = test.expect
 
 local function keeps(page)
 	local list = {}
-	for _, call in ipairs(page:calls()) do
-		if call.method == "pencere.keep" then
-			list[#list + 1] = call.params.value
-		end
+	for _, call in ipairs(page:calls("pencere.keep")) do
+		list[#list + 1] = call.params.value
 	end
 	return list
 end
@@ -883,8 +881,10 @@ end
 test("it asks for what was left when it opens, and leaves nothing before it has the answer", function()
 	local page = test.open()
 	expect(page):to_say("Press the button.")
-	expect(page:calls()[1].method):to_equal("pencere.kept")
+	expect(#page:calls("pencere.kept")):to_equal(1)
 	expect(keeps(page)):to_equal({})
+	-- What the page leaves with its program's library is not one of the app's calls.
+	expect(#page:calls()):to_equal(0)
 end)
 
 test("the greeting is left once, as it changes", function()
@@ -897,11 +897,13 @@ test("the greeting is left once, as it changes", function()
 	expect(keeps(page)):to_equal({ { greeting = "Hello, pencere!" } })
 end)
 
-test("a program that has no such call leaves the page quiet", function()
+test("a stand-in program holds what the page leaves, and it is not one of the calls", function()
 	local page = test.open({ calls = { hello = function() return { message = "Hi" } end } })
 	page:get_by_role("button", { name = "Greet" }):click()
 	expect(page):to_say("Hi")
-	expect(keeps(page)):to_equal({})
+	expect(keeps(page)):to_equal({ { greeting = "Hi" } })
+	expect(#page:calls()):to_equal(1)
+	expect(page:last_call().method):to_equal("hello")
 end)
 "#,
     );
@@ -961,6 +963,61 @@ end)
 
 #[test]
 #[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn the_helper_of_the_templates_does_not_send_a_value_the_program_refused_again_and_the_one_it_holds_stays()
+ {
+    let app = App::template("page-keeps-refused");
+    // A request of this length is within a message's limit and its answer is not: one byte more than
+    // the widest answer can carry.
+    app.write(
+        "src/view/page.lua",
+        r#"local kept = require("./lib/kept")
+local shown = "waiting"
+local big = string.rep("x", 1048510)
+-- Each step is a call of its own into the page, which is given no more than a quarter of a second.
+kept.read(function()
+	kept.keep("small")
+	kept.keep("small")
+	pencere.time.after(0.05, function()
+		kept.keep(big)
+		pencere.time.after(0.05, function()
+			-- The refusal has come by now: the value is not sent again, and what stands is not either.
+			kept.keep(big)
+			kept.keep("small")
+			pencere.call("pencere.kept", nil, function(result)
+				shown = "holds " .. tostring(result.value)
+				return true
+			end)
+		end)
+	end)
+	return true
+end)
+return { render = function() return pencere.text(shown) end }
+"#,
+    );
+    app.write(
+        "test/page_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("a refused value is not the one the program holds, and is sent once", function()
+	local page = test.open()
+	page:advance(0.2)
+	expect(page):to_say("holds small")
+	local keeps = page:calls("pencere.keep")
+	expect(#keeps):to_equal(2)
+	expect(keeps[1].params.value):to_equal("small")
+	expect(keeps[2].params.value == string.rep("x", 1048510)):to_be(true)
+	page:restart()
+	expect(page):to_say("holds small")
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
 fn a_test_starts_the_page_again_on_the_program_that_runs_on_and_the_page_is_given_back_what_it_left()
  {
     let app = App::template("page-restarts");
@@ -981,15 +1038,18 @@ test("the page the terminal starts again is as the person left it", function()
 	page:restart_after_failure()
 	expect(page):to_say("Hello, pencere!")
 	-- The page is a new one: it asked for what was left, and the program was asked by it.
-	expect(page:calls()[1].method):to_equal("pencere.kept")
+	expect(#page:calls("pencere.kept")):to_equal(1)
 end)
 
-test("a stand-in holds nothing of the page, which opens anew", function()
+test("a stand-in program holds what the page left, as the library of a program does", function()
 	local page = test.open({ calls = { hello = function() return { message = "Hi" } end } })
 	page:get_by_role("button", { name = "Greet" }):click()
 	expect(page):to_say("Hi")
 	page:restart()
-	expect(page):to_say("Press the button.")
+	expect(page):to_say("Hi")
+	expect(#page:calls()):to_equal(0)
+	page:restart_after_failure()
+	expect(page):to_say("Hi")
 end)
 "#,
     );
@@ -1022,6 +1082,15 @@ test("the program tells the page it is shown again after a failure, once", funct
 	local page = test.open()
 	expect(page):to_say("failed=false")
 	page:restart()
+	expect(page):to_say("failed=false")
+	page:restart_after_failure()
+	expect(page):to_say("failed=true")
+	page:restart()
+	expect(page):to_say("failed=false")
+end)
+
+test("a stand-in program says it too", function()
+	local page = test.open({ calls = {} })
 	expect(page):to_say("failed=false")
 	page:restart_after_failure()
 	expect(page):to_say("failed=true")

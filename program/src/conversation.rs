@@ -467,12 +467,32 @@ impl Conversation {
 
     fn start_again(&mut self, after_failure: bool) -> bool {
         self.settle_lent();
+        // What the program asked of its view since the last look is first: a closing, a lending or a
+        // showing anew is done before the terminal starts anything again, with no regard for how
+        // much the reader has kept up with (that is for what the handlers push). The channel holds no
+        // more than [`WORK_ROOM`], so this ends where a handler that pushes without end would not.
+        for _ in 0..WORK_ROOM {
+            let Ok(work) = self.work.try_recv() else {
+                break;
+            };
+            self.on_work(work);
+        }
         if !self.up() {
             return false;
         }
         // What the program said to the view that is gone is not the next one's, which numbers its
-        // requests from 1 again.
-        self.said.retain(|said| !matches!(said, Said::Message(_)));
+        // requests from 1 again, and has no files and no showing anew of the old one's. A file that
+        // was to be held, read or written is told no view holds files, as a view that is over does.
+        self.said.retain(|said| {
+            !matches!(
+                said,
+                Said::Message(_)
+                    | Said::Reopened(_)
+                    | Said::Attached(_)
+                    | Said::Read(_)
+                    | Said::Write(_)
+            )
+        });
         self.waiting = 0;
         self.exchange.end_view();
         if after_failure {

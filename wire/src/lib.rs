@@ -34,6 +34,7 @@ pub mod bundle;
 pub mod carry;
 pub mod frame;
 pub mod json;
+pub mod kept;
 pub mod link;
 pub mod message;
 pub mod messages;

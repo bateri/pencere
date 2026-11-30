@@ -9,8 +9,7 @@ All notable changes to the `pencere` crate are recorded here. The format follows
 ### Added
 
 - **`Conversation::restart` and `restart_after_failure`.** The terminal starts the view again, or the program shows it again after the page failed. What the page left stays.
-- **A page can leave a value with the program for when it starts again.** The library answers `pencere.kept` and `pencere.keep` itself and holds the value while the program runs. A page shown again after it failed is told so.
-
+- **A page can leave a value with the program for when it starts again.** The library answers `pencere.kept` and `pencere.keep` itself and holds the value for as long as its `serve` runs. A page shown again after it failed is told so.
 - **`ask_host`**: asks the controlling terminal which terminal it is and shows nothing, the handshake alone: the `hello` and the fence, the `welcome` read, the terminal given back, no `open` sent. `pencere host` is made of it.
 - **`Conversation::welcome`**: plays the terminal's `welcome` naming a host to a program served in the same process, so that `Options::on_host` and `ViewControl::host` are as `serve` makes them.
 - **`Host` and `Options::on_host`: which terminal the program runs in (specification §5.2).** The

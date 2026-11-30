@@ -94,7 +94,6 @@ mod files;
 mod foreground;
 mod handlers;
 mod host;
-mod kept;
 mod link;
 mod log;
 mod payload;

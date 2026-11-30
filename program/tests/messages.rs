@@ -527,11 +527,44 @@ fn a_value_the_answer_cannot_carry_is_refused_and_the_one_before_stays<S: Side>(
     view.end();
 }
 
+fn a_value_is_measured_by_the_bytes_the_wire_counts_not_by_its_characters_or_its_escapes<
+    S: Side,
+>() {
+    let mut view = S::start(|options| options);
+    let said = |view: &mut S, id: u64, method: &str, params: Value| {
+        view.send(&call(id, method, &params));
+        view.said()
+    };
+    said(&mut view, 1, "pencere.kept", json!(null));
+    // é is 2 bytes, an emoji 4, a quote and a line break 1 each once their escapes are undone, and
+    // DEL 1: nine bytes a unit. The library of the TypeScript half counts the same unit.
+    let unit = "é😀\"\n\u{7f}";
+    let room = MAX_BYTES
+        - json!({ "response": { "id": 9_007_199_254_740_991_u64, "result": { "failed": true, "value": "" } } })
+            .to_string()
+            .len();
+    let wide = |extra: usize| format!("{}{}", unit.repeat(room / 9), "x".repeat(room % 9 + extra));
+    let answer = said(&mut view, 2, "pencere.keep", json!({ "value": wide(1) }));
+    assert_eq!(
+        answer["response"]["error"]["code"], "message-too-long",
+        "{answer}"
+    );
+    let answer = said(&mut view, 3, "pencere.keep", json!({ "value": wide(0) }));
+    assert_eq!(answer["response"]["result"], json!({}), "{answer}");
+    let answer = said(&mut view, 4, "pencere.kept", json!(null));
+    assert_eq!(
+        answer["response"]["result"]["value"].as_str(),
+        Some(wide(0).as_str())
+    );
+    view.end();
+}
+
 crate::both_ways!(
     a_line_of_the_views_log_reaches_the_sink_and_is_answered_with_nothing,
     a_view_is_answered_when_the_program_has_no_place_for_its_log,
     a_reserved_name_is_not_found_when_the_library_has_nothing_at_it,
     what_a_page_leaves_is_given_back_to_the_view_that_asks_for_it,
+    a_value_is_measured_by_the_bytes_the_wire_counts_not_by_its_characters_or_its_escapes,
     a_value_the_answer_cannot_carry_is_refused_and_the_one_before_stays,
 );
 
@@ -698,6 +731,58 @@ fn a_terminal_that_starts_the_view_again_ends_what_it_asked_and_leaves_what_the_
         answer["response"]["result"],
         json!({ "value": { "tab": 2 } })
     );
+}
+
+#[test]
+fn a_closing_the_program_asked_for_is_not_a_view_the_terminal_starts_again() {
+    let control = ViewControl::new();
+    let mut conversation = Conversation::new(Options::new().control(control.clone()));
+    let closer = {
+        let control = control.clone();
+        asking(move || control.close())
+    };
+    // The request is on its way to the conversation, which has not looked at it yet.
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!conversation.restart());
+    assert!(matches!(conversation.receive(WITHIN), Some(Said::Closed)));
+    assert_eq!(joined(closer), CloseResult::Closed);
+    assert!(!conversation.restart_after_failure());
+}
+
+#[test]
+fn what_the_program_said_to_a_view_the_terminal_starts_again_does_not_reach_the_next_one() {
+    let control = ViewControl::new();
+    let mut conversation = Conversation::new(Options::new().control(control.clone()));
+    // A file attached, a showing anew and a piece asked for, none of them taken by the holder yet.
+    let attacher = {
+        let control = control.clone();
+        asking(move || control.attach(b"bytes".to_vec()))
+    };
+    let reader = {
+        let control = control.clone();
+        asking(move || control.read("h1", 0, 8))
+    };
+    let page = pencere::Bundle::single("page.lua", &b"return {}"[..]).expect("a bundle");
+    let reopener = {
+        let control = control.clone();
+        asking(move || control.reopen(Some(vec![View::new(Kind::Lua, &["0.1"], page)])))
+    };
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(conversation.restart());
+    // They are the old view's: none is said, and the program is told as a view that is over tells it.
+    assert!(conversation.receive(Duration::from_millis(100)).is_none());
+    assert!(matches!(joined(attacher), Err(FileError::Unsupported)));
+    assert!(matches!(joined(reader), Err(FileError::Unsupported)));
+    assert_eq!(
+        joined(reopener).expect("a reopening"),
+        ReopenResult::Reopened
+    );
+    // The next view is heard.
+    assert!(conversation.send(&call(1, "pencere.kept", &json!(null)).to_string()));
+    assert!(matches!(
+        conversation.receive(WITHIN),
+        Some(Said::Message(_))
+    ));
 }
 
 #[test]
@@ -995,6 +1080,17 @@ fn a_hand_off_is_said_after_the_answer_of_the_handler_that_asked_and_the_reader_
             })
             .call("ping", |_params, _call| Ok(json!("pong"))),
     );
+    // What the page leaves before the terminal is lent is the program's to hold through the lending.
+    for (id, method, params) in [
+        (8, "pencere.kept", json!(null)),
+        (9, "pencere.keep", json!({ "value": "draft" })),
+    ] {
+        assert!(conversation.send(&call(id, method, &params).to_string()));
+        assert!(matches!(
+            conversation.receive(WITHIN),
+            Some(Said::Message(_))
+        ));
+    }
     assert!(conversation.send(&call(1, "shell", &json!(null)).to_string()));
     match conversation.receive(WITHIN) {
         Some(Said::Message(text)) => assert_eq!(
@@ -1022,6 +1118,35 @@ fn a_hand_off_is_said_after_the_answer_of_the_handler_that_asked_and_the_reader_
         conversation.receive(WITHIN),
         Some(Said::Message(_))
     ));
+    // It is another view: it is given back what the page left, once it has asked for it.
+    for (id, method, params, answer) in [
+        (
+            4,
+            "pencere.keep",
+            json!({ "value": "early" }),
+            json!({ "error": { "code": "not-read" } }),
+        ),
+        (
+            5,
+            "pencere.kept",
+            json!(null),
+            json!({ "result": { "value": "draft" } }),
+        ),
+    ] {
+        assert!(conversation.send(&call(id, method, &params).to_string()));
+        let Some(Said::Message(text)) = conversation.receive(WITHIN) else {
+            panic!("an answer to {method}");
+        };
+        let said: Value = serde_json::from_str(&text).expect("JSON");
+        assert_eq!(said["response"]["id"], id, "{said}");
+        match answer.get("result") {
+            Some(result) => assert_eq!(&said["response"]["result"], result, "{said}"),
+            None => assert_eq!(
+                said["response"]["error"]["code"], answer["error"]["code"],
+                "{said}"
+            ),
+        }
+    }
     wait_for("the hand-off to be over", || {
         result.lock().expect("the slot").is_some()
     });

@@ -9,7 +9,7 @@ use pencere_fake_host::program::Program;
 /// The three programs a test's page may speak to, as one.
 pub enum Any {
     /// Stand-in handlers the test wrote, and calls it answers itself.
-    Calls(Calls),
+    Calls(Box<Calls>),
     /// The app's own program, in this process.
     InProcess(Box<InProcess>),
     /// A program on a pty, of any language.
@@ -24,7 +24,7 @@ impl Any {
 
     pub fn calls(&mut self) -> Option<&mut Calls> {
         match self {
-            Self::Calls(calls) => Some(calls),
+            Self::Calls(calls) => Some(calls.as_mut()),
             _ => None,
         }
     }

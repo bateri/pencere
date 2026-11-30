@@ -859,7 +859,7 @@ fn open(lua: &Lua, session: &Shared, options: &Table) -> mlua::Result<Handle> {
     let mut log = None;
     let mut app = None;
     let page = if let Some(calls) = calls {
-        let peer = Any::Calls(stand_in(lua, &calls)?);
+        let peer = Any::Calls(Box::new(stand_in(lua, &calls)?));
         attached(spec.opening().map_err(words)?)
             .peer(peer)
             .open()

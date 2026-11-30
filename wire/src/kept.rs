@@ -3,28 +3,27 @@
 //!
 //! A page that starts again begins with nothing, and the terminal keeps nothing of it (§10.7). So a
 //! page hands the program one JSON value of its own to hold, and asks for it when it opens. The
-//! library holds it for as long as the program runs and never reads it: the value is the page's,
-//! and each `pencere.keep` replaces the one before it. Like `pencere.log`, both calls are answered
-//! by the library itself, with no handler of the program's, and they are always there.
+//! program's library holds it for as long as it runs and never reads it: the value is the page's, and
+//! each `pencere.keep` replaces the one before it. Like `pencere.log`, both calls are answered by the
+//! library itself, with no handler of the program's.
+//!
+//! This is the memory itself, for whatever answers those two calls: the library of a program, and a
+//! program that stands for one in a test. They answer alike because they are the same code.
 
-use pencere_wire::messages::Message;
 use serde_json::{Map, Value, json};
 
-use crate::handlers::{ViewError, fits, payload_of};
+use crate::json;
+use crate::messages::{Error, MAX_BYTES, MAX_ID, Message};
 
 /// The method of the call that asks for what the page left.
-pub(crate) const KEPT: &str = "pencere.kept";
+pub const KEPT: &str = "pencere.kept";
 
 /// The method of the call that leaves a value.
-pub(crate) const KEEP: &str = "pencere.keep";
-
-/// The greatest `id` a view can give a request (§9.2): the answer is measured with it, so that a
-/// value that is left is one that can be given back whatever the request that asks for it.
-const WIDEST_ID: u64 = (1 << 53) - 1;
+pub const KEEP: &str = "pencere.keep";
 
 /// What the page left, and what the view shown now has done with it.
-#[derive(Debug, Default)]
-pub(crate) struct Kept {
+#[derive(Clone, Debug, Default)]
+pub struct Kept {
     /// What the page left last, or `null` when it has left nothing.
     value: Value,
     /// Whether the view shown now has asked for it: until it has, it cannot leave a value, so that
@@ -35,9 +34,15 @@ pub(crate) struct Kept {
 }
 
 impl Kept {
-    /// The answer to `pencere.kept`: what the page left, and `failed` for the view shown again after
+    /// What the page left, `null` for nothing.
+    #[must_use]
+    pub fn value(&self) -> &Value {
+        &self.value
+    }
+
+    /// The result of `pencere.kept`: what the page left, and `failed` for the view shown again after
     /// the page failed. The view has asked from now on.
-    pub(crate) fn ask(&mut self) -> Value {
+    pub fn ask(&mut self) -> Value {
         self.asked = true;
         let mut answer = Map::new();
         answer.insert("value".to_owned(), self.value.clone());
@@ -47,30 +52,32 @@ impl Kept {
         Value::Object(answer)
     }
 
-    /// The answer to `pencere.keep` with `params`: `{}` and the value kept, or why not. Nothing
-    /// changes when the call is refused.
-    pub(crate) fn leave(&mut self, params: &Value) -> Result<Value, ViewError> {
+    /// The result of `pencere.keep` with `params`: `{}` and the value kept, or why not (`bad-params`
+    /// for params that have no `value`, `not-read` for a view that has not asked for what was left,
+    /// `message-too-long` for a value the answer to `pencere.kept` could not carry). Nothing changes
+    /// when the call is refused.
+    ///
+    /// # Errors
+    ///
+    /// The call is refused, and the error says why.
+    pub fn leave(&mut self, params: &Value) -> Result<Value, Error> {
         let Some(value) = params.get("value") else {
-            return Err(ViewError::with_message(
-                "bad-params",
-                "there is no `value` to keep",
-            ));
+            return Err(refused("bad-params", "there is no `value` to keep"));
         };
         if !self.asked {
-            return Err(ViewError::with_message(
+            return Err(refused(
                 "not-read",
                 "this view has not asked for what was kept (`pencere.kept`) yet",
             ));
         }
-        // The widest answer it can be given in: the one of the view shown again after a failure.
+        // The widest answer it can be given in: the one of the view shown again after a failure, to
+        // a request that has the greatest `id` a view can use.
         let mut widest = Map::new();
         widest.insert("value".to_owned(), value.clone());
         widest.insert("failed".to_owned(), Value::Bool(true));
-        if !fits(&payload_of(&Message::answer(
-            WIDEST_ID,
-            Value::Object(widest),
-        ))) {
-            return Err(ViewError::with_message(
+        let answer = Message::answer(MAX_ID, Value::Object(widest)).text();
+        if json::unescaped_len(&json::to_frame(&answer)) > MAX_BYTES {
+            return Err(refused(
                 "message-too-long",
                 "the value is over what an answer can carry",
             ));
@@ -79,16 +86,24 @@ impl Kept {
         Ok(json!({}))
     }
 
-    /// The program shows the view again after the page failed (§9.8): each answer of that view says so.
-    pub(crate) fn failed(&mut self) {
+    /// The program shows the view again after the page failed (§9.8): each answer of that view says
+    /// so, until the view is over ([`Kept::end_view`]).
+    pub fn failed(&mut self) {
         self.after_failure = true;
     }
 
-    /// The view is over: the next one asks again, and is not the one shown after a failure unless
-    /// it is told to be. What was left stays.
-    pub(crate) fn end_view(&mut self) {
+    /// The view is over: the next one asks again, and is not the one shown after a failure unless it
+    /// is told to be ([`Kept::failed`]). What was left stays.
+    pub fn end_view(&mut self) {
         self.asked = false;
         self.after_failure = false;
+    }
+}
+
+fn refused(code: &str, message: &str) -> Error {
+    Error {
+        code: code.to_owned(),
+        message: message.to_owned(),
     }
 }
 
@@ -96,8 +111,8 @@ impl Kept {
 mod tests {
     use super::*;
 
-    fn code(result: Result<Value, ViewError>) -> String {
-        result.expect_err("refused").code().to_owned()
+    fn code(result: Result<Value, Error>) -> String {
+        result.expect_err("refused").code
     }
 
     #[test]
@@ -110,6 +125,7 @@ mod tests {
             json!({})
         );
         assert_eq!(kept.ask(), json!({ "value": { "tab": 2 } }));
+        assert_eq!(kept.value(), &json!({ "tab": 2 }));
     }
 
     #[test]

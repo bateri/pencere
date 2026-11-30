@@ -212,6 +212,8 @@ moved to another computer, and it starts the view again (specification §10.7). 
 with the program is the view shown anew. The program keeps what the page left with it
 (`pencere.keep`) and gives it back to that page. `restart_after_failure()` plays the program
 showing the page again after it failed (§9.8): the `pencere.kept` of the next page says `failed`.
+`Calls`, the table of calls that stands for a program, holds what the page leaves and gives it back the
+same way (`Calls::restart`, `Calls::restart_after_failure`), and keeps the pair out of its calls.
 
 The program's back-pressure is the conversation's: the host takes what it said a terminal's read
 (64 KiB) at a time, and a handler that pushes faster waits, as it would for a terminal. A page's own (`pencere.send` answered `false`, then `room`) is

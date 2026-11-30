@@ -500,6 +500,29 @@ describe("pencere.kept and pencere.keep (§9.2)", () => {
     expect((answers[5]?.result as { value: string }).value).toHaveLength(room);
   });
 
+  it("measures a value by the bytes the wire counts, not by its characters or its escapes", () => {
+    const { router, sent } = rig({});
+    router.handle(keptCall(1));
+    // é is 2 bytes, an emoji 4 (a pair of surrogates), a quote and a line break 1 each once their
+    // escapes are undone, and DEL 1: nine bytes a unit. The Rust library counts the same unit.
+    const unit = 'é😀"\n\u007f';
+    const room =
+      MAX_VIEW_MESSAGE -
+      responsePayload(Number.MAX_SAFE_INTEGER, { failed: true, value: "" }).length;
+    const wide = (extra: number): string =>
+      unit.repeat(Math.floor(room / 9)) + "x".repeat((room % 9) + extra);
+    router.handle(keepCall(2, { value: wide(1) }));
+    router.handle(keepCall(3, { value: wide(0) }));
+    router.handle(keptCall(4));
+    const answers = sent.map((m) => (m as { response: Record<string, unknown> }).response);
+    expect(answers[1]).toEqual({
+      id: 2,
+      error: expect.objectContaining({ code: "message-too-long" }),
+    });
+    expect(answers[2]).toEqual({ id: 3, result: {} });
+    expect((answers[3]?.result as { value: string }).value).toBe(wide(0));
+  });
+
   it("never asks the app's calls for them", () => {
     const asked: string[] = [];
     const { router } = rig({ calls: { list: () => void asked.push("list") } });

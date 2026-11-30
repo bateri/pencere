@@ -386,7 +386,7 @@ fn snapshot(lua: &Lua, page: &Headless<Any>) -> mlua::Result<Table> {
 
 /// The parts of the messages the page sent that are calls: their numbers, methods and params, and
 /// whether the program has answered.
-fn calls(lua: &Lua, page: &Headless<Any>) -> mlua::Result<Table> {
+fn calls(lua: &Lua, page: &Headless<Any>, wanted: Option<&str>) -> mlua::Result<Table> {
     let answered: Vec<u64> = page
         .received()
         .iter()
@@ -408,8 +408,13 @@ fn calls(lua: &Lua, page: &Headless<Any>) -> mlua::Result<Table> {
         let Some(call) = message.get("call") else {
             continue;
         };
-        // What the page prints is not a call of the app's: `page:logged()` has it.
-        if call.get("method").and_then(Json::as_str) == Some(pencere_drive::headless::LOG_METHOD) {
+        // What the page prints is not a call of the app's: `page:logged()` has it. Nor is what it
+        // leaves for when it starts again, which the program's library answers: not listed, unless
+        // asked for by its name.
+        let method = call.get("method").and_then(Json::as_str);
+        if method == Some(pencere_drive::headless::LOG_METHOD)
+            || (matches!(method, Some("pencere.kept" | "pencere.keep")) && method != wanted)
+        {
             continue;
         }
         let id = call.get("id").and_then(Json::as_u64).unwrap_or(0);
@@ -1347,8 +1352,8 @@ impl UserData for Handle {
         methods.add_method("received", |_, this, ()| {
             this.look(|page| page.received().to_vec())
         });
-        methods.add_method("calls", |lua, this, ()| {
-            this.look(|page| calls(lua, page))?
+        methods.add_method("calls", |lua, this, wanted: Option<String>| {
+            this.look(|page| calls(lua, page, wanted.as_deref()))?
         });
         methods.add_method("subscriptions", |lua, this, ()| {
             this.look(|page| subscriptions(lua, page))?
@@ -1446,16 +1451,20 @@ impl UserData for Handle {
                     .0
                     .try_borrow_mut()
                     .map_err(|_| words("the page is in use"))?;
-                if open.remake.is_none() {
-                    return Err(words(format!(
-                        "{name}: a program on a pty keeps its terminal in the test's pty, and is not told it restarted: open the page again with `test.open`"
-                    )));
-                }
+                // The page is made ready before the program is told anything: where it cannot be, the
+                // program's view is as it was.
+                let opening = {
+                    let Some(remake) = open.remake.as_ref() else {
+                        return Err(words(format!(
+                            "{name}: a program on a pty keeps its terminal in the test's pty, and is not told it restarted: open the page again with `test.open`"
+                        )));
+                    };
+                    remake().map_err(words)?
+                };
                 let page = open
                     .page
                     .as_mut()
                     .ok_or_else(|| words("the page is over: the test that opened it has ended"))?;
-                // The program is told first, so that a refusal leaves the page as it is.
                 match page.peer_mut() {
                     Any::InProcess(program) => {
                         let started = if after_failure {
@@ -1469,22 +1478,28 @@ impl UserData for Handle {
                             )));
                         }
                     }
-                    // A stand-in holds nothing of the page: it is opened anew, as `reopen` has it.
-                    Any::Calls(_) => {}
+                    // A stand-in holds the value the page left, as a program's library does.
+                    Any::Calls(calls) => {
+                        if after_failure {
+                            calls.restart_after_failure();
+                        } else {
+                            calls.restart();
+                        }
+                    }
                     Any::Program(_) => {
                         return Err(words(format!(
                             "{name}: a program on a pty is not told it restarted: open the page again with `test.open`"
                         )));
                     }
                 }
-                let remake = open.remake.as_ref().ok_or_else(|| words("no way to open the page again"))?;
-                let opening = remake().map_err(words)?;
                 let page = open
                     .page
                     .take()
                     .ok_or_else(|| words("the page is over: the test that opened it has ended"))?;
-                let peer = page.into_peer();
-                let restarted = opening.peer(peer).open().map_err(|error| trouble(&error))?;
+                let restarted = opening
+                    .peer(page.into_peer())
+                    .open()
+                    .map_err(|error| trouble(&error))?;
                 open.page = Some(restarted);
                 Ok(())
             });
