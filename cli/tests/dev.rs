@@ -15,7 +15,8 @@ fn control_c_while_a_change_is_waited_for_leaves_with_nothing_wrong() {
     fs::create_dir_all(dir.join("app")).expect("a directory");
     fs::write(dir.join("app/app.lua"), "print(\"done\")\n").expect("an app");
     // In a group of its own, as a terminal's foreground job is: ⌃C goes to the group.
-    let mut dev = Command::new(env!("CARGO_BIN_EXE_pencere"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pencere"));
+    command
         .arg("dev")
         .arg(dir.join("app"))
         .arg("--log")
@@ -23,9 +24,17 @@ fn control_c_while_a_change_is_waited_for_leaves_with_nothing_wrong() {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .expect("pencere dev starts");
+        .process_group(0);
+    // As a terminal starts a foreground job: ⌃C is not ignored, whatever started this test (a job
+    // that a shell runs in the background has it ignored, and `pencere dev` keeps it so).
+    // SAFETY: only `signal`, which is async-signal-safe, runs between the fork and the exec.
+    unsafe {
+        command.pre_exec(|| {
+            libc::signal(libc::SIGINT, libc::SIG_DFL);
+            Ok(())
+        });
+    }
+    let mut dev = command.spawn().expect("pencere dev starts");
     let stderr = dev.stderr.take().expect("its standard error");
     let (tell, said) = channel();
     std::thread::spawn(move || {

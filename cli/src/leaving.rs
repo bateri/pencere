@@ -74,8 +74,12 @@ pub fn asked() -> bool {
 
 /// Waits for a change to the files, listening for ⌃C: the first change, and what came with it at
 /// the same time is let go. None when the person left, or no change can come any more.
-pub fn wait_for_change(changes: &Receiver<String>) -> Option<String> {
+///
+/// `say` tells the person that a change is waited for and ⌃C leaves; it runs once ⌃C is listened
+/// for, so that a ⌃C pressed as soon as it is read leaves instead of ending the process.
+pub fn wait_for_change(changes: &Receiver<String>, say: impl FnOnce()) -> Option<String> {
     let _listening = listen();
+    say();
     let first = loop {
         if asked() {
             return None;
@@ -104,11 +108,43 @@ pub fn ending(status: i32) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+    use std::sync::mpsc::channel;
+
+    /// Whether ⌃C came is the process's, and these tests share the process.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
     #[test]
     fn a_program_ended_by_control_c_is_left_with_nothing_wrong_and_another_end_is_said() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|why| why.into_inner());
         assert_eq!(ending(130), ExitCode::SUCCESS);
         assert_eq!(ending(3), ExitCode::from(3));
         assert_eq!(ending(143), ExitCode::from(143));
+    }
+
+    /// A person who reads that ⌃C leaves can press it at once: the process that said so is already
+    /// listening for it, or the signal ends the process with its default action instead.
+    #[test]
+    #[allow(unsafe_code)]
+    fn control_c_pressed_as_soon_as_it_is_said_to_leave_is_a_leaving() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|why| why.into_inner());
+        // No change comes, and nothing is waited for but ⌃C.
+        let (_, changes) = channel::<String>();
+        // SAFETY: ⌃C is not ignored, whatever started this test (a job that a shell runs in the
+        // background has it ignored, and `listen` leaves an ignored signal be); put back after.
+        let before = unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL) };
+        let left = wait_for_change(&changes, || {
+            // SAFETY: ⌃C to this process, as the terminal sends it.
+            unsafe {
+                libc::raise(libc::SIGINT);
+            }
+        });
+        // SAFETY: what was there before.
+        unsafe {
+            libc::signal(libc::SIGINT, before);
+        }
+        assert_eq!(left, None);
+        assert!(asked(), "⌃C was noted");
+        ASKED.store(false, Ordering::SeqCst);
     }
 }

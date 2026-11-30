@@ -254,19 +254,25 @@ pub fn command(args: &[String]) -> ExitCode {
             }
             Exit::Done(status) if status == 130 || status == 143 => break status,
             Exit::Done(status) => {
-                eprintln!(
-                    "pencere dev: {name} finished (status {status}); waiting for a change, ⌃C to leave"
-                );
                 if let Ok(changed) = changed.lock()
-                    && leaving::wait_for_change(&changed).is_none()
+                    && leaving::wait_for_change(&changed, || {
+                        eprintln!(
+                            "pencere dev: {name} finished (status {status}); waiting for a change, ⌃C to leave"
+                        );
+                    })
+                    .is_none()
                 {
                     break status;
                 }
             }
             Exit::Failed(why) => {
-                eprintln!("pencere dev: {why}\npencere dev: waiting for a change, ⌃C to leave");
                 if let Ok(changed) = changed.lock()
-                    && leaving::wait_for_change(&changed).is_none()
+                    && leaving::wait_for_change(&changed, || {
+                        eprintln!(
+                            "pencere dev: {why}\npencere dev: waiting for a change, ⌃C to leave"
+                        );
+                    })
+                    .is_none()
                 {
                     break 1;
                 }

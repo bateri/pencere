@@ -268,13 +268,17 @@ pub fn command(root: &Path, name: Option<String>, log: Option<PathBuf>) -> ExitC
         let program = match build(&root, &name, &[]) {
             Ok(program) => program,
             Err(_) if leaving::asked() => break 130,
-            Err(why) => {
-                eprintln!("pencere dev: {why}; waiting for a change, ⌃C to leave");
-                match changes.lock() {
-                    Ok(changes) if leaving::wait_for_change(&changes).is_some() => continue,
-                    _ => break 1,
+            Err(why) => match changes.lock() {
+                Ok(changes)
+                    if leaving::wait_for_change(&changes, || {
+                        eprintln!("pencere dev: {why}; waiting for a change, ⌃C to leave");
+                    })
+                    .is_some() =>
+                {
+                    continue;
                 }
-            }
+                _ => break 1,
+            },
         };
         match run(&program, &src, &log, &changes) {
             Ok(_) if leaving::asked() => break 130,
@@ -287,21 +291,25 @@ pub fn command(root: &Path, name: Option<String>, log: Option<PathBuf>) -> ExitC
                     &log,
                     &format!("pencere dev: {name} finished (status {status})"),
                 );
-                eprintln!(
-                    "pencere dev: {name} finished (status {status}); waiting for a change, ⌃C to leave"
-                );
                 match changes.lock() {
-                    Ok(changes) if leaving::wait_for_change(&changes).is_some() => {}
+                    Ok(changes)
+                        if leaving::wait_for_change(&changes, || {
+                            eprintln!(
+                                "pencere dev: {name} finished (status {status}); waiting for a change, ⌃C to leave"
+                            );
+                        })
+                        .is_some() => {}
                     _ => break status,
                 }
             }
-            Err(why) => {
-                eprintln!("pencere dev: {why}; waiting for a change, ⌃C to leave");
-                match changes.lock() {
-                    Ok(changes) if leaving::wait_for_change(&changes).is_some() => {}
-                    _ => break 1,
-                }
-            }
+            Err(why) => match changes.lock() {
+                Ok(changes)
+                    if leaving::wait_for_change(&changes, || {
+                        eprintln!("pencere dev: {why}; waiting for a change, ⌃C to leave");
+                    })
+                    .is_some() => {}
+                _ => break 1,
+            },
         }
     };
     stop_watch.store(true, Ordering::SeqCst);
