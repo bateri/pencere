@@ -708,6 +708,30 @@ describe("when the host ends the view", () => {
       expect(rig.messages().filter((m) => m.kind === "hello")).toHaveLength(3);
     });
 
+    it("is asked for again when the computer slept between two failures", async () => {
+      // A quarter of an hour by the time of day between the two, of which the computer was awake a
+      // moment: the second is not in the first's minute.
+      const clock = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+      try {
+        const rig = new Rig();
+        const { served } = await shown(rig);
+        for (const words of ["first", "second"]) {
+          rig.say("closed", fell(words));
+          const hello = await rig.next("hello");
+          rig.say("welcome", welcomePayload(TOKEN_2), hello.id);
+          const again = await rig.next("open");
+          rig.say("need", need(), again.id);
+          await rig.settle();
+          clock.mockReturnValue(1_800_000_000_000 + 971_000);
+        }
+        rig.say("closed", closed("user"));
+        expect(await served).toMatchObject({ kind: "closed", by: "user" });
+        expect(rig.messages().filter((m) => m.kind === "hello")).toHaveLength(3);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
     it("leaves the program with its failure when the host does not answer, refuses, or opens nothing", async () => {
       const failure = { kind: "closed", by: "error", view, code: "view", message: "boom" };
 

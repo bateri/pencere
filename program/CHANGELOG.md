@@ -62,6 +62,10 @@ All notable changes to the `pencere` crate are recorded here. The format follows
   `TMUX` or `STY` is set, the program asks the terminal what it is (`CSI > c`) before it offers itself,
   and tmux and screen answer for themselves.
 
+### Fixed
+
+- **A view that failed twice with the computer asleep between is shown again.** The minute in which a second failure ends `serve` is counted by the time of day, which goes on while the computer sleeps; it was counted by a clock that stops then, so two failures a quarter of an hour apart with the lid closed were a second failure in the same minute.
+
 ## [0.4.1] - 2026-11-05
 
 Released with the other crates; no change of its own.

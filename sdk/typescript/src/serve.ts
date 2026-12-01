@@ -197,9 +197,10 @@ export interface ServeOptions {
    * that fails (the host's `closed` with `reason` `error` and `code` `view`) is
    * shown again from the start, the page asking the program for its place, but not more than once
    * in this time, so that a view that fails every time it is opened ends the program with its
-   * failure instead of being opened for ever. 60000 by default. The failure of a second view
-   * inside the time, and of a view the host does not bring back in {@link reopenTimeout}, is
-   * what `serve` gives (`closed`, `by` `error`).
+   * failure instead of being opened for ever. 60000 by default. The time is the time of day's,
+   * which goes on while the computer sleeps: two failures with an hour of sleep between them are
+   * not a moment apart. The failure of a second view inside the time, and of a view the host does
+   * not bring back in {@link reopenTimeout}, is what `serve` gives (`closed`, `by` `error`).
    */
   retryWindow?: number;
   /**
@@ -592,7 +593,7 @@ class TerminalSession implements ViewTarget {
   #accepted = false;
   /** The view has asked something of the program. */
   #heard = false;
-  /** When the view last failed after it ran (`performance.now()`): see {@link ServeOptions.retryWindow}. */
+  /** When the view last failed after it ran (`Date.now()`): see {@link ServeOptions.retryWindow}. */
   #lastFailure: number | undefined;
   /** The failure of the view that fell and is being asked for again: what `serve` gives if the host does not bring it back. */
   #revival: ServeResult | undefined;
@@ -1035,10 +1036,14 @@ class TerminalSession implements ViewTarget {
   #shouldRevive(result: ServeResult): boolean {
     // Only the page's own failure (§9.8): the host's other errors are not the view's.
     if (result.kind !== "closed" || result.by !== "error" || result.code !== "view") return false;
-    const now = performance.now();
+    // The time of day, which goes on while the computer sleeps (`performance.now()` does not on
+    // every system, and two failures an hour of sleep apart would be a moment apart). A clock set
+    // back since is no reason to give up.
+    const now = Date.now();
     const last = this.#lastFailure;
     this.#lastFailure = now;
-    const longAgo = last === undefined || now - last >= (this.#options.retryWindow ?? 60_000);
+    const longAgo =
+      last === undefined || now < last || now - last >= (this.#options.retryWindow ?? 60_000);
     return longAgo && this.#change === undefined;
   }
 

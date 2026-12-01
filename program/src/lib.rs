@@ -548,9 +548,11 @@ impl Options {
 
     /// How long a view that fell is left alone before it is shown again: a view that fails (the
     /// terminal's `closed` with `code` `view`) is shown again from the start, the page asking the
-    /// program for its place, but not more than once in this time (a minute by default), so that a view that fails every time it
-    /// is opened ends the program with its failure instead of being opened for ever. The failure
-    /// of a second view inside the time, and of a view the terminal does not bring back in
+    /// program for its place, but not more than once in this time (a minute by default), so that a
+    /// view that fails every time it is opened ends the program with its failure instead of being
+    /// opened for ever. The time is the time of day's, which goes on while the computer sleeps: two
+    /// failures with an hour of sleep between them are not a moment apart. The failure of a second
+    /// view inside the time, and of a view the terminal does not bring back in
     /// [`Options::reopen_timeout`], is what `serve` returns ([`EndedBy::Error`]).
     #[must_use]
     pub fn retry_window(mut self, window: Duration) -> Self {

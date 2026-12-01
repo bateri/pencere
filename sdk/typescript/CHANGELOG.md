@@ -18,6 +18,10 @@ All notable changes to `@pencere/sdk` are recorded here. The format follows
 - **A program answers the proof of a host's own route (specification §4.10).** Asked with a `probe`,
   `serve` opens a listener on `127.0.0.1` that gives the host's token to one connection.
 
+### Fixed
+
+- **A view that failed twice with the computer asleep between is shown again.** The window in which a second failure ends `serve` (`retryWindow`) is counted by the time of day, which goes on while the computer sleeps; it was counted by `performance.now()`, which stops then on macOS, so two failures a quarter of an hour apart with the lid closed were a second failure in the same minute.
+
 ## [0.4.0] - 2026-11-03
 
 ### Changed

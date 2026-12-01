@@ -16,7 +16,7 @@ use std::panic;
 use std::process::{Command, ExitStatus};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime};
 
 use pencere_wire::base64;
 use pencere_wire::bundle::Digest;
@@ -312,8 +312,9 @@ struct Session<'a> {
     /// The listener a `probe` of the terminal asked for, if one is up (§4.10).
     probe: Probe,
     /// When the view last failed after it ran: a view that fails again within
-    /// `Options::retry_window` of it is not shown again.
-    last_failure: Option<Instant>,
+    /// `Options::retry_window` of it is not shown again. The time of day, not `Instant`: a
+    /// computer that sleeps between two failures has not seen them a moment apart.
+    last_failure: Option<SystemTime>,
     /// The failure of the view that fell and is being asked for again: what `serve` returns if
     /// the terminal does not bring it back.
     revival: Option<Outcome>,
@@ -1506,11 +1507,12 @@ impl Session<'_> {
             return false;
         }
         let now = Instant::now();
-        let window = self.options.retry_window;
-        let long_ago = self
-            .last_failure
-            .replace(now)
-            .is_none_or(|at| now.saturating_duration_since(at) >= window);
+        let failed = SystemTime::now();
+        let long_ago = apart(
+            self.last_failure.replace(failed),
+            failed,
+            self.options.retry_window,
+        );
         if !long_ago || self.change.is_some() {
             return false;
         }
@@ -1525,6 +1527,17 @@ impl Session<'_> {
         self.revival = Some(outcome.clone());
         true
     }
+}
+
+/// Whether a view that fails `now` failed last long enough before (`before`) to be shown again:
+/// `window` or more ago by the time of day, which goes on while the computer sleeps (`Instant`
+/// does not on every system, and two failures an hour of sleep apart would be a moment apart).
+/// A clock set back since is no reason to give up: the view is shown again.
+fn apart(before: Option<SystemTime>, now: SystemTime, window: Duration) -> bool {
+    before.is_none_or(|at| match now.duration_since(at) {
+        Ok(since) => since >= window,
+        Err(_) => true,
+    })
 }
 
 impl Drop for Session<'_> {
@@ -1560,5 +1573,26 @@ pub(crate) fn check_entry(kind: Kind, bundle: &Bundle) -> Result<(), BundleError
             found.unwrap_or("none"),
             kind.entry_type(),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_view_is_shown_again_unless_it_failed_less_than_the_window_ago_by_the_time_of_day() {
+        let minute = Duration::from_secs(60);
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        // The first failure, and one a minute or more after the last: shown again.
+        assert!(apart(None, now, minute));
+        assert!(apart(Some(now - minute), now, minute));
+        // Two failures sixteen minutes apart by the time of day, the computer asleep for most of
+        // them (`Instant` would have counted the 44 s it was awake): shown again.
+        assert!(apart(Some(now - Duration::from_secs(971)), now, minute));
+        // Two failures in the same minute: not again.
+        assert!(!apart(Some(now - Duration::from_secs(30)), now, minute));
+        // A clock set back since the last failure: shown again, not given up on.
+        assert!(apart(Some(now + Duration::from_secs(30)), now, minute));
     }
 }
