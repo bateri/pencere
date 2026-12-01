@@ -25,7 +25,7 @@ use pencere_host::sandbox::{
     self, Directive, Domain, Grant, MAX_ORIGINS, MAX_ORIGINS_PER_LIST, Permission,
 };
 use pencere_host::session::{
-    Action, Config, MAX_LABEL_CHARS, Observed, Session, Size, State, ViewKind,
+    Action, Config, Ended, Ending, MAX_LABEL_CHARS, Observed, Session, Size, State, ViewKind,
 };
 use serde_json::{Value, json};
 
@@ -1215,6 +1215,115 @@ fn a_failed_page_closes_with_the_words_it_failed_with() {
     assert_eq!(
         closed_of(&wrote).0,
         json!({"reason": "error", "code": "view", "message": "the web view's process ended"})
+    );
+}
+
+#[test]
+fn every_end_of_a_view_is_told_with_why_and_whether_it_had_started() {
+    // A view that runs, ended each way there is.
+    type End = fn(&mut Rig, &str);
+    let ends: [(&str, End, Ended); 7] = [
+        ("the person", |rig, _| rig.host.close_view(), Ended::Person),
+        (
+            "the program's bye",
+            |rig, token| {
+                rig.send("bye", None, None, &bye(Some(token)));
+            },
+            Ended::ProgramEnded,
+        ),
+        (
+            "the program's end, seen by the terminal",
+            |rig, _| rig.host.program_ended(),
+            Ended::ProgramEnded,
+        ),
+        (
+            "the program's dismiss",
+            |rig, token| {
+                rig.send("dismiss", None, None, &dismiss(Some(token)));
+            },
+            Ended::Dismissed,
+        ),
+        (
+            "the page",
+            |rig, _| rig.page(r#"{"close":{}}"#),
+            Ended::Page,
+        ),
+        ("a restart", |rig, _| rig.host.restart(), Ended::Restarted),
+        (
+            "a failure",
+            |rig, _| rig.host.view_failed("it broke"),
+            Ended::Failed {
+                code: "view",
+                words: Some("it broke".to_owned()),
+            },
+        ),
+    ];
+    for (name, end, why) in ends {
+        let mut rig = Rig::new();
+        rig.up_web(None);
+        rig.take_ended();
+        let token = rig.token.clone().unwrap();
+        end(&mut rig, &token);
+        assert_eq!(rig.take_ended(), vec![Ending { why, ran: true }], "{name}");
+        // An end is told once.
+        rig.host.close_view();
+        assert!(rig.take_ended().is_empty(), "{name}");
+    }
+
+    // An open that ends before its view runs: the wait for its files runs out.
+    let mut rig = Rig::new();
+    let token = rig.hello();
+    rig.json("open", &open_web(&token, None, json!({})));
+    rig.take();
+    rig.host.timed_out();
+    let ended = rig.take_ended();
+    assert_eq!(
+        ended,
+        vec![Ending {
+            why: Ended::Failed {
+                code: "timeout",
+                words: None
+            },
+            ran: false
+        }]
+    );
+    assert_eq!(
+        ended[0].to_string(),
+        "the view did not start: it failed (timeout)"
+    );
+
+    // A program offered its view again that does not open it in time.
+    let mut rig = Rig::new();
+    rig.up_web(None);
+    rig.host.restart();
+    assert_eq!(
+        rig.take_ended()[0].to_string(),
+        "the view ended: the terminal starts it again"
+    );
+    rig.host.timed_out();
+    assert_eq!(
+        rig.take_ended(),
+        vec![Ending {
+            why: Ended::NotOpenedAgain,
+            ran: false
+        }]
+    );
+    // And with no view, nothing ends: a program that ends with none, a wait with none.
+    rig.host.timed_out();
+    rig.host.program_ended();
+    assert!(rig.take_ended().is_empty());
+
+    // As a sentence, with the words of a failure.
+    let failed = Ending {
+        why: Ended::Failed {
+            code: "view",
+            words: Some("the page did not come back within 5 s".to_owned()),
+        },
+        ran: true,
+    };
+    assert_eq!(
+        failed.to_string(),
+        "the view ended: it failed (view): the page did not come back within 5 s"
     );
 }
 

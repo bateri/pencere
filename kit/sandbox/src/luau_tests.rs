@@ -518,26 +518,31 @@ fn a_script_that_never_returns_is_cut_off() {
         call: Duration::from_millis(200),
         ..ModuleLimits::floor()
     };
-    let call_cut_off = Some(Fault::Timeout {
-        limit: TimeLimit::Call,
-        within: Duration::from_millis(200),
-    });
+    // Cut off for `limit` after `within`, whatever the call spent.
+    let cut_off = |closed: &Option<Fault>, limit: TimeLimit, within: Duration| {
+        matches!(
+            closed,
+            Some(Fault::Timeout { limit: cut, within: after, .. }) if *cut == limit && *after == within
+        )
+    };
     let began = Instant::now();
     let update = first(
         "return { render = function() while true do end end }",
         limits.clone(),
     );
-    assert_eq!(update.closed, call_cut_off);
+    assert!(
+        cut_off(&update.closed, TimeLimit::Call, Duration::from_millis(200)),
+        "{:?}",
+        update.closed
+    );
     assert!(began.elapsed() < Duration::from_secs(10));
     // Also while it starts (under the time to start, which is the floor's 2 s), and while it
     // handles.
     let update = first("while true do end", limits.clone());
-    assert_eq!(
-        update.closed,
-        Some(Fault::Timeout {
-            limit: TimeLimit::Start,
-            within: Duration::from_secs(2),
-        })
+    assert!(
+        cut_off(&update.closed, TimeLimit::Start, Duration::from_secs(2)),
+        "{:?}",
+        update.closed
     );
     let mut page = open_script(
         "return { render = function() return pencere.div() end, handle = function() local n = 0 repeat n += 1 until false end }",
@@ -550,7 +555,11 @@ fn a_script_that_never_returns_is_cut_off() {
         mods: Mods::default(),
     }));
     let update = page.until(Duration::from_secs(10), |u| u.closed.is_some());
-    assert_eq!(update.closed, call_cut_off);
+    assert!(
+        cut_off(&update.closed, TimeLimit::Call, Duration::from_millis(200)),
+        "{:?}",
+        update.closed
+    );
 }
 
 #[test]

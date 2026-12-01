@@ -9,6 +9,11 @@ under this name) are recorded here. The format follows
 
 ### Added
 
+- **`Action::Ended`**: every end of a view, and of an open, comes with one, after the actions of that
+  end: why (`Ended`: the program ended, the person, the page or the program closed it, a restart, a
+  failure with its code and words, or a program that did not open its view again after a restart)
+  and whether it had started (`Ending`, a sentence as `Display`). Nothing is asked of the terminal,
+  which may write it in its log: an end the program is not told leaves a trace too.
 - **`apps::Opens::Url`**: an app says in `opens` that it takes an `http` or `https` address (specification `apps.md` 4.7).
 - **`Session::hand_over` and `Session::takes`** (specification §10.9): the host hands the program of the view that runs an address, a file or a folder as a `take`, only of a kind the program said it takes in its `open` (`takes`, also in `ViewStart::takes`). `take` is re-exported.
 - **A host can prove where its own route to the program's machine ends (specification §4.10)**:

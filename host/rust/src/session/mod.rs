@@ -548,6 +548,76 @@ pub enum Action {
         /// The media type the view gives the file, if it does.
         media_type: Option<String>,
     },
+    /// The view ended, or its open did, and why: nothing is asked of the terminal, which may
+    /// write it where an end is looked for (its log). Every end of a view comes with one, after
+    /// the actions of that end, so that a view that went is told apart from one that never came,
+    /// and an end the program is not told (the program ended, a restart) leaves a trace too. A
+    /// program offered its view again after a restart that does not open it in time ends one as
+    /// well ([`Ended::NotOpenedAgain`]).
+    Ended(Ending),
+}
+
+/// How a view ended ([`Action::Ended`]): why, and whether it had started. Read as a sentence
+/// (`Display`): `the view ended: the person closed it`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ending {
+    /// Why it ended.
+    pub why: Ended,
+    /// Whether the view had started: not when its open ended (refused, its files late, a failure,
+    /// the person's no) or it was never opened again.
+    pub ran: bool,
+}
+
+/// Why a view ended ([`Ending`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Ended {
+    /// The program ended: it said `bye`, or the terminal saw it go (§10.3).
+    ProgramEnded,
+    /// The person closed the view (§10.5).
+    Person,
+    /// The page asked to close (§10.6).
+    Page,
+    /// The program closed the view and goes on (§10.8).
+    Dismissed,
+    /// The terminal starts the view again (§10.7): the program is offered it.
+    Restarted,
+    /// The view failed, or its open did, with this code (`view`, `timeout`, `refused`…) and the
+    /// words of the failure, where it has them (§10.6). This is what the program is told.
+    Failed {
+        /// The code of the `closed`.
+        code: &'static str,
+        /// What the view failed with, as the program is told it.
+        words: Option<String>,
+    },
+    /// The program was offered its view again after a restart and did not open it in the time the
+    /// terminal waited (§10.7).
+    NotOpenedAgain,
+}
+
+impl std::fmt::Display for Ending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.ran {
+            "the view ended: "
+        } else {
+            "the view did not start: "
+        })?;
+        match &self.why {
+            Ended::ProgramEnded => f.write_str("the program ended"),
+            Ended::Person => f.write_str("the person closed it"),
+            Ended::Page => f.write_str("the page closed it"),
+            Ended::Dismissed => f.write_str("the program closed it"),
+            Ended::Restarted => f.write_str("the terminal starts it again"),
+            Ended::Failed { code, words: None } => write!(f, "it failed ({code})"),
+            Ended::Failed {
+                code,
+                words: Some(words),
+            } => write!(f, "it failed ({code}): {words}"),
+            Ended::NotOpenedAgain => {
+                f.write_str("the program did not open it again after the terminal started it again")
+            }
+        }
+    }
 }
 
 /// Counts of what the session saw and dropped, for diagnostics.
@@ -864,6 +934,10 @@ impl<S: Store, E: Entropy> Session<S, E> {
             Phase::Idle if self.restart_offer => {
                 self.token = None;
                 self.restart_offer = false;
+                self.actions.push(Action::Ended(Ending {
+                    why: Ended::NotOpenedAgain,
+                    ran: false,
+                }));
             }
             Phase::Idle | Phase::Live(_) => {}
         }
@@ -1675,6 +1749,17 @@ impl<S: Store, E: Entropy> Session<S, E> {
         if destroy {
             self.actions.push(Action::DestroyView);
         }
+        let why = match cause {
+            Cause::Program => Ended::ProgramEnded,
+            Cause::Restart => Ended::Restarted,
+            Cause::Dismissed(_) => Ended::Dismissed,
+            Cause::User => Ended::Person,
+            Cause::View => Ended::Page,
+            Cause::Failed(code) => Ended::Failed {
+                code,
+                words: words.clone(),
+            },
+        };
         match cause {
             Cause::Program | Cause::Restart => {}
             Cause::Dismissed(dismiss) => {
@@ -1698,6 +1783,8 @@ impl<S: Store, E: Entropy> Session<S, E> {
                 );
             }
         }
+        self.actions
+            .push(Action::Ended(Ending { why, ran: destroy }));
         self.view_token = None;
         if cause == Cause::Restart {
             self.offer_restart();

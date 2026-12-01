@@ -8,6 +8,14 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Changed
 
+- **A call cut off says what it spent**: `Fault::Timeout` carries a `Spent` (exported), the time
+  that passed, how much of it the module's thread ran on a processor and how many pages the process
+  read from disk meanwhile, and its sentence ends with them: `the page did not come back within 5 s
+(a call: a frame, a settle, an event): 6.12 s passed, 0.02 s of it running, 1840 pages read from
+disk`. A page that ran its whole time is told from one that waited for a processor or for its
+  memory. The last two are read by the application: `Program::thread_time` and
+  `Program::pages_read`, read on the module's thread before and after each call, are `None` by
+  default, and then the sentence says what passed alone.
 - **A list lets a key it cannot use reach the page**, so a page can move the keyboard on from its first row.
 - **A status bar measures what it drew** and is laid out again where the words were wider than it guessed.
 - **A drawer is a modal dialog**: the keyboard stays in it and a screen reader reads it by name.

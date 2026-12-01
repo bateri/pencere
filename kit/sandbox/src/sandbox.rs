@@ -10,7 +10,7 @@
 //! its size, depth and strings counted.
 
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use std::collections::HashMap;
 
@@ -99,6 +99,21 @@ pub trait Program: Send + Sync + 'static {
         } else {
             KeyConvention::Linux
         }
+    }
+
+    /// How long the calling thread has run on a processor, if the application can read it: by
+    /// default it cannot (`None`). Read on the module's thread before and after each call, so that
+    /// a call that is cut off says how much of its time the module ran and how much it waited
+    /// ([`Spent`]): the sandbox reads no clock of the system's past `Instant`.
+    fn thread_time(&self) -> Option<Duration> {
+        None
+    }
+
+    /// How many pages the application's process has read from disk since it started, if the
+    /// application can read it: by default it cannot (`None`). Read with [`Program::thread_time`],
+    /// so that a call cut off while its memory came back from disk says so ([`Spent`]).
+    fn pages_read(&self) -> Option<u64> {
+        None
     }
 }
 
@@ -235,14 +250,86 @@ fn said(time: Duration) -> String {
     }
 }
 
+/// What a call that was cut off spent ([`Fault::Timeout`]): the time that passed, how much of it
+/// the module's thread ran on a processor, and how many pages the process read from disk
+/// meanwhile, the last two where the application can read them ([`Program::thread_time`],
+/// [`Program::pages_read`]). The limit is the wall clock's, and the wall clock of a busy machine is
+/// no measure of a page: a call that ran for all of its time is a page that does not come back, and
+/// one that ran for little of it waited for a processor or for its memory to be read back from disk.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Spent {
+    /// The time from the start of the call to its end.
+    pub passed: Duration,
+    /// The time the module's thread ran on a processor in it.
+    pub ran: Option<Duration>,
+    /// The pages the process read from disk in it.
+    pub pages_read: Option<u64>,
+}
+
+impl std::fmt::Display for Spent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} passed", seconds(self.passed))?;
+        if let Some(ran) = self.ran {
+            write!(f, ", {} of it running", seconds(ran))?;
+        }
+        match self.pages_read {
+            Some(1) => f.write_str(", 1 page read from disk"),
+            Some(pages) => write!(f, ", {pages} pages read from disk"),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A time measured, as a person reads it: `6.12 s`.
+fn seconds(time: Duration) -> String {
+    format!("{:.2} s", time.as_secs_f64())
+}
+
+/// What the program's readings said when a call began: what a call that is cut off subtracts
+/// from what they say when it ends ([`Spent`]).
+struct Began {
+    at: Instant,
+    ran: Option<Duration>,
+    pages_read: Option<u64>,
+}
+
+impl Began {
+    fn now(program: &dyn Program) -> Self {
+        Self {
+            at: Instant::now(),
+            ran: program.thread_time(),
+            pages_read: program.pages_read(),
+        }
+    }
+
+    fn spent(&self, program: &dyn Program) -> Spent {
+        Spent {
+            passed: self.at.elapsed(),
+            ran: self
+                .ran
+                .zip(program.thread_time())
+                .map(|(before, after)| after.saturating_sub(before)),
+            pages_read: self
+                .pages_read
+                .zip(program.pages_read())
+                .map(|(before, after)| after.saturating_sub(before)),
+        }
+    }
+}
+
 /// Why a module is gone. Each reads as a sentence on its own: it is what the program of the page is
 /// told, and what the person who started the program may be shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fault {
     /// The interpreter could not be loaded, or a script is larger than a page may be.
     Load(String),
-    /// A call, or the start, did not come back in `within`: the time `limit` allows.
-    Timeout { limit: TimeLimit, within: Duration },
+    /// A call, or the start, did not come back in `within`: the time `limit` allows. What it
+    /// spent says whether it ran all that time or waited.
+    Timeout {
+        limit: TimeLimit,
+        within: Duration,
+        spent: Spent,
+    },
     /// The module wanted more memory than it may have.
     Memory,
     /// The module trapped (an unreachable, a panic, a stack that ran out, a bad access).
@@ -263,17 +350,19 @@ impl std::fmt::Display for Fault {
             Self::Timeout {
                 limit: TimeLimit::Call,
                 within,
+                spent,
             } => write!(
                 f,
-                "the page did not come back within {} (a call: a frame, a settle, an event)",
+                "the page did not come back within {} (a call: a frame, a settle, an event): {spent}",
                 said(*within)
             ),
             Self::Timeout {
                 limit: TimeLimit::Start,
                 within,
+                spent,
             } => write!(
                 f,
-                "the page did not finish starting within {}",
+                "the page did not finish starting within {}: {spent}",
                 said(*within)
             ),
             Self::Memory => f.write_str("the page asked for more memory than it may have"),
@@ -445,6 +534,8 @@ pub(crate) fn call<R>(
     body: impl FnOnce(&mut Store<Host>) -> wasmtime::Result<R>,
 ) -> Result<R, Fault> {
     let within = limits.time(limit);
+    let program = Arc::clone(&store.data().program);
+    let began = Began::now(program.as_ref());
     // The epoch moves once, `within` from now, if the call is still running.
     store.set_epoch_deadline(1);
     let guard = watchdog::arm(store.engine(), within);
@@ -457,7 +548,9 @@ pub(crate) fn call<R>(
             Some(why) => Err(Fault::Failed(why)),
             None => Ok(value),
         },
-        Err(why) => Err(fault_of(store, limit, within, &why)),
+        Err(why) => Err(fault_of(store, limit, within, &why, || {
+            began.spent(program.as_ref())
+        })),
     }
 }
 
@@ -466,12 +559,17 @@ fn fault_of(
     limit: TimeLimit,
     within: Duration,
     why: &wasmtime::Error,
+    spent: impl FnOnce() -> Spent,
 ) -> Fault {
     if store.data().limiter.exceeded {
         return Fault::Memory;
     }
     if matches!(why.downcast_ref::<Trap>(), Some(Trap::Interrupt)) {
-        return Fault::Timeout { limit, within };
+        return Fault::Timeout {
+            limit,
+            within,
+            spent: spent(),
+        };
     }
     // What it said before it stopped is the reason, the trap only how.
     if let Some(said) = store.data().failed.clone() {
@@ -505,6 +603,15 @@ mod tests {
 
     /// A component with one function, `run`, that does `body`.
     fn run(wat_body: &str, limits: &ModuleLimits) -> Result<(), Fault> {
+        run_for(wat_body, limits, Arc::new(Unbounded))
+    }
+
+    /// [`run`], for `program`.
+    fn run_for(
+        wat_body: &str,
+        limits: &ModuleLimits,
+        program: Arc<dyn Program>,
+    ) -> Result<(), Fault> {
         let engine = engine()?;
         let source = format!(
             r#"(component
@@ -516,7 +623,7 @@ mod tests {
         );
         let component =
             Component::new(&engine, source).map_err(|why| Fault::Load(format!("{why:#}")))?;
-        let mut store = store(&engine, limits, Arc::new(Unbounded), None);
+        let mut store = store(&engine, limits, program, None);
         let linker = Linker::<Host>::new(&engine);
         let instance = call(&mut store, limits, TimeLimit::Start, |store| {
             linker.instantiate(store, &component)
@@ -545,18 +652,61 @@ mod tests {
     #[test]
     fn a_module_that_never_returns_is_cut_off_after_its_time() {
         let began = std::time::Instant::now();
-        assert_eq!(
-            run("(loop $l (br $l))", &quick()),
-            Err(Fault::Timeout {
-                limit: TimeLimit::Call,
-                within: Duration::from_millis(50)
-            })
-        );
+        let fault = run("(loop $l (br $l))", &quick());
+        let Err(Fault::Timeout {
+            limit: TimeLimit::Call,
+            within,
+            spent,
+        }) = fault
+        else {
+            panic!("not cut off for its time: {fault:?}");
+        };
+        assert_eq!(within, Duration::from_millis(50));
+        // What passed is at least the time; a program that reads no clock of its own says no more.
+        assert!(spent.passed >= within, "{spent:?}");
+        assert_eq!((spent.ran, spent.pages_read), (None, None));
         assert!(
             began.elapsed() < Duration::from_secs(5),
             "cut off in {:?}",
             began.elapsed()
         );
+    }
+
+    /// A program whose readings are counted: the `n`th reading of its thread's time is `n` tenths
+    /// of a second, of the pages it read `n` tens.
+    #[derive(Default)]
+    struct Counted {
+        times: std::sync::atomic::AtomicU64,
+        pages: std::sync::atomic::AtomicU64,
+    }
+
+    impl Program for Counted {
+        fn may_say(&self, _bytes: usize) -> bool {
+            true
+        }
+
+        fn taken(&self, _bytes: usize) {}
+
+        fn thread_time(&self) -> Option<Duration> {
+            let n = self.times.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some(Duration::from_millis(100 * n))
+        }
+
+        fn pages_read(&self) -> Option<u64> {
+            Some(10 * self.pages.fetch_add(1, std::sync::atomic::Ordering::SeqCst))
+        }
+    }
+
+    #[test]
+    fn a_call_cut_off_says_what_its_thread_ran_and_the_pages_read_between_its_start_and_its_end() {
+        // The start reads once (0), and the call that is cut off reads at its start (1) and its end
+        // (2): what it spent is the difference of the last two.
+        let fault = run_for("(loop $l (br $l))", &quick(), Arc::new(Counted::default()));
+        let Err(Fault::Timeout { spent, .. }) = fault else {
+            panic!("not cut off for its time: {fault:?}");
+        };
+        assert_eq!(spent.ran, Some(Duration::from_millis(100)));
+        assert_eq!(spent.pages_read, Some(10));
     }
 
     #[test]
@@ -621,29 +771,63 @@ mod tests {
             linker.instantiate(store, &component)
         })
         .err();
-        assert_eq!(
-            fault,
-            Some(Fault::Timeout {
-                limit: TimeLimit::Start,
-                within: Duration::from_millis(50)
-            })
+        assert!(
+            matches!(
+                fault,
+                Some(Fault::Timeout {
+                    limit: TimeLimit::Start,
+                    within,
+                    ..
+                }) if within == Duration::from_millis(50)
+            ),
+            "{fault:?}"
         );
     }
 
     #[test]
-    fn a_timeout_says_which_time_it_was_and_how_long() {
-        let said = |limit, within| Fault::Timeout { limit, within }.to_string();
+    fn a_timeout_says_which_time_it_was_how_long_and_what_the_call_spent() {
+        let spent = Spent {
+            passed: Duration::from_millis(6118),
+            ran: Some(Duration::from_millis(20)),
+            pages_read: Some(1840),
+        };
+        let said = |limit, within, spent| {
+            Fault::Timeout {
+                limit,
+                within,
+                spent,
+            }
+            .to_string()
+        };
         assert_eq!(
-            said(TimeLimit::Call, Duration::from_secs(5)),
-            "the page did not come back within 5 s (a call: a frame, a settle, an event)"
+            said(TimeLimit::Call, Duration::from_secs(5), spent),
+            "the page did not come back within 5 s (a call: a frame, a settle, an event): \
+             6.12 s passed, 0.02 s of it running, 1840 pages read from disk"
         );
         assert_eq!(
-            said(TimeLimit::Call, Duration::from_millis(250)),
-            "the page did not come back within 250 ms (a call: a frame, a settle, an event)"
+            said(
+                TimeLimit::Call,
+                Duration::from_millis(250),
+                Spent {
+                    passed: Duration::from_millis(300),
+                    ran: Some(Duration::from_millis(290)),
+                    pages_read: Some(1),
+                }
+            ),
+            "the page did not come back within 250 ms (a call: a frame, a settle, an event): \
+             0.30 s passed, 0.29 s of it running, 1 page read from disk"
         );
+        // An application that reads no clock of its own: what passed alone.
         assert_eq!(
-            said(TimeLimit::Start, Duration::from_secs(10)),
-            "the page did not finish starting within 10 s"
+            said(
+                TimeLimit::Start,
+                Duration::from_secs(10),
+                Spent {
+                    passed: Duration::from_secs(12),
+                    ..Spent::default()
+                }
+            ),
+            "the page did not finish starting within 10 s: 12.00 s passed"
         );
     }
 

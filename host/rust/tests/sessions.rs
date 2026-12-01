@@ -88,7 +88,8 @@ enum Feed {
 /// The name an action has in a step's `acted`.
 fn name_of(action: &Action) -> Option<&'static str> {
     match action {
-        Action::Write(_) | Action::WriteView(_) => None,
+        // A terminal's log, not its screen: the fixtures do not name it.
+        Action::Write(_) | Action::WriteView(_) | Action::Ended(_) => None,
         Action::Consent(_) => Some("consent"),
         Action::WithdrawConsent(_) => Some("withdraw-consent"),
         Action::StartView(_) => Some("start-view"),

@@ -11,7 +11,9 @@ use pencere_host::base64;
 use pencere_host::bundle::{Digest, MemoryStore, Store, Verified};
 use pencere_host::frame::{Direction, Event, Ids, Message, Outgoing, Split, StreamDecoder, encode};
 use pencere_host::message::HostInfo;
-use pencere_host::session::{Action, Config, Offer, Session, Size, StageDir, ViewKind, ViewStart};
+use pencere_host::session::{
+    Action, Config, Ending, Offer, Session, Size, StageDir, ViewKind, ViewStart,
+};
 use pencere_host::theme::{Rgb, Theme};
 use serde_json::{Value, json};
 
@@ -220,8 +222,11 @@ pub struct Rig {
     decoder: StreamDecoder,
     /// Everything the host wrote, as messages, since the last `take`.
     pub wrote: Vec<Message>,
-    /// The other actions since the last `take`.
+    /// The other actions since the last `take`, but the ends of views.
     pub acted: Vec<Action>,
+    /// The ends of views the host told ([`Action::Ended`]) since the last `take_ended`: kept
+    /// apart, as a terminal writes them to its log and does nothing else with them.
+    pub ended: Vec<Ending>,
     /// The token of the last `welcome` that carried one.
     pub token: Option<String>,
 }
@@ -245,6 +250,7 @@ impl Rig {
             decoder: StreamDecoder::new(Direction::ToProgram),
             wrote: Vec::new(),
             acted: Vec::new(),
+            ended: Vec::new(),
             token: None,
         }
     }
@@ -324,6 +330,8 @@ impl Rig {
                         Event::Error(e) => panic!("the host wrote a bad frame: {e}"),
                     }
                 }
+            } else if let Action::Ended(ending) = action {
+                self.ended.push(ending);
             } else {
                 self.acted.push(action);
             }
@@ -337,6 +345,12 @@ impl Rig {
             std::mem::take(&mut self.wrote),
             std::mem::take(&mut self.acted),
         )
+    }
+
+    /// The ends of views the host told since the last call.
+    pub fn take_ended(&mut self) -> Vec<Ending> {
+        self.collect();
+        std::mem::take(&mut self.ended)
     }
 
     /// The kinds of the messages the host wrote since the last call.
