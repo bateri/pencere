@@ -42,6 +42,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Changed
 
+- **`pencere dist` gives the program it asks what the release needs 30 seconds to say hello**, where it gave 5. The time starts when the program is started, and a Mac checks a program it has not seen before (one built a moment ago) when it is first started, which takes seconds on a busy machine: a program that says hello at once was taken for one that never would.
 - **`page:idle()` returns on a page that spins.** Before, a spinner made the test fail as `Restless`.
 - **`pencere dist --files` takes the program without a terminal too**: a directory may have
   `<name>-no-terminal-<version>-<target>` beside `<name>-<version>-<target>`; `SHA256SUMS` names both

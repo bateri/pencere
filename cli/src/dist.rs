@@ -30,8 +30,12 @@ use pencere_wire::message::{Hello, ViewOffer};
 use crate::build_cmd::{OWN, Request, TARGETS, build, sha256_hex};
 use crate::key;
 
-/// How long a program has to say hello.
-const HELLO_WITHIN: Duration = Duration::from_secs(5);
+/// How long a program has to say hello, from the moment it is started. It is there for a program
+/// that neither says hello nor ends (one that waits for arguments or for input), and longer only
+/// makes that error later; but it holds whatever the system does before the program runs, and a
+/// Mac checks a program it has not seen before (one built a moment ago) when it is first started,
+/// which takes seconds on a busy machine and is not the program's to shorten.
+const HELLO_WITHIN: Duration = Duration::from_secs(30);
 
 /// What the command is told.
 struct Options {

@@ -7,7 +7,8 @@
 use std::fs;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 use pencere_host::apps::{self, Selection};
 use pencere_host::session::{Offer, ViewKind};
@@ -38,7 +39,15 @@ fn pencere(home: &Path, dir: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32
     run.args(args)
         .current_dir(dir)
         .env("HOME", home)
-        .env_remove("PENCERE_SIGNING_KEY");
+        .env_remove("PENCERE_SIGNING_KEY")
+        .env_remove(PROGRAM_NAME);
+    // `dist` starts the file it is told to by where its links lead, and the program of these tests
+    // is told the name it was given (`the_program`).
+    if let Some(at) = args.iter().position(|arg| *arg == "--describe-with")
+        && let Some(name) = args.get(at + 1)
+    {
+        run.env(PROGRAM_NAME, name);
+    }
     for (name, value) in env {
         run.env(name, value);
     }
@@ -59,24 +68,65 @@ fn write_key(path: &Path, first: u8) {
 
 const TEST_KEY: &str = "ed25519:A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=";
 
-/// A program that says hello with `hello` (the payload) when its input and its output are a
-/// terminal, and records where it was started. It then waits to be ended.
+/// The environment's name for the name the program of these tests was given ([`the_program`]).
+const PROGRAM_NAME: &str = "PENCERE_DIST_TEST_PROGRAM";
+
+/// The one program these tests start, written and started once for all of them.
+///
+/// A system may check a program it has not seen before when it is first started: a Mac does, for
+/// seconds when the machine is busy, and for each new file, a copy or a hard link of one it knows
+/// included. That time is not the program's, yet it is in the time `dist` gives a program to say
+/// hello. So every program of a test is a link to this one file, started here once where no time
+/// is kept, and what it does is in the files beside its name: the name it was started by, or the
+/// one in [`PROGRAM_NAME`] (`dist` starts a file it is told of by where its links lead).
+/// `<name>.frame` is the hello it says when its input and its output are a terminal (it then
+/// writes where it was started to `<name>.record` and waits to be ended); with no frame it ends at
+/// once, saying nothing.
+fn the_program() -> &'static Path {
+    static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
+    PROGRAM.get_or_init(|| {
+        const SCRIPT: &str = "#!/bin/sh\nme=\"${PENCERE_DIST_TEST_PROGRAM:-$0}\"\nif [ -t 0 ] && [ -t 1 ] && [ -f \"$me.frame\" ]; then\n  printf '%s\\n' \"$HOME\" \"$PWD\" \"$EDITOR\" \"$VISUAL\" \"$XDG_CONFIG_HOME\" \"$XDG_STATE_HOME\" > \"$me.record\"\n  cat \"$me.frame\"\n  exec sleep 30\nfi\nexit 0\n";
+        // Kept between runs, so that the system knows it from the run before.
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("dist-test-program");
+        if fs::read_to_string(&path).ok().as_deref() != Some(SCRIPT) {
+            let written = path.with_extension(std::process::id().to_string());
+            fs::write(&written, SCRIPT).expect("a script");
+            fs::set_permissions(&written, fs::Permissions::from_mode(0o755)).expect("executable");
+            fs::rename(&written, &path).expect("the script in its place");
+        }
+        let started = Command::new(&path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .status()
+            .expect("the program starts");
+        assert!(started.success(), "{started}");
+        path
+    })
+}
+
+/// A program at `path` that says hello with `hello` (the payload), or ends saying nothing with
+/// none: a link to [`the_program`], with its frame beside it.
+fn program_at(path: &Path, hello: Option<&str>) -> PathBuf {
+    if let Some(hello) = hello {
+        fs::write(
+            beside(path, "frame"),
+            format!("\x1b_pencere;hello;id=1;{hello}\x1b\\"),
+        )
+        .expect("a frame");
+    }
+    let _ = fs::remove_file(path);
+    std::os::unix::fs::symlink(the_program(), path).expect("a link to the program");
+    path.to_path_buf()
+}
+
+/// [`program_at`], named `name` in `dir`: it records where it was started in `<name>.record`.
 fn program(dir: &Path, name: &str, hello: &str) -> PathBuf {
-    let frame = dir.join(format!("{name}.frame"));
-    fs::write(&frame, format!("\x1b_pencere;hello;id=1;{hello}\x1b\\")).expect("a frame");
-    let record = dir.join(format!("{name}.record"));
-    let path = dir.join(name);
-    fs::write(
-        &path,
-        format!(
-            "#!/bin/sh\nif [ -t 0 ] && [ -t 1 ]; then\n  printf '%s\\n' \"$HOME\" \"$PWD\" \"$EDITOR\" \"$VISUAL\" \"$XDG_CONFIG_HOME\" \"$XDG_STATE_HOME\" > '{}'\n  cat '{}'\nfi\nexec sleep 30\n",
-            record.display(),
-            frame.display()
-        ),
-    )
-    .expect("a script");
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("executable");
-    path
+    program_at(&dir.join(name), Some(hello))
+}
+
+/// The file beside `path` named as it is with `.<kind>` after: what the program reads and writes.
+fn beside(path: &Path, kind: &str) -> PathBuf {
+    PathBuf::from(format!("{}.{kind}", path.display()))
 }
 
 const LUA_03: &str = r#"{"versions":[1],"views":[{"kind":"lua","versions":["0.3"]}]}"#;
@@ -476,9 +526,7 @@ fn a_program_that_says_no_hello_is_not_released() {
     let key = home.join("signing.key");
     write_key(&key, 0);
     let release = files(&home, "0.6.0");
-    let silent = home.join("silent");
-    fs::write(&silent, "#!/bin/sh\nexit 0\n").expect("a script");
-    fs::set_permissions(&silent, fs::Permissions::from_mode(0o755)).expect("executable");
+    let silent = program_at(&home.join("silent"), None);
     let (code, _, said) = run_dist(
         &home,
         &release_args(&release, &silent, "0.6.0", "none"),
@@ -864,16 +912,16 @@ fn the_program_asked_what_the_release_needs_is_the_file_the_app_json_names() {
         None => own.to_owned(),
     };
     // The two files say something else each, as the two builds of an app may not need the same.
-    let terminal = program(&home, "terminal-hello", LUA_04);
-    let small = program(&home, "small-hello", LUA_03);
     let release = home.join("release");
     fs::create_dir_all(&release).expect("a directory");
-    fs::copy(&terminal, release.join(format!("demopen-0.6.0-{target}"))).expect("a file");
-    fs::copy(
-        &small,
-        release.join(format!("demopen-no-terminal-0.6.0-{target}")),
-    )
-    .expect("a file");
+    let terminal = program_at(
+        &release.join(format!("demopen-0.6.0-{target}")),
+        Some(LUA_04),
+    );
+    let small = program_at(
+        &release.join(format!("demopen-no-terminal-0.6.0-{target}")),
+        Some(LUA_03),
+    );
 
     let mut args = release_args(&release, &small, "0.6.0", "none");
     args.drain(6..8);
@@ -890,8 +938,8 @@ fn the_program_asked_what_the_release_needs_is_the_file_the_app_json_names() {
         "{:?}",
         manifest.files
     );
-    assert!(home.join("small-hello.record").exists());
-    assert!(!home.join("terminal-hello.record").exists());
+    assert!(beside(&small, "record").exists());
+    assert!(!beside(&terminal, "record").exists());
     let _ = fs::remove_dir_all(&home);
 }
 
