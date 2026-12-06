@@ -29,14 +29,22 @@ check:
 	cargo fmt --manifest-path kit/guest/Cargo.toml --all -- --check
 	cargo clippy --workspace --all-targets -- -D warnings
 	# What the tests that start cargo build (the example program, the `pencere` command) is built
-	# first, as they build it, and the tests are run by tools/cargo-test.mjs: a `cargo test` that is
-	# alive holds cargo's locks while its tests run, and a cargo a test starts then waits for it for
-	# ever — and, the package cache being shared, so does every other checkout's.
+	# first, as they build it, and no cargo is alive while the tests run: a `cargo test` holds cargo's
+	# locks while its tests run, and a cargo a test starts then waits for it for ever — and, the
+	# package cache being shared, so does every other checkout's.
 	cargo build --quiet -p containers-rust
 	cargo build --quiet -p pencere-cli
-	# The tests' standard input is no terminal, as on a runner: a test of an app with no terminal
-	# would otherwise ask the terminal make runs in for a view, and one that answers changes it.
-	node tools/cargo-test.mjs --workspace --all-targets
+	# The workspace's tests run under cargo-nextest (`brew install cargo-nextest`), which builds them
+	# and then runs them with no cargo alive, every test binary at once and each test in a process of
+	# its own, its standard input none — no terminal, as on a runner: a test of an app with no
+	# terminal would otherwise ask the terminal make runs in for a view. The same tests took 215 s
+	# one binary after another and 78 s so. The stand-in host's end-to-end tests are the exception:
+	# they build the example apps once for the process that runs them (`OnceLock`) in directories
+	# they share, so one process each would build them over one another; they run as before, by
+	# tools/cargo-test.mjs, in one process.
+	@command -v cargo-nextest >/dev/null 2>&1 || { echo "check: cargo-nextest is missing — brew install cargo-nextest"; exit 1; }
+	cargo nextest run --workspace --all-targets -E 'not binary_id(pencere-fake-host::e2e)'
+	node tools/cargo-test.mjs -p pencere-fake-host --test e2e
 	# The features of `pencere-drive`: the pictures of a page (`shot`), which nothing of the workspace
 	# asks for, with no font of the system's — a picture made with no font is the same bytes on every
 	# system, and the one checked in is what it is held to — and a program in the same process

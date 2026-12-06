@@ -60,6 +60,10 @@ jobs:
           # time, and a component rustup has to fetch then is fetched by both at once, and one
           # fails (the rename of rustup's download).
           components: clippy, rustfmt, rust-src
+      # The runner of the workspace's tests in `make check`.
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: nextest@0.9.152
       # The dependencies compiled by an earlier run. Only main saves, so a pull request reads
       # main's and does not crowd it out.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
