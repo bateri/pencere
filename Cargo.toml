@@ -23,6 +23,20 @@ expect_used = "deny"
 panic = "deny"
 indexing_slicing = "deny"
 
+# On macOS the default development profile keeps every codegen unit's object file beside the build
+# for the debugger and never removes the ones a rebuild replaces: each edit of the wire crate left
+# about 6 700 more in target/debug/deps. With line tables only and split debug info off nothing is
+# kept beside the build, and dependencies carry no debug info at all: a clean test build went from
+# 6.3 GB to 4.3 GB and from 644 to 529 CPU seconds. Backtrace frames lose file:line on macOS (a
+# panic's message still says where); `CARGO_PROFILE_DEV_SPLIT_DEBUGINFO=packed` brings them back
+# for a run. Linux keeps its line tables in the binary.
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "off"
+
+[profile.dev.package."*"]
+debug = false
+
 # The interpreter is compiled to machine code when the first page opens, by the sandbox's code
 # generator; built without optimization (a debug build) that takes seconds and the page is
 # not there while it does, and the sandbox's tests open a page for each of their cases. The
