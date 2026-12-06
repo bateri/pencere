@@ -8,12 +8,14 @@
 // desk painted out and the stains of its wall damped, then brought down to the dark; the light is
 // the light on the bare wall of /lab/hero-light, as a shape; the moving shadows are the film of
 // leaves on a wall that /lab/light used. Nothing on the glass is a capture: the interfaces are the
-// mockups of the bateri landing page, drawn with real elements, and the terminal screens are set as
+// mockups of @bateri/mockup, drawn with real elements, and the terminal screens are set as
 // text from the same sample data.
 // The page that shows it gives its body the class hero-scene, which carries the scene's colours and sizes.
 import "@fontsource-variable/instrument-sans";
 import "@fontsource-variable/jetbrains-mono";
-import "../styles/pens.css";
+import "@bateri/mockup/pencere/pens.css";
+import "@bateri/mockup/toppen/toppen.css";
+import "@bateri/mockup/textpen/textpen.css";
 
 interface Props {
   /** Where "See how it works" goes: the part of the home page under the scene. */
@@ -68,8 +70,8 @@ const ROOM = "A display on the wall of a dark room. The warm light of a window l
   </div>
 </section>
 <script>
-  import { toppen } from "../scripts/pens/toppen.js";
-  import { textpen } from "../scripts/pens/textpen.js";
+  import { toppen } from "@bateri/mockup/toppen/toppen.js";
+  import { textpen } from "@bateri/mockup/textpen/textpen.js";
   import { htop, gitdiff } from "../scripts/terms.js";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -85,8 +87,8 @@ const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   // on the glass: toppen as it is in a pane under 900 wide, textpen with room for two files.
   // On a phone the display is seen from close by and the panes are narrower still.
   const pairs = [
-    { name: "top", wide: 880, close: 700, app: toppen(), term: htop() },
-    { name: "text", wide: 1040, close: 720, app: textpen({ compare: true }), term: gitdiff() },
+    { name: "top", wide: 880, close: 700, app: toppen({ close() {} }), term: htop() },
+    { name: "text", wide: 1040, close: 720, app: textpen({ close() {} }, "compare"), term: gitdiff() },
   ];
   const phone = matchMedia("(max-width: 600px)");
   for (const pair of pairs) {

@@ -2,8 +2,8 @@
 // layout, and what git prints for a changed file. They are drawn here, not captured: a capture would
 // show the machine it was taken on. The processes are the toppen mockup's and the file, with its last
 // commit, is the textpen mockup's, so both halves of the scene show one machine and one change.
-import { PROCS } from "./pens/toppen.js";
-import { FILES, sides } from "./pens/textpen.js";
+import { PROCS } from "@bateri/mockup/toppen/toppen.js";
+import { FILES, sides } from "@bateri/mockup/textpen/textpen.js";
 
 const esc = (s) =>
   String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
@@ -120,49 +120,65 @@ export function htop() {
   return root;
 }
 
-// `git status --short` and `git diff` for the file the textpen mockup compares, from the same data:
+// `git status --short` and `git diff -U1` for the file the textpen mockup compares, from the same data:
 // the lines git would print, coloured as git colours them, between a shell's prompts. (The scene
-// that shows them takes the colour out again: there they are in the shade.)
+// that shows them takes the colour out again: there they are in the shade.) One line of context, so that
+// a file changed in two places fits the screen as two hunks, as git prints them.
+const CONTEXT = 1;
 export function gitdiff() {
   const path = "src/server.ts";
-  const file = FILES[path];
+  // The file as the textpen mockup's comparison shows it: its buffer is the file as it stands now.
+  const file = { ...FILES[path], ...FILES[path].compare };
   const lines = (text) => text.replace(/\n$/, "").split("\n");
   const was = lines(file.was),
     now = lines(file.text);
-  const rows = sides(file).map(([l, r]) => ({
-    l,
-    r,
-    a: was[l - 1],
-    b: now[r - 1],
-    same: !!l && !!r && was[l - 1] === now[r - 1],
-  }));
-  // One hunk: from three lines before the first change to three after the last, as git joins them.
-  const first = rows.findIndex((x) => !x.same),
-    last = rows.findLastIndex((x) => !x.same);
-  const hunk = rows.slice(Math.max(0, first - 3), last + 4);
+  const rows = sides(file)
+    .map(([l, r]) => ({
+      l,
+      r,
+      a: was[l - 1],
+      b: now[r - 1],
+      same: !!l && !!r && was[l - 1] === now[r - 1],
+    }))
+    // The mockup counts the empty piece after a file's last newline as a line; git does not.
+    .filter((x) => x.a !== undefined || x.b !== undefined);
+  // A hunk is a run of changed rows with the context on both sides; git joins two whose context meets.
+  const spans = [];
+  rows.forEach((x, i) => {
+    if (x.same) return;
+    const last = spans.at(-1);
+    if (last && i - last.to - 1 <= 2 * CONTEXT) last.to = i;
+    else spans.push({ from: i, to: i });
+  });
   const body = [];
-  let gone = [],
-    come = [];
-  const put = () => {
+  for (const { from, to } of spans) {
+    const hunk = rows.slice(Math.max(0, from - CONTEXT), to + CONTEXT + 1);
+    const olds = hunk.filter((x) => x.l),
+      news = hunk.filter((x) => x.r);
     body.push(
-      ...gone.map((t) => `<span class="tm-r">-${esc(t)}</span>`),
-      ...come.map((t) => `<span class="tm-g">+${esc(t)}</span>`),
+      `<span class="tm-c">@@ -${olds[0]?.l ?? 0},${olds.length} +${news[0]?.r ?? 0},${news.length} @@</span>`,
     );
-    gone = [];
-    come = [];
-  };
-  for (const x of hunk) {
-    if (x.same) {
-      put();
-      body.push(` ${esc(x.a)}`);
-    } else {
-      if (x.l) gone.push(x.a);
-      if (x.r) come.push(x.b);
+    let gone = [],
+      come = [];
+    const put = () => {
+      body.push(
+        ...gone.map((t) => `<span class="tm-r">-${esc(t)}</span>`),
+        ...come.map((t) => `<span class="tm-g">+${esc(t)}</span>`),
+      );
+      gone = [];
+      come = [];
+    };
+    for (const x of hunk) {
+      if (x.same) {
+        put();
+        body.push(` ${esc(x.a)}`);
+      } else {
+        if (x.l) gone.push(x.a);
+        if (x.r) come.push(x.b);
+      }
     }
+    put();
   }
-  put();
-  const olds = hunk.filter((x) => x.l),
-    news = hunk.filter((x) => x.r);
   const changed = Object.entries(FILES)
     .filter(([, f]) => f.git)
     .sort(([a, f], [b, g]) => (f.git === "U") - (g.git === "U") || a.localeCompare(b));
@@ -174,12 +190,11 @@ export function gitdiff() {
       ...changed.map(
         ([name, f]) => `<span class="tm-r">${f.git === "U" ? "??" : " M"}</span> ${esc(name)}`,
       ),
-      prompt(`git diff ${path}`),
+      prompt(`git diff -U1 ${path}`),
       `<b>diff --git a/${path} b/${path}</b>`,
       `<b>index 8c1f2a9..b47d0e3 100644</b>`,
       `<b>--- a/${path}</b>`,
       `<b>+++ b/${path}</b>`,
-      `<span class="tm-c">@@ -${olds[0].l},${olds.length} +${news[0].r},${news.length} @@</span>`,
       ...body,
       prompt(`<span class="tm-cur"> </span>`),
     ].join("\n")}</pre>`,

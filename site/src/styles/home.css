@@ -30,6 +30,13 @@ body.home {
   --term-warm-line: rgb(226 207 168 / 0.34);
   --term-sheen: rgb(255 246 232 / 0.07);
   --term-edge: rgb(255 246 232 / 0.2);
+  /* The colour each program's mark has on a dark ground (the pen's own tools/icon.mjs). */
+  --term-mark-toppen: #6ed0a8;
+  --term-mark-pickpen: #5cc8a4;
+  --term-mark-dockerpen: #6ca8f5;
+  --term-mark-textpen: #f0b25a;
+  --term-mark-linearpen: #c586c0;
+  --term-mark-sqlpen: #7a9cc6;
 }
 .home a {
   color: inherit;
@@ -108,8 +115,8 @@ body.home {
   aspect-ratio: 1300 / 760;
   overflow: hidden;
 }
-/* A program's pane, drawn with real elements (src/scripts/pen-panes.js, src/styles/lab-pens.css):
-   laid out at its own size and brought to its place's by the script. */
+/* A program's pane, drawn with real elements (src/scripts/pen-panes.js; the pens' own looks are
+   @bateri/mockup's): laid out at its own size and brought to its place's by the script. */
 .pen-pane {
   position: absolute;
   transform-origin: 0 0;
@@ -120,6 +127,13 @@ body.home {
   animation: none;
 }
 .pen-pane__head {
+  /* The colours the marks (@bateri/mockup/pencere/marks.js) name, as the pens' own tools send them. */
+  --pp-toppen: var(--term-mark-toppen);
+  --pp-pickpen: var(--term-mark-pickpen);
+  --bt-dockerpen: var(--term-mark-dockerpen);
+  --bt-textpen: var(--term-mark-textpen);
+  --pp-linearpen: var(--term-mark-linearpen);
+  --bt-ansi4: var(--term-mark-sqlpen);
   position: relative;
   display: flex;
   align-items: center;

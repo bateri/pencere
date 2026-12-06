@@ -2,8 +2,8 @@
 // light theme and the dark one, read by contrast.mjs), and every other place names it with var().
 // Outside that file a literal colour (#hex, rgb(), hsl(), oklch(), ...) is a colour that does not
 // change with the theme, and it is in one of three places only:
-//   - the home page's first scene and what it draws, which are dark in both themes: components/Scene.astro
-//     and styles/pens.css (the programs' own interfaces, drawn with real elements);
+//   - the first scene of the home page's sketches, which is dark in both themes: components/Scene.astro (no
+//     page of src/ uses it now; the programs' own interfaces on its glass are @bateri/mockup's, outside src/);
 //   - the --term-* names of styles/home.css: the dark terminal that the home page's panes show;
 //   - the lines named below, each with the reason it is not a colour of the page.
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const site = join(dirname(fileURLToPath(import.meta.url)), "..");
 const src = join(site, "src");
 
-const WHOLE = new Set(["styles/shell.css", "styles/pens.css", "components/Scene.astro"]);
+const WHOLE = new Set(["styles/shell.css", "components/Scene.astro"]);
 const ALLOWED = [
   [
     "styles/home.css",

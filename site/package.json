@@ -13,10 +13,12 @@
     "colours": "node scripts/colours.mjs",
     "contrast": "node scripts/contrast.mjs",
     "dev": "node scripts/catalog.mjs && node scripts/check.mjs && astro dev",
+    "dev:mock": "node scripts/catalog.mjs && node scripts/check.mjs && MOCKUP_DIR=../../mockup astro dev",
     "build": "node scripts/catalog.mjs && node scripts/check.mjs && node scripts/colours.mjs && node scripts/contrast.mjs && astro build && node scripts/repeats.mjs && node scripts/ids.mjs && node scripts/hrefs.mjs && pagefind --site dist",
     "preview": "astro preview"
   },
   "dependencies": {
+    "@bateri/mockup": "github:bateri/mockup#03f5241ffa3ef91d83fb3da559fd5677324a6a97",
     "@fontsource-variable/archivo": "5.3.0",
     "@fontsource-variable/crimson-pro": "5.3.0",
     "@fontsource-variable/doto": "5.3.0",

@@ -13,6 +13,17 @@ import Shot from "../components/Shot.astro";
 import { gallery } from "../lib/gallery.js";
 import { read } from "../lib/repo.js";
 import { ABLE } from "../lib/marks.js";
+import { markHtml } from "@bateri/mockup/pencere/marks.js";
+// The programs' own interfaces are drawn by src/scripts/pen-panes.js from @bateri/mockup. A pen's looks are
+// its own css file, not its module's: one is imported here for each pen the page draws (a pen left out
+// has no looks and nothing says so).
+import "@bateri/mockup/pencere/pens.css";
+import "@bateri/mockup/toppen/toppen.css";
+import "@bateri/mockup/dockerpen/dockerpen.css";
+import "@bateri/mockup/sqlpen/sqlpen.css";
+import "@bateri/mockup/textpen/textpen.css";
+import "@bateri/mockup/pickpen/pickpen.css";
+import "@bateri/mockup/linearpen/linearpen.css";
 
 const how = works();
 // What a view can do (src/lib/gallery.js): the ones with a picture of the kit, then the names of the rest.
@@ -47,7 +58,7 @@ const DRAWN: Record<string, { title: string; place?: string }> = {
 const made = pens();
 const shown = made.pens.map((pen) => {
   if (!DRAWN[pen.name]) throw new Error(`The README lists ${pen.name}, and the home page has no drawing of it (src/pages/index.astro).`);
-  return { ...pen, ...DRAWN[pen.name] };
+  return { ...pen, ...DRAWN[pen.name], mark: markHtml(pen.name, 14) };
 });
 const tile = `<svg viewBox="0 0 22 18" aria-hidden="true"><rect x="0.75" y="0.75" width="20.5" height="16.5" rx="5" /><path d="M6.5 6l3 3-3 3M12 12.4h4" /></svg>`;
 const ICONS = {
@@ -224,7 +235,7 @@ const ICONS = {
           shown.map((pen) => (
             <li>
               <a class="lp__pen" href={`https://bateri.dev/pens/${pen.name}`}>
-                <div class="lp__shot" data-pen={pen.name} data-show="corner" data-title={pen.title} data-place={pen.place} aria-hidden="true" />
+                <div class="lp__shot" data-pen={pen.name} data-show="corner" data-title={pen.title} data-place={pen.place} data-mark={pen.mark} aria-hidden="true" />
                 <b>{pen.name}</b>
                 <span class="lp__say" set:html={pen.words} />
               </a>

@@ -7,7 +7,8 @@
 // wide, one of toppen's cards to a square, and both layers are set so their rows meet the squares' lines.
 import "@fontsource-variable/instrument-sans";
 import "@fontsource-variable/jetbrains-mono";
-import "../styles/pens.css";
+import "@bateri/mockup/pencere/pens.css";
+import "@bateri/mockup/toppen/toppen.css";
 const LINES = ["Let some light", "into your terminal."];
 // Each line as its words, each word as its letters, each letter with the delay it rises after.
 let n = 0;
@@ -62,7 +63,7 @@ const words = (line: string, l: number) =>
 </section>
 
 <script>
-  import { toppen } from "../scripts/pens/toppen.js";
+  import { toppen } from "@bateri/mockup/toppen/toppen.js";
   import { htop } from "../scripts/terms.js";
 
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -78,7 +79,7 @@ const words = (line: string, l: number) =>
   const fieldTiles = [...band.querySelectorAll<HTMLElement>(".e8__field i")];
   const term = htop();
   text.append(term);
-  const app = toppen();
+  const app = toppen({ close() {} });
   appBox.append(app);
   const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
   const narrow = matchMedia("(max-width: 900px)");
@@ -119,9 +120,12 @@ const words = (line: string, l: number) =>
       const cards = app.querySelector<HTMLElement>(".tp-cards");
       if (!cards) break;
       const foot = (cards.getBoundingClientRect().bottom - appBox.getBoundingClientRect().top) / k;
-      // Under 600 wide, less its padding, toppen leaves its cards out (styles/pens.css): it is laid out wider.
+      // Under 600 wide, less its padding, toppen leaves its cards out (toppen/toppen.css of @bateri/mockup): it is laid out wider.
+      // Its bar (the tabs, the filter, the count and the view buttons) holds all four from about 810 wide: it is laid
+      // out no narrower than that, which on a phone's three squares is wider than one card to a square asks for (the
+      // cards' foot then falls above the first row's line); five squares come out wider than that on their own.
       if (!(foot > 0)) break;
-      wide = Math.max(660, Math.round(COLS * (foot + 5)));
+      wide = Math.max(820, Math.round(COLS * (foot + 5)));
     }
     // htop's text at the size toppen's is drawn at (its 12.5 px, brought down as toppen is), so the two
     // layers read as one terminal; and set so its header bar begins on the first row's line.
