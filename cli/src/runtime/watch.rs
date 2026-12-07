@@ -12,6 +12,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// One change.
+/// The kind of a change the system dropped: what happened under the path is not known, and a program that
+/// keeps what it knows of the tree up to date looks at the tree again.
+pub const LOST: &str = "lost";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
     /// The path, absolute, with the links of the watched directory resolved.
@@ -152,6 +156,9 @@ mod imp {
     const FILE_EVENTS: u32 = 0x10;
     const CREATED: u32 = 0x100;
     const META: u32 = 0x400;
+    /// The system says the changes under the path were joined or dropped (`MustScanSubDirs`,
+    /// `UserDropped`, `KernelDropped`): what happened there is not known.
+    const DROPPED: u32 = 0x1 | 0x2 | 0x4;
     const RENAMED: u32 = 0x800;
     const MODIFIED: u32 = 0x1000;
     const IS_DIR: u32 = 0x2_0000;
@@ -353,6 +360,14 @@ mod imp {
         }
         let mut changes = Vec::with_capacity(count);
         for (path, flags, _) in gate.admit(reported) {
+            if flags & DROPPED != 0 {
+                changes.push(Change {
+                    path: PathBuf::from(path),
+                    kind: super::LOST,
+                    dir: true,
+                });
+                continue;
+            }
             // The system gathers what happened to a path since the last time it told: a file made
             // and removed in that time has both flags. What the file is now settles which it is.
             let gone = std::fs::symlink_metadata(&path).is_err();
@@ -661,6 +676,9 @@ mod imp {
         | libc::IN_MOVE_SELF;
     /// How long after a change the others are waited for: a save is several writes.
     const QUIET: Duration = Duration::from_millis(40);
+    /// How long the first of the changes of a burst is held at most: a tree that changes all the time is
+    /// never quiet, and its changes are told all the same.
+    const LONGEST: Duration = Duration::from_millis(250);
 
     pub struct Watcher {
         stop: RawFd,
@@ -668,6 +686,7 @@ mod imp {
     }
 
     struct Tree {
+        root: PathBuf,
         inotify: RawFd,
         recursive: bool,
         watches: HashMap<i32, PathBuf>,
@@ -726,6 +745,15 @@ mod imp {
                         })
                         .unwrap_or_default();
                     at = name_end;
+                    if event.mask & libc::IN_Q_OVERFLOW != 0 {
+                        // The system dropped what it had queued: nothing says what happened.
+                        out.push(Change {
+                            path: self.root.clone(),
+                            kind: super::LOST,
+                            dir: true,
+                        });
+                        continue;
+                    }
                     let Some(directory) = self.watches.get(&event.wd).cloned() else {
                         continue;
                     };
@@ -787,6 +815,7 @@ mod imp {
         }
         let (stop_read, stop_write) = (ends[0], ends[1]);
         let mut tree = Tree {
+            root: root.clone(),
             inotify,
             recursive,
             watches: HashMap::new(),
@@ -808,6 +837,7 @@ mod imp {
             .spawn(move || {
                 let mut batch: Vec<Change> = Vec::new();
                 let mut quiet_since: Option<Instant> = None;
+                let mut first_at: Option<Instant> = None;
                 loop {
                     let mut fds = [
                         libc::pollfd {
@@ -821,11 +851,15 @@ mod imp {
                             revents: 0,
                         },
                     ];
-                    let timeout = match quiet_since {
-                        Some(since) => {
-                            QUIET.saturating_sub(since.elapsed()).as_millis() as libc::c_int + 1
+                    let timeout = match (quiet_since, first_at) {
+                        (Some(since), Some(first)) => {
+                            QUIET
+                                .saturating_sub(since.elapsed())
+                                .min(LONGEST.saturating_sub(first.elapsed()))
+                                .as_millis() as libc::c_int
+                                + 1
                         }
-                        None => -1,
+                        _ => -1,
                     };
                     // SAFETY: polls descriptors of ours.
                     unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) };
@@ -834,13 +868,18 @@ mod imp {
                     }
                     if fds[1].revents != 0 {
                         tree.read(&mut batch);
-                        quiet_since = Some(Instant::now());
+                        let now = Instant::now();
+                        quiet_since = Some(now);
+                        first_at.get_or_insert(now);
                     }
                     if quiet_since.is_some_and(|since| since.elapsed() >= QUIET)
-                        && !batch.is_empty()
+                        || first_at.is_some_and(|first| first.elapsed() >= LONGEST)
                     {
-                        tell(std::mem::take(&mut batch));
+                        if !batch.is_empty() {
+                            tell(std::mem::take(&mut batch));
+                        }
                         quiet_since = None;
+                        first_at = None;
                     }
                 }
                 // SAFETY: closes what `start` opened.
@@ -866,6 +905,52 @@ mod imp {
             }
             // SAFETY: closes the descriptor `start` kept.
             unsafe { libc::close(self.stop) };
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn what_the_system_dropped_is_told_as_lost() {
+            // The tree is not read while the changes are made, so that the queue of the system fills.
+            let queued: usize = std::fs::read_to_string("/proc/sys/fs/inotify/max_queued_events")
+                .ok()
+                .and_then(|text| text.trim().parse().ok())
+                .unwrap_or(16384);
+            if queued > 100_000 {
+                eprintln!("SKIPPED: the system queues {queued} events, more than a test makes");
+                return;
+            }
+            let dir = std::env::temp_dir().join(format!("pencere-lost-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("a directory");
+            // SAFETY: makes a descriptor of ours.
+            let inotify = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
+            assert!(inotify >= 0);
+            let mut tree = Tree {
+                root: dir.clone(),
+                inotify,
+                recursive: false,
+                watches: HashMap::new(),
+            };
+            tree.add(&dir);
+            for n in 0..queued + 100 {
+                std::fs::write(dir.join(format!("f{n}")), "").expect("a file");
+            }
+            let mut changes = Vec::new();
+            tree.read(&mut changes);
+            // SAFETY: closes what was made above.
+            unsafe { libc::close(inotify) };
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(
+                changes
+                    .iter()
+                    .any(|change| change.kind == super::super::LOST && change.path == dir),
+                "no change was lost among {}",
+                changes.len()
+            );
         }
     }
 }
@@ -908,6 +993,37 @@ mod tests {
             all.extend(more);
         }
         all
+    }
+
+    /// A tree that is never quiet for as long as the watch waits for quiet is told of while it changes (the
+    /// system's own watch on a Mac gathers on its own and does not wait for quiet).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_tree_that_never_goes_quiet_is_told_of_while_it_changes() {
+        let root = directory("busy");
+        let (tell, changes) = channel();
+        let _watch = start(&root, true, move |changes| {
+            let _ = tell.send(changes);
+        })
+        .expect("a watch");
+        let writing = std::thread::spawn({
+            let root = root.clone();
+            move || {
+                for n in 0..200 {
+                    fs::write(root.join(format!("f{n}")), "x").expect("a file");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+        });
+        let told = changes.recv_timeout(Duration::from_millis(700));
+        let still_writing = !writing.is_finished();
+        writing.join().expect("the writer");
+        let _ = fs::remove_dir_all(&root);
+        assert!(
+            told.is_ok_and(|told| !told.is_empty()),
+            "nothing was told while it changed"
+        );
+        assert!(still_writing, "the writing was over before it was told");
     }
 
     #[test]

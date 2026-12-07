@@ -71,6 +71,13 @@ pub const FUNCTIONS: &[(&str, &[&str])] = &[
     ("fs.symlink", REPLACE),
     ("fs.link", REPLACE),
     ("fs.touch", &["accessed", "modified"]),
+    ("fs.copy", &["progress", "replace"]),
+    ("fs.move", &["progress", "replace"]),
+    (
+        "fs.walk",
+        &["depth", "follow", "hidden", "ignore", "on_entries", "stat"],
+    ),
+    ("fs.open", &["exclusive", "mode"]),
     ("regex.new", REGEX),
     ("files.receive", RECEIVE),
     ("files.send", SEND),

@@ -1303,6 +1303,8 @@ const TABLE_HANDLES: &[(&str, &str)] = &[
         "pencere.fs.watch(pencere.os.tmpdir(), function() end)",
     ),
     ("Child", r#"pencere.process.spawn({ argv = { "true" } })"#),
+    ("File", r#"pencere.fs.open("/dev/null")"#),
+    ("Lock", "pencere.fs.lock(pencere.os.tmpdir())"),
     ("Reading", "pencere.io.read_stdin(function() end)"),
 ];
 
@@ -2860,5 +2862,422 @@ fn the_rest_of_fs_makes_reads_and_changes_what_it_says() {
         "false\texists\ttrue\n3456\ntrue\t89!\n\
          f\ttrue\ttrue\n2\tfalse\ntrue\ttrue\tfalse\tfalse\n1000\t2000\ttrue\n\
          dir\tfile\ttrue\ttrue\ntrue\ttrue\ttrue\tfalse\n"
+    );
+}
+
+// ---- fs: trees, open files, locks, the trash ----------------------------------------------------
+
+/// A second file system for a test, or why there is none: the test says SKIPPED and ends.
+struct Volume {
+    dir: std::path::PathBuf,
+    #[cfg(target_os = "macos")]
+    image: std::path::PathBuf,
+    #[cfg(target_os = "macos")]
+    mount: std::path::PathBuf,
+}
+
+impl Volume {
+    #[cfg(target_os = "linux")]
+    fn new(name: &str) -> Result<Self, String> {
+        use std::os::unix::fs::MetadataExt as _;
+        let root = std::path::Path::new("/dev/shm");
+        let here = std::fs::metadata(std::env::temp_dir()).map_err(|why| why.to_string())?;
+        let there = std::fs::metadata(root).map_err(|why| format!("no /dev/shm: {why}"))?;
+        if here.dev() == there.dev() {
+            return Err("/dev/shm is on the file system of the temporary directory".into());
+        }
+        let dir = root.join(format!("pencere-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|why| why.to_string())?;
+        Ok(Self { dir })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn new(name: &str) -> Result<Self, String> {
+        use std::os::unix::fs::MetadataExt as _;
+        use std::process::Command;
+        let base =
+            std::env::temp_dir().join(format!("pencere-volume-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).map_err(|why| why.to_string())?;
+        let image = base.join("disk.dmg");
+        let mount = base.join("mount");
+        std::fs::create_dir_all(&mount).map_err(|why| why.to_string())?;
+        let made = Command::new("hdiutil")
+            .args([
+                "create",
+                "-size",
+                "64m",
+                "-fs",
+                "HFS+",
+                "-volname",
+                "pencere-test",
+                "-ov",
+            ])
+            .arg(&image)
+            .output()
+            .map_err(|why| format!("hdiutil: {why}"))?;
+        if !made.status.success() {
+            let _ = std::fs::remove_dir_all(&base);
+            return Err(format!(
+                "hdiutil create: {}",
+                String::from_utf8_lossy(&made.stderr)
+            ));
+        }
+        let image = base.join("disk.dmg");
+        let attached = Command::new("hdiutil")
+            .args(["attach", "-nobrowse", "-mountpoint"])
+            .arg(&mount)
+            .arg(&image)
+            .output()
+            .map_err(|why| format!("hdiutil: {why}"))?;
+        if !attached.status.success() {
+            let _ = std::fs::remove_dir_all(&base);
+            return Err(format!(
+                "hdiutil attach: {}",
+                String::from_utf8_lossy(&attached.stderr)
+            ));
+        }
+        let volume = Self {
+            dir: mount.join("work"),
+            image,
+            mount,
+        };
+        let here = std::fs::metadata(std::env::temp_dir()).map_err(|why| why.to_string())?;
+        let there = std::fs::metadata(&volume.mount).map_err(|why| why.to_string())?;
+        if here.dev() == there.dev() {
+            return Err("the disk image is on the file system of the temporary directory".into());
+        }
+        std::fs::create_dir_all(&volume.dir).map_err(|why| why.to_string())?;
+        Ok(volume)
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    fn new(_: &str) -> Result<Self, String> {
+        Err("no second file system is made on this system".into())
+    }
+}
+
+impl Drop for Volume {
+    fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        let _ = std::fs::remove_dir_all(&self.dir);
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("hdiutil")
+                .args(["detach", "-force"])
+                .arg(&self.mount)
+                .output();
+            if let Some(base) = self.image.parent() {
+                let _ = std::fs::remove_dir_all(base);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_copy_keeps_what_a_file_has_leaves_no_part_when_it_is_cancelled_and_never_goes_into_itself() {
+    let (exit, printed) = run_in(
+        "fs-copy",
+        r#"
+        local pencere = require("pencere")
+        local task, time, fs = pencere.task, pencere.time, pencere.fs
+        local dir = "@DIR@"
+        fs.mkdir(dir .. "/src/sub")
+        fs.write(dir .. "/src/a.txt", "alpha", { mode = tonumber("640", 8) })
+        fs.write(dir .. "/src/sub/b.txt", "beta")
+        fs.symlink("a.txt", dir .. "/src/link")
+        fs.touch(dir .. "/src/a.txt", { modified = 1000, accessed = 2000 })
+        local told, last = 0, nil
+        local done = fs.copy(dir .. "/src", dir .. "/dst", { progress = function(p) told = told + 1; last = p end })
+        print(done.files, done.bytes, #done.skipped, told >= 1, last.total)
+        print(fs.read(dir .. "/dst/sub/b.txt"), fs.readlink(dir .. "/dst/link"), fs.lstat(dir .. "/dst/link").kind)
+        local a = fs.stat(dir .. "/dst/a.txt")
+        print(a.mode == tonumber("640", 8), a.modified)
+        print((select(2, pcall(fs.copy, dir .. "/src", dir .. "/dst"))).code)
+        local ok, err = pcall(fs.copy, dir .. "/src", dir .. "/src/sub/inner")
+        print(ok, err.code, fs.exists(dir .. "/src/sub/inner"))
+        local moved = fs.move(dir .. "/dst", dir .. "/moved")
+        print(moved.files, fs.exists(dir .. "/dst"), fs.read(dir .. "/moved/a.txt"))
+        local big = dir .. "/big"
+        fs.write(big, string.rep("x", 64 * 1024 * 1024))
+        local ok2, err2 = pcall(task.timeout, 0.005, fs.copy, big, dir .. "/big2")
+        print(ok2, err2.code)
+        -- The thread that was left sees that it is not wanted and removes its part.
+        time.sleep(0.5)
+        local names = {}
+        for _, entry in ipairs(fs.list(dir, { stat = false })) do names[#names + 1] = entry.name end
+        print(table.concat(names, " "))
+    "#,
+    );
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "3\t9\t0\ttrue\t9\nbeta\ta.txt\tlink\ntrue\t1000\nexists\nfalse\tinside\tfalse\n0\tfalse\talpha\nfalse\ttimeout\nbig moved src\n"
+    );
+}
+
+#[test]
+fn a_move_between_two_file_systems_that_is_stopped_leaves_the_source_whole_and_nothing_of_the_copy()
+{
+    let volume = match Volume::new("move") {
+        Ok(volume) => volume,
+        Err(why) => {
+            eprintln!("SKIPPED: a_move_between_two_file_systems: {why}");
+            return;
+        }
+    };
+    let source = directory("fs-move-source");
+    std::fs::create_dir_all(source.join("tree")).expect("a directory");
+    // The big file is first by name: the move is in it when the app says stop.
+    std::fs::write(source.join("tree/a-big"), vec![7u8; 16 * 1024 * 1024]).expect("a file");
+    for n in 0..5 {
+        std::fs::write(source.join(format!("tree/f{n}")), "small").expect("a file");
+    }
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local fs = pencere.fs
+        local from, to = {from:?}, {to:?}
+        local ok, err = pcall(fs.move, from, to, {{ progress = function() return false end }})
+        print(ok, err.code, fs.exists(to), fs.stat(from .. "/a-big").size, #fs.list(from))
+        local names = {{}}
+        for _, entry in ipairs(fs.list({parent:?}, {{ stat = false }})) do names[#names + 1] = entry.name end
+        print(table.concat(names, " "))
+        local moved = fs.move(from, to)
+        print(moved.files, moved.bytes, fs.exists(from), fs.stat(to .. "/a-big").size, #fs.list(to))
+    "#,
+        from = source.join("tree").to_str().expect("text"),
+        to = volume.dir.join("tree").to_str().expect("text"),
+        parent = volume.dir.to_str().expect("text"),
+    ));
+    let _ = std::fs::remove_dir_all(&source);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "false\tstopped\tfalse\t16777216\t6\n\n6\t16777241\tfalse\t16777216\t6\n"
+    );
+}
+
+#[test]
+fn a_walk_goes_on_past_a_folder_it_cannot_read_and_ends_where_the_app_says_so() {
+    // SAFETY: asks for the number of the user, nothing else.
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("SKIPPED: a_walk_goes_on_past_a_folder: root can read any folder");
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = directory("fs-walk");
+    let tree = dir.join("tree");
+    for path in ["sub/deep", "skipme", "locked"] {
+        std::fs::create_dir_all(tree.join(path)).expect("a directory");
+    }
+    std::fs::write(tree.join("a.txt"), "abc").expect("a file");
+    std::fs::write(tree.join(".hidden"), "").expect("a file");
+    std::fs::write(tree.join("sub/b.txt"), "12").expect("a file");
+    std::fs::write(tree.join("sub/deep/c.txt"), "1").expect("a file");
+    std::fs::write(tree.join("skipme/y"), "").expect("a file");
+    std::fs::write(tree.join("locked/x"), "").expect("a file");
+    std::fs::set_permissions(tree.join("locked"), std::fs::Permissions::from_mode(0o000))
+        .expect("a mode");
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local fs = pencere.fs
+        local tree = {tree:?}
+        local function relative(list)
+            local names = {{}}
+            for _, entry in ipairs(list) do names[#names + 1] = entry.path:sub(#tree + 2) end
+            return table.concat(names, " ")
+        end
+        local all = fs.walk(tree)
+        print(relative(all.entries))
+        print(all.files, all.dirs, all.bytes, #all.skipped, all.skipped[1].code, all.skipped[1].path == tree .. "/locked")
+        local shallow = fs.walk(tree, {{ depth = 1, hidden = false, ignore = {{ "skipme", "*.log" }}, stat = false }})
+        print(relative(shallow.entries), shallow.entries[1].size, shallow.entries[1].kind)
+        local seen = 0
+        local ok, err = pcall(fs.walk, tree, {{ on_entries = function(batch) seen = seen + #batch; return false end }})
+        print(ok, err.code, seen > 0)
+        local count = 0
+        local streamed = fs.walk(tree, {{ on_entries = function(batch) count = count + #batch end }})
+        print(streamed.entries, count == all.files + all.dirs)
+        local missing, why = pcall(fs.walk, tree .. "/a.txt")
+        print(missing, why.code)
+    "#,
+        tree = tree.to_str().expect("text"),
+    ));
+    let _ = std::fs::set_permissions(tree.join("locked"), std::fs::Permissions::from_mode(0o755));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        ".hidden a.txt locked skipme skipme/y sub sub/b.txt sub/deep sub/deep/c.txt\n\
+         5\t4\t6\t1\tdenied\ttrue\n\
+         a.txt locked sub\tnil\tfile\n\
+         false\tstopped\ttrue\n\
+         nil\ttrue\n\
+         false\tnot-a-directory\n"
+    );
+}
+
+#[test]
+fn a_file_that_is_trashed_is_where_the_trash_keeps_it_and_untrash_puts_it_back() {
+    let dir = directory("fs-trash");
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).expect("a directory");
+    let source = format!(
+        r#"
+        local pencere = require("pencere")
+        local fs = pencere.fs
+        local file = {file:?}
+        fs.write(file, "first")
+        local one = fs.trash(file)
+        print(fs.exists(file), fs.exists(one.path), one.from == file, fs.read(one.path))
+        fs.write(file, "second")
+        local two = fs.trash(file)
+        print(one.path ~= two.path, fs.read(two.path))
+        fs.untrash(one)
+        print(fs.read(file), fs.exists(one.path))
+        local ok, err = pcall(fs.untrash, two)
+        print(ok, err.code, fs.exists(two.path))
+        print(one.path)
+    "#,
+        file = dir.join("note.txt").to_str().expect("text"),
+    );
+    let (exit, printed) = run_with(&[("app.lua", &source)], |mut config| {
+        let mut vars = std::collections::BTreeMap::new();
+        vars.insert("HOME".to_owned(), home.display().to_string());
+        vars.insert("PATH".to_owned(), std::env::var("PATH").unwrap_or_default());
+        config.env = Some(super::Env {
+            vars,
+            cwd: dir.clone(),
+            ..super::Env::default()
+        });
+        config
+    });
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(
+        lines.get(..4),
+        Some(
+            &[
+                "false\ttrue\ttrue\tfirst",
+                "true\tsecond",
+                "first\tfalse",
+                "false\texists\ttrue"
+            ][..]
+        ),
+        "{printed}"
+    );
+    let trashed = lines.get(4).copied().unwrap_or_default();
+    assert!(
+        trashed.starts_with(&home.display().to_string()),
+        "{trashed}"
+    );
+    // On Linux the trash keeps a note of where each file was; untrash takes it away with the file.
+    #[cfg(target_os = "linux")]
+    {
+        let info = home.join(".local/share/Trash/info");
+        let notes: Vec<_> = std::fs::read_dir(&info)
+            .expect("the notes")
+            .flatten()
+            .collect();
+        assert_eq!(notes.len(), 1, "one file is still in the trash");
+        let text = std::fs::read_to_string(notes[0].path()).expect("a note");
+        assert!(
+            text.starts_with("[Trash Info]\nPath=") && text.contains("note.txt"),
+            "{text}"
+        );
+    }
+    // A file on another volume goes to the trash of that volume, which is where a rename does not leave it.
+    match Volume::new("trash") {
+        Ok(volume) => {
+            let source = format!(
+                r#"
+                local fs = require("pencere").fs
+                local file = {file:?}
+                fs.write(file, "elsewhere")
+                local entry = fs.trash(file)
+                print(entry.path, fs.exists(file), fs.read(entry.path))
+                fs.untrash(entry)
+                print(fs.read(file))
+            "#,
+                file = volume.dir.join("away.txt").to_str().expect("text"),
+            );
+            let (exit, printed) = run_with(&[("app.lua", &source)], |mut config| {
+                let mut vars = std::collections::BTreeMap::new();
+                vars.insert("HOME".to_owned(), home.display().to_string());
+                vars.insert("PATH".to_owned(), std::env::var("PATH").unwrap_or_default());
+                config.env = Some(super::Env {
+                    vars,
+                    cwd: dir.clone(),
+                    ..super::Env::default()
+                });
+                config
+            });
+            assert_eq!(exit, Exit::Done(0), "{printed}");
+            let lines: Vec<&str> = printed.lines().collect();
+            let first = lines.first().copied().unwrap_or_default();
+            assert!(
+                first.contains(".Trashes/") || first.contains(".Trash-"),
+                "{printed}"
+            );
+            assert!(first.ends_with("\tfalse\telsewhere"), "{printed}");
+            assert_eq!(lines.get(1), Some(&"elsewhere"), "{printed}");
+        }
+        Err(why) => eprintln!("SKIPPED: a_file_that_is_trashed (other volume): {why}"),
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_open_file_reads_lines_writes_and_seeks_and_a_lock_is_held_until_it_is_let_go() {
+    let (exit, printed) = run_in(
+        "fs-open",
+        r#"
+        local pencere = require("pencere")
+        local task, time, fs = pencere.task, pencere.time, pencere.fs
+        local dir = "@DIR@"
+        local path = dir .. "/f"
+        local file = fs.open(path, "w")
+        file:write("one\ntwo\r\nthree")
+        file:sync()
+        print(file:seek(0, "cur"), file:stat().size)
+        file:close()
+        print((select(2, pcall(file.read, file))).code)
+        print((select(2, pcall(fs.open, path, "w", { exclusive = true }))).code)
+        local reading = fs.open(path)
+        print(reading:read_line(), reading:read_line(), reading:read(2), reading:read(10), reading:read(1))
+        print(reading:seek(4), reading:read(3))
+        reading:close()
+        local both = fs.open(path, "r+")
+        both:seek(0, "end")
+        both:write("!")
+        both:truncate(5)
+        both:close()
+        print((fs.read(path):gsub("\n", "|")))
+
+        local lock = fs.lock(dir .. "/lockfile")
+        local order = {}
+        local waiter = task.spawn(function()
+            local second = fs.lock(dir .. "/lockfile")
+            order[#order + 1] = "second"
+            second:release()
+        end)
+        time.sleep(0.1)
+        order[#order + 1] = "first"
+        print(lock:release(), lock:release())
+        waiter:wait()
+        print(table.concat(order, " "))
+        local held = fs.lock(dir .. "/lockfile")
+        local ok, err = pcall(task.timeout, 0.1, fs.lock, dir .. "/lockfile")
+        print(ok, err.code)
+        held:release()
+    "#,
+    );
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "14\t14\ninvalid\nexists\none\ttwo\tth\tree\tnil\n4\ttwo\none|t\ntrue\tfalse\nfirst second\nfalse\ttimeout\n"
     );
 }

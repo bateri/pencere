@@ -8,12 +8,15 @@
 
 mod env;
 mod fs;
+mod handles;
 mod hash;
 mod io;
 mod json;
 mod os;
 mod path;
 mod time;
+mod trash;
+mod tree;
 
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;

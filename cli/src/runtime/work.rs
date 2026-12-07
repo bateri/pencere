@@ -14,8 +14,12 @@
 //! A job says how far it has got with [`Cancel::report`]: the loop tells the app's `progress` the
 //! latest of what was said, never waits for it, and a `progress` that answers `false` stops the job
 //! (it raises `stopped` where the job looks, as cancelling the task raises `cancelled`).
+//!
+//! A job that gives pieces of what it found as it goes (a walk of a tree) hands them over with
+//! [`Cancel::deliver`]: each is given to the app's function in the order it was made, the job waits
+//! where the loop is behind, and a function that answers `false` stops it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{Sender, channel};
@@ -46,8 +50,12 @@ pub struct Cancel {
     state: Arc<AtomicU8>,
     latest: Arc<Mutex<Option<Progress>>>,
     told: Arc<AtomicBool>,
+    queue: Arc<Mutex<VecDeque<Progress>>>,
     loop_of: Option<(Events, u64)>,
 }
+
+/// How many pieces a job may have handed over that the loop has not taken yet.
+const AHEAD: usize = 8;
 
 impl Cancel {
     fn new(events: Events, id: u64) -> Self {
@@ -55,6 +63,7 @@ impl Cancel {
             state: Arc::new(AtomicU8::new(WANTED)),
             latest: Arc::default(),
             told: Arc::default(),
+            queue: Arc::default(),
             loop_of: Some((events, id)),
         }
     }
@@ -91,6 +100,34 @@ impl Cancel {
         }
     }
 
+    /// Hands over a piece of what the job found, to be given to the app's `on_entries` in order; waits
+    /// while the loop is behind. Gives `false` where the job is not wanted any more.
+    pub fn deliver(&self, piece: Progress) -> bool {
+        loop {
+            if self.why().is_some() {
+                return false;
+            }
+            let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+            if queue.len() < AHEAD {
+                queue.push_back(piece);
+                break;
+            }
+            drop(queue);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        if let Some((events, id)) = &self.loop_of {
+            events.send(Event::WorkProgress { id: *id });
+        }
+        true
+    }
+
+    fn next_piece(&self) -> Option<Progress> {
+        self.queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+    }
+
     fn take(&self) -> Option<Progress> {
         self.told.store(false, Ordering::SeqCst);
         self.latest
@@ -106,6 +143,16 @@ pub struct Job {
     done: Function,
     cancel: Cancel,
     progress: Option<Function>,
+    pieces: Option<Function>,
+}
+
+/// The functions of the app a job tells as it goes.
+#[derive(Default)]
+pub struct Hooks {
+    /// Told how far it has got (the latest, never waited for).
+    pub progress: Option<Function>,
+    /// Given what the job found, piece by piece.
+    pub pieces: Option<Function>,
 }
 
 pub type Jobs = HashMap<u64, Job>;
@@ -123,7 +170,25 @@ pub fn start(
     progress: Option<Function>,
     job: impl FnOnce(&Cancel) -> Ended + Send + 'static,
 ) -> u64 {
-    let (id, cancel) = register(core, done, progress);
+    start_with(
+        core,
+        done,
+        Hooks {
+            progress,
+            pieces: None,
+        },
+        job,
+    )
+}
+
+/// As `start`, with the functions of the app the job tells as it goes.
+pub fn start_with(
+    core: &Core,
+    done: Function,
+    hooks: Hooks,
+    job: impl FnOnce(&Cancel) -> Ended + Send + 'static,
+) -> u64 {
+    let (id, cancel) = register(core, done, hooks);
     let events = core.events.clone();
     let flag = cancel.clone();
     let spawned = std::thread::Builder::new()
@@ -144,7 +209,7 @@ pub fn start(
     id
 }
 
-fn register(core: &Core, done: Function, progress: Option<Function>) -> (u64, Cancel) {
+fn register(core: &Core, done: Function, hooks: Hooks) -> (u64, Cancel) {
     let id = core.id();
     let cancel = Cancel::new(core.events.clone(), id);
     core.jobs.borrow_mut().insert(
@@ -152,7 +217,8 @@ fn register(core: &Core, done: Function, progress: Option<Function>) -> (u64, Ca
         Job {
             done,
             cancel: cancel.clone(),
-            progress,
+            progress: hooks.progress,
+            pieces: hooks.pieces,
         },
     );
     (id, cancel)
@@ -198,7 +264,7 @@ impl Lane {
         done: Function,
         job: impl FnOnce(&Cancel) -> Ended + Send + 'static,
     ) -> u64 {
-        let (id, cancel) = register(core, done, None);
+        let (id, cancel) = register(core, done, Hooks::default());
         let events = core.events.clone();
         let sent = self.sender.send(Box::new(move || {
             let ended = match cancel.why() {
@@ -219,6 +285,12 @@ pub fn on_done(core: &Core, lua: &Lua, id: u64, ended: Ended) {
     let Some(job) = core.jobs.borrow_mut().remove(&id) else {
         return;
     };
+    // What the app's functions said while the job ran has been heard before this (the loop takes the events in
+    // the order they were sent): a job that was told to stop ends as stopped, even if it was over by then.
+    let ended = match ended {
+        Ok(_) if job.cancel.why() == Some("stopped") => Err(Failure::new("stopped", "stopped")),
+        other => other,
+    };
     let args = match ended {
         Ok(reply) => reply(lua).map(|values| values.into_iter().collect::<Vec<Value>>()),
         Err(failure) => lua
@@ -234,10 +306,27 @@ pub fn on_done(core: &Core, lua: &Lua, id: u64, ended: Ended) {
 /// A job said how far it has got: the app's `progress` is told the latest of it; one that answers
 /// `false` stops the job.
 pub fn on_progress(core: &Core, lua: &Lua, id: u64) {
-    let (progress, cancel) = match core.jobs.borrow().get(&id) {
-        Some(job) => (job.progress.clone(), job.cancel.clone()),
+    let (progress, pieces, cancel) = match core.jobs.borrow().get(&id) {
+        Some(job) => (job.progress.clone(), job.pieces.clone(), job.cancel.clone()),
         None => return,
     };
+    while let Some(piece) = cancel.next_piece() {
+        // Pieces are taken whether or not the app listens, so that the job is not held for them.
+        let Some(pieces) = &pieces else {
+            continue;
+        };
+        if cancel.why().is_some() {
+            continue;
+        }
+        match piece(lua).and_then(|value| pieces.call::<Value>(value)) {
+            Ok(Value::Boolean(false)) => cancel.stop(),
+            Ok(_) => {}
+            Err(why) => {
+                core.log.error(&format!("pencere: {why}"));
+                cancel.stop();
+            }
+        }
+    }
     let Some(told) = cancel.take() else {
         return;
     };

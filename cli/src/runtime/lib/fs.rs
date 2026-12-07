@@ -25,7 +25,7 @@ use crate::runtime::failure::{Failure, code_of, machine_failure};
 use crate::runtime::work::{self, Cancel, Reply};
 
 /// The longest a piece is that is written or read before the job looks at whether it is wanted.
-const PIECE: usize = 1 << 20;
+pub(super) const PIECE: usize = 1 << 20;
 
 /// The part of a name a file written in pieces has until it is complete.
 const PART: &str = ".pencere-part";
@@ -50,18 +50,18 @@ fn fail(what: &str, path: &Path, why: &io::Error) -> Failure {
 }
 
 /// Raises where the job was given up on: by the task (`cancelled`) or by a `progress` (`stopped`).
-fn wanted(cancel: &Cancel, what: &str) -> Result<(), Failure> {
+pub(super) fn wanted(cancel: &Cancel, what: &str) -> Result<(), Failure> {
     match cancel.why() {
         Some(code) => Err(Failure::new(code, format!("{what}: {code}"))),
         None => Ok(()),
     }
 }
 
-fn path_of(core: &Core, value: &mlua::String) -> PathBuf {
+pub(super) fn path_of(core: &Core, value: &mlua::String) -> PathBuf {
     core.world.path(&*value.as_bytes())
 }
 
-fn flag(options: &Option<Table>, key: &str, default: bool) -> mlua::Result<bool> {
+pub(super) fn flag(options: &Option<Table>, key: &str, default: bool) -> mlua::Result<bool> {
     match options {
         Some(options) => Ok(options.get::<Option<bool>>(key)?.unwrap_or(default)),
         None => Ok(default),
@@ -92,7 +92,7 @@ fn mode_from(mode: f64) -> mlua::Result<Option<u32>> {
     Ok(Some(mode as u32))
 }
 
-fn checked(what: &str, options: &Option<Table>) -> mlua::Result<()> {
+pub(super) fn checked(what: &str, options: &Option<Table>) -> mlua::Result<()> {
     match options {
         Some(options) => crate::runtime::options::check(what, options),
         None => Ok(()),
@@ -101,7 +101,7 @@ fn checked(what: &str, options: &Option<Table>) -> mlua::Result<()> {
 
 // ---- what a stat says ----------------------------------------------------------------------------
 
-fn kind_of(kind: fs::FileType) -> &'static str {
+pub(super) fn kind_of(kind: fs::FileType) -> &'static str {
     if kind.is_symlink() {
         "link"
     } else if kind.is_dir() {
@@ -119,7 +119,7 @@ fn seconds(secs: i64, nanos: i64) -> f64 {
 
 /// The names the system has for users and groups, asked once for each.
 #[derive(Default)]
-struct Names {
+pub(super) struct Names {
     users: HashMap<u32, Option<Vec<u8>>>,
     groups: HashMap<u32, Option<Vec<u8>>>,
 }
@@ -197,7 +197,7 @@ fn group_name(gid: u32) -> Option<Vec<u8>> {
 }
 
 /// What the system says of a file, made where the file is read and given to the app as a table.
-struct Stat {
+pub(super) struct Stat {
     kind: &'static str,
     size: u64,
     allocated: u64,
@@ -212,11 +212,11 @@ struct Stat {
     links: u64,
     inode: u64,
     device: u64,
-    hidden: bool,
+    pub(super) hidden: bool,
 }
 
 impl Stat {
-    fn of(meta: &fs::Metadata, names: &mut Names) -> Self {
+    pub(super) fn of(meta: &fs::Metadata, names: &mut Names) -> Self {
         let created = meta.created().ok().and_then(|time| {
             time.duration_since(UNIX_EPOCH)
                 .ok()
@@ -241,7 +241,7 @@ impl Stat {
         }
     }
 
-    fn fill(&self, lua: &Lua, table: &Table) -> mlua::Result<()> {
+    pub(super) fn fill(&self, lua: &Lua, table: &Table) -> mlua::Result<()> {
         table.set("kind", self.kind)?;
         table.set("size", self.size)?;
         table.set("allocated", self.allocated)?;
@@ -306,7 +306,7 @@ fn resolve(path: &Path) -> io::Result<PathBuf> {
 }
 
 /// A name beside `target` that a file is written under until it is complete.
-fn part_beside(target: &Path) -> PathBuf {
+pub(super) fn part_beside(target: &Path) -> PathBuf {
     static NUMBER: AtomicU64 = AtomicU64::new(0);
     let mut name = OsString::from(".");
     name.push(target.file_name().unwrap_or_default());
@@ -319,9 +319,9 @@ fn part_beside(target: &Path) -> PathBuf {
 }
 
 /// A file that is written under a name of its own, deleted if it is not kept.
-struct Part {
-    path: PathBuf,
-    kept: bool,
+pub(super) struct Part {
+    pub(super) path: PathBuf,
+    pub(super) kept: bool,
 }
 
 impl Drop for Part {
@@ -528,7 +528,7 @@ fn tell_removed(cancel: &Cancel, files: u64, path: &Path) {
 
 /// Gives `from` the name `to` and fails with `exists` if the name is taken: the look and the act are one
 /// step, where the system has a call for it.
-fn rename_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
+pub(super) fn rename_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     let (Ok(c_from), Ok(c_to)) = (
         CString::new(from.as_os_str().as_bytes()),
         CString::new(to.as_os_str().as_bytes()),
@@ -569,7 +569,7 @@ fn rename_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
 
 /// A link or a file made under a name of its own and given `path`'s, so that what is there is replaced
 /// in one step.
-fn make_replacing(
+pub(super) fn make_replacing(
     path: &Path,
     make: impl Fn(&Path) -> io::Result<()>,
     replace: bool,
@@ -1192,6 +1192,9 @@ pub(super) fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
             Ok(bytes.starts_with(b".") && bytes.ends_with(PART.as_bytes()))
         })?,
     )?;
+    super::tree::natives(lua, core, &table)?;
+    super::handles::natives(lua, core, &table)?;
+    super::trash::natives(lua, core, &table)?;
     Ok(table)
 }
 

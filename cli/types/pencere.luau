@@ -679,7 +679,8 @@ export type Space = {
 
 export type Change = {
 	path: string,
-	--- `"created"`, `"modified"`, `"removed"`, `"renamed"` or `"other"`.
+	--- `"created"`, `"modified"`, `"removed"`, `"renamed"` or `"other"`; `"lost"` where the system dropped
+	--- changes it had not told (`path` is then the directory that was watched, or the one to look at again).
 	kind: string,
 	dir: boolean,
 }
@@ -753,6 +754,122 @@ export type FsTouchOptions = {
 	--- Seconds since 1970. Default now.
 	modified: number?,
 	accessed: number?,
+}
+
+export type FsCopyOptions = {
+	--- Replace what is at `to`: a file by the one copied, and a folder that is there is filled. Without it a
+	--- name that is taken raises `exists` before anything is written.
+	replace: boolean?,
+	--- Told `{ done, total, files, path }` (bytes done, bytes in all, files finished, the file it is in) as it
+	--- goes, the latest and never waited for; answering `false` ends it with `stopped`.
+	progress: ((progress: CopyProgress) -> boolean?)?,
+}
+
+export type FsMoveOptions = {
+	--- As for `fs.copy`.
+	replace: boolean?,
+	--- As for `fs.copy`: told `{ done, total, files, path }`; answering `false` ends it with `stopped`.
+	progress: ((progress: CopyProgress) -> boolean?)?,
+}
+
+export type CopyProgress = {
+	done: number,
+	total: number,
+	files: number,
+	path: string,
+}
+
+--- What was passed over, and why: a folder or a file that could not be read.
+export type Skipped = {
+	path: string,
+	code: string,
+}
+
+--- What a copy or a move did.
+export type Copied = {
+	--- Files and links that were made. A move on the same file system renames and copies nothing: 0.
+	files: number,
+	--- Bytes written. 0 for a rename.
+	bytes: number,
+	skipped: { Skipped },
+}
+
+export type FsWalkOptions = {
+	--- How many folders down. Default: all of them (`1` is what `fs.list` gives).
+	depth: number?,
+	--- Give the names that start with a dot and the ones the system flags. Default true.
+	hidden: boolean?,
+	--- Go into a link to a folder (one that leads back into a folder the walk is in is not entered twice).
+	--- Default false: a link is an entry and nothing more.
+	follow: boolean?,
+	--- Names left out, and what is in a folder that is left out: `*` is what is in one name, `**` what may
+	--- cross a slash, `?` one byte. A glob with a slash is matched against the path from `dir`.
+	ignore: { string }?,
+	--- Give the whole `Stat` for each entry. `false` gives `path`, `name` and `kind`. Default true.
+	stat: boolean?,
+	--- Given the entries as they are read, in batches and in order, and never held for; answering `false`
+	--- ends the walk with `stopped`. The result has no `entries` then.
+	on_entries: ((entries: { WalkEntry }) -> boolean?)?,
+}
+
+--- What a walk found: `path` is where it is (with `dir` in front), `name` the last of it.
+export type WalkEntry = Stat & {
+	path: string,
+	name: string,
+}
+
+export type Walked = {
+	--- All of them, in the order they were read; nil where `on_entries` was given.
+	entries: { WalkEntry }?,
+	files: number,
+	dirs: number,
+	bytes: number,
+	skipped: { Skipped },
+}
+
+export type FsOpenOptions = {
+	--- The permission bits of a file that is made. Default `0o666` less what the person's mask takes away.
+	mode: number?,
+	--- With `"w"` (and `"a"`): raise `exists` where the name is taken, in one step. Default false.
+	exclusive: boolean?,
+}
+
+--- A file the app has open. Its calls wait, and are done one after the other in the order they were made.
+export type File = {
+	--- Up to `n` bytes (default 1 MiB), at least one; nil at the end. What a pipe has given is what it gives.
+	--- @yields
+	read: (self: File, n: number?) -> string?,
+	--- The next line without its end (`\n` or `\r\n`); nil at the end.
+	--- @yields
+	read_line: (self: File) -> string?,
+	--- @yields
+	write: (self: File, data: string) -> (),
+	--- Where the file is now. `whence` is `"set"` (the default), `"cur"` or `"end"`.
+	--- @yields
+	seek: (self: File, offset: number?, whence: string?) -> number,
+	--- To `size`, or to where the file is.
+	--- @yields
+	truncate: (self: File, size: number?) -> (),
+	--- The system has stored it.
+	--- @yields
+	sync: (self: File) -> (),
+	--- @yields
+	stat: (self: File) -> Stat,
+	--- The calls after raise `invalid`.
+	--- @yields
+	close: (self: File) -> (),
+}
+
+--- An advisory lock on a file, held until `release` or until nothing refers to it.
+export type Lock = {
+	--- Whether it was held.
+	release: (self: Lock) -> boolean,
+}
+
+--- Where a file went when it was trashed: `path` is where it is now, `from` where it was.
+export type Trashed = {
+	path: string,
+	from: string,
 }
 
 export type FsWatchOptions = {
@@ -920,6 +1037,64 @@ end
 function fs.is_part(name: string): boolean
 	return false
 end
+
+--- Copies a file or a folder to `to` (the new path, not a folder to put it in). A file is written under a
+--- part beside the place and given its name at the end; links are copied as links; modes and times are kept.
+--- What cannot be read is passed over and told in `skipped`. Cancelled or stopped, what was finished stays and
+--- there is no part. A folder cannot be copied into itself: `inside`, and nothing is written.
+--- @yields
+--- @error Failure -- `inside`, `exists`, `not-found`, `denied`, `space`, `cancelled`, `stopped`, `io`
+function fs.copy(from: string, to: string, options: FsCopyOptions?): Copied
+	return nothing
+end
+
+--- Moves a file or a folder to `to`. On the same file system it is a rename in one step. Across file systems it
+--- copies and then removes: stopped halfway, the source is whole and what was copied is taken away; a source
+--- that had something passed over is not removed.
+--- @yields
+--- @error Failure -- `inside`, `exists`, `not-found`, `denied`, `space`, `cancelled`, `stopped`, `io`
+function fs.move(from: string, to: string, options: FsMoveOptions?): Copied
+	return nothing
+end
+
+--- Goes through a folder and what is under it: each entry is `path`, `name`, `kind` and, unless `stat` is
+--- false, what `fs.stat` gives. Entries come in the order they are read, in a folder by name. A folder that
+--- cannot be read is passed over and told in `skipped`.
+--- @yields
+--- @error Failure -- `not-found`, `denied`, `not-a-directory`, `cancelled`, `stopped`, `io`
+function fs.walk(dir: string, options: FsWalkOptions?): Walked
+	return nothing
+end
+
+--- Opens a file: `how` is `"r"` (the default), `"w"` (made, and emptied), `"a"` (made, written at the end) or
+--- `"r+"` (read and written, where it is). Opening a pipe waits for the other end.
+--- @yields
+--- @error Failure -- `not-found`, `exists`, `denied`, `is-a-directory`, `io`
+function fs.open(path: string, how: string?, options: FsOpenOptions?): File
+	return nothing
+end
+
+--- Takes an advisory lock on the file (made where it is not; a folder is locked as it is), waiting while
+--- another holds it. Other programs that ask for the lock wait too; it keeps nothing out that does not ask.
+--- @yields
+--- @error Failure -- `denied`, `cancelled`, `io`
+function fs.lock(path: string): Lock
+	return nothing
+end
+
+--- Moves a file or a folder to the trash of the volume it is on: the freedesktop trash on Linux, `~/.Trash`
+--- (or `.Trashes/<uid>` at the top of another volume) on a Mac. The name is changed where it is taken.
+--- @yields
+--- @error Failure -- `not-found`, `denied`, `unsupported`, `io`
+function fs.trash(path: string): Trashed
+	return nothing
+end
+
+--- Puts a trashed file back where it was; `exists` where something is there now, `not-found` where the
+--- folder it was in is gone.
+--- @yields
+--- @error Failure -- `exists`, `not-found`, `denied`, `io`
+function fs.untrash(entry: Trashed) end
 
 --- The directory the app works in; nothing in the library changes it.
 function fs.cwd(): string

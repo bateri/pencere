@@ -460,43 +460,82 @@ end
 local FS_WAITS = {
 	read = 2, write = 3, append = 2, create = 2, rename = 3, writable = 1, access = 2, list = 2, stat = 1,
 	lstat = 1, exists = 1, same = 2, mkdir = 2, remove = 2, readlink = 1, symlink = 3, link = 3,
-	realpath = 1, chmod = 2, touch = 2, temp_dir = 1, temp_file = 1, space = 1,
+	realpath = 1, chmod = 2, touch = 2, temp_dir = 1, temp_file = 1, space = 1, copy = 3, move = 3, walk = 2,
+	lock = 1, trash = 1, untrash = 1,
 }
+
+-- A function that waits: `start(done, ...)` begins the work and gives its number; the task is held until it
+-- is over, and given up on (what it says after is dropped) where the task is cancelled or the wait times out.
+local function waiting(full, most, start, level)
+	level = level or 2
+	return function(...)
+		local count = select("#", ...)
+		if count > most then
+			too_many(full, most, level)
+		end
+		local args = { ... }
+		local id, started, raised = nil, true, nil
+		local result, failure = suspend(function(done)
+			started, raised = pcall(function()
+				id = start(done, table.unpack(args, 1, count))
+			end)
+			if not started then
+				done()
+			end
+		end, function()
+			if id then
+				native.work_cancel(id)
+			end
+		end)
+		if not started then
+			error(translated(raised, full), level)
+		end
+		if failure then
+			error(translated(failure, full), level)
+		end
+		return result
+	end
+end
 
 module.fs = {}
 for name, start in pairs(native.fs) do
 	local full = "fs." .. name
 	local most = FS_WAITS[name]
 	if most then
-		module.fs[name] = function(...)
-			local count = select("#", ...)
-			if count > most then
-				too_many(full, most, 2)
-			end
-			local args = { ... }
-			local id, started, raised = nil, true, nil
-			local result, failure = suspend(function(done)
-				started, raised = pcall(function()
-					id = start(done, table.unpack(args, 1, count))
-				end)
-				if not started then
-					done()
-				end
-			end, function()
-				if id then
-					native.work_cancel(id)
-				end
-			end)
-			if not started then
-				error(translated(raised, full), 2)
-			end
-			if failure then
-				error(translated(failure, full), 2)
-			end
-			return result
-		end
-	else
+		module.fs[name] = waiting(full, most, start)
+	elseif name ~= "open" then
 		module.fs[name] = guarded(start, full, ARITY[full])
+	end
+end
+
+-- fs.open gives a file whose calls wait, one after the other; fs.lock a lock that `:release()` lets go.
+do
+	local open = guarded(native.fs.open, "fs.open", 3)
+	local FILE_CALLS = {
+		{ "read", 1 }, { "read_line", 0 }, { "write", 1 }, { "seek", 2 }, { "truncate", 1 }, { "sync", 0 },
+		{ "stat", 0 }, { "close", 0 },
+	}
+	module.fs.open = function(...)
+		local raw = open(...)
+		waiting("fs.open", 0, function(done)
+			return raw:opening(done)
+		end)()
+		local file = {}
+		for _, call in ipairs(FILE_CALLS) do
+			local method, most = call[1], call[2]
+			local full = "file:" .. method
+			local run = waiting(full, most, function(done, ...)
+				return raw[method](raw, done, ...)
+			end, 3)
+			file[method] = function(_, ...)
+				return run(...)
+			end
+		end
+		return file
+	end
+	local lock = module.fs.lock
+	module.fs.lock = function(...)
+		return handle(lock(...), "lock", { "release" })
 	end
 end
 -- fs.watch gives a table with `:stop()` and `:active()`; the system tells, nothing is polled.
