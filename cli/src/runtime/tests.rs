@@ -1283,3 +1283,74 @@ fn the_requests_of_the_view_reach_the_loop_in_the_order_the_view_made_them() {
         .collect();
     assert_eq!(order, expected);
 }
+
+/// What `require("pencere")` gives, as `name<TAB>kind` lines, and the methods of the handles it
+/// hands out as `handle:method<TAB>method` lines (a handle's methods cannot be listed from Lua).
+const EXPORTS: &str = include_str!("../../tests/exports.txt");
+
+#[test]
+fn the_module_gives_the_names_the_list_has() {
+    let (handles, names): (Vec<&str>, Vec<&str>) =
+        EXPORTS.lines().partition(|line| line.contains(':'));
+    let probes: String = handles
+        .iter()
+        .filter_map(|line| line.split('\t').next()?.split_once(':'))
+        .map(|(handle, method)| format!("probe({handle:?}, {method:?})\n"))
+        .collect();
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local lines = {{}}
+        for name, value in pairs(pencere) do
+            lines[#lines + 1] = name .. "\t" .. typeof(value)
+            if type(value) == "table" and name ~= "args" then
+                for member, inner in pairs(value) do
+                    lines[#lines + 1] = name .. "." .. member .. "\t" .. typeof(inner)
+                end
+            end
+        end
+        table.sort(lines)
+        print(table.concat(lines, "\n"))
+        local handles = {{
+            timer = pencere.time.after(60, function() end),
+            watch = pencere.fs.watch(pencere.os.tmpdir(), function() end),
+            child = pencere.process.spawn({{ argv = {{ "true" }} }}),
+        }}
+        local function probe(handle, method)
+            local ok = pcall(function() return handles[handle][method] end)
+            if not ok then print("missing " .. handle .. ":" .. method) end
+        end
+        {probes}
+        handles.timer:cancel()
+        handles.watch:stop()
+    "#
+    ));
+    assert_eq!(exit, Exit::Done(0));
+    let given: Vec<&str> = printed
+        .lines()
+        .filter(|line| !line.starts_with("missing "))
+        .collect();
+    let missing: Vec<&str> = printed
+        .lines()
+        .filter(|line| line.starts_with("missing "))
+        .collect();
+    // The first name on which the runner and the list part.
+    let at = given
+        .iter()
+        .zip(&names)
+        .position(|(given, listed)| given != listed);
+    assert_eq!(
+        at.map(|at| (given[at], names[at])),
+        None,
+        "the module's names and the list differ here (given, listed)"
+    );
+    assert_eq!(
+        given.len(),
+        names.len(),
+        "the module and the list have as many names"
+    );
+    assert!(
+        missing.is_empty(),
+        "handle methods the list has and the module has not: {missing:?}"
+    );
+}

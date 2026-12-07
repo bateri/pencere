@@ -5,7 +5,7 @@ mod core;
 mod ending;
 mod events;
 mod handoff;
-mod modules;
+mod lib;
 mod pattern;
 mod process;
 mod serve;
@@ -357,7 +357,7 @@ pub fn check(files: &std::collections::BTreeMap<String, Vec<u8>>) -> Result<(), 
 /// Loads the prelude and the app's script, and runs the script until it first waits.
 fn start(core: &Rc<Core>, modules: Vec<Module>) -> mlua::Result<()> {
     let lua = core.lua();
-    let native = modules::natives(lua, core)?;
+    let native = lib::natives(lua, core)?;
     let reserved = lua.create_table()?;
     for module in modules {
         reserved.set(module.name, (module.load)(lua)?)?;

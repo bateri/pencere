@@ -1,0 +1,200 @@
+//! What the app's `require("pencere")` is made of in Rust: files, paths, the environment, JSON,
+//! the clock, and the doors to the loop (timers, processes, the view).
+//!
+//! The standard library is small on purpose: what an app needs to show what is on the machine it
+//! runs on. There is no network client in it (a program that wants one runs `curl`, and the user
+//! sees which one). An app runs with the rights of the person who started it, as any program
+//! does; nothing here is a sandbox, and the README says so.
+
+mod env;
+mod fs;
+mod hash;
+mod io;
+mod json;
+mod os;
+mod path;
+mod time;
+
+use std::path::Path;
+use std::rc::Rc;
+
+use mlua::{Function, Lua, Table, Value};
+
+use super::core::{Core, Exit};
+
+fn fail(what: &str, path: impl AsRef<Path>, why: &std::io::Error) -> mlua::Error {
+    super::fault(format!(
+        "{what}: {}: {}",
+        path.as_ref().display(),
+        super::why(why)
+    ))
+}
+
+pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
+    let native = lua.create_table()?;
+    native.set("fs", fs::natives(lua, &core.world)?)?;
+    native.set("path", path::natives(lua, &core.world)?)?;
+    native.set("env", env::natives(lua, &core.world)?)?;
+    native.set("json", json::natives(lua)?)?;
+    native.set("hash", hash::natives(lua)?)?;
+    native.set("os", os::natives(lua, &core.world)?)?;
+    native.set("io", io::natives(lua, &core.world)?)?;
+    crate::runtime::transfer::natives(lua, core, &native)?;
+    native.set("text", crate::runtime::text::natives(lua)?)?;
+    native.set("regex", crate::runtime::pattern::natives(lua)?)?;
+    native.set("args", core.args.clone())?;
+    native.set("name", core.name.as_str())?;
+
+    // ---- the app's own files and the ones it requires --------------------------------
+    let hold = Rc::clone(core);
+    native.set(
+        "app_read",
+        lua.create_function(move |lua, path: String| match hold.files.read(&path) {
+            Ok(bytes) => Ok(Value::String(lua.create_string(bytes)?)),
+            Err(_) => Ok(Value::Nil),
+        })?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "app_has",
+        lua.create_function(move |_, path: String| Ok(hold.files.has(&path)))?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "app_list",
+        lua.create_function(move |_, directory: String| {
+            hold.files
+                .under(&directory)
+                .map_err(|why| fail("app.list", &directory, &why))
+        })?,
+    )?;
+    native.set(
+        "load",
+        lua.create_function(|lua, (source, name): (mlua::String, String)| {
+            lua.load(source.as_bytes().to_vec())
+                .set_name(format!("@{name}"))
+                .into_function()
+        })?,
+    )?;
+
+    // ---- words ----------------------------------------------------------------------
+    let hold = Rc::clone(core);
+    native.set(
+        "print",
+        lua.create_function(move |_, text: String| {
+            hold.log.print(&text);
+            Ok(())
+        })?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "report",
+        lua.create_function(move |_, text: String| {
+            hold.log.error(&text);
+            Ok(())
+        })?,
+    )?;
+    // To the terminal, always: for what the person must read once the view is gone.
+    native.set(
+        "eprint",
+        lua.create_function(|_, text: String| {
+            eprintln!("{text}");
+            Ok(())
+        })?,
+    )?;
+
+    // ---- the end of the app ----------------------------------------------------------
+    let hold = Rc::clone(core);
+    native.set(
+        "finish",
+        lua.create_function(move |_, ()| {
+            hold.end(Exit::Done(hold.status.get()));
+            Ok(())
+        })?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "exit",
+        lua.create_function(move |_, code: Option<i32>| {
+            hold.end(Exit::Done(code.unwrap_or(0)));
+            Ok(())
+        })?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "fail",
+        lua.create_function(move |_, text: String| {
+            hold.end(Exit::Failed(text));
+            Ok(())
+        })?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "set_task",
+        lua.create_function(move |_, task: Function| {
+            hold.set_task(task);
+            Ok(())
+        })?,
+    )?;
+
+    time::natives(lua, core, &native)?;
+    fs::watch(lua, core, &native)?;
+
+    // ---- the terminal, given to a program --------------------------------------------
+    let hold = Rc::clone(core);
+    native.set(
+        "handoff",
+        lua.create_function(move |_, spec: Table| crate::runtime::handoff::handoff(&hold, spec))?,
+    )?;
+
+    // ---- processes, standard input and the view -------------------------------------
+    let hold = Rc::clone(core);
+    native.set(
+        "read_stdin",
+        lua.create_function(move |_, (on_data, on_end): (Function, Option<Function>)| {
+            crate::runtime::stdin::start(&hold, on_data, on_end)
+        })?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "spawn",
+        lua.create_function(move |_, options: Table| {
+            crate::runtime::process::spawn(&hold, options)
+        })?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "close_view",
+        lua.create_function(move |_, ()| {
+            if hold.serve.borrow().is_none() {
+                return Ok(false);
+            }
+            // As the app's end closes it (`wait_for_view`): the terminal's own `dismiss`, or, from a
+            // terminal that does not list it, what ⌃C does, a `bye`.
+            if hold.control.close() == pencere::CloseResult::Unsupported && hold.hand.is_none() {
+                // SAFETY: a signal to this process, which the library's handler for it turns into a
+                // `bye`.
+                unsafe {
+                    libc::kill(libc::getpid(), libc::SIGINT);
+                }
+            }
+            Ok(true)
+        })?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "host",
+        lua.create_function(move |lua, ()| match hold.control.host() {
+            Some(host) => Ok(Value::Table(crate::runtime::serve::host_table(lua, &host)?)),
+            None => Ok(Value::Nil),
+        })?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "serve",
+        lua.create_function(move |_, (options, done): (Table, Function)| {
+            crate::runtime::serve::start(&hold, options, done)
+        })?,
+    )?;
+    Ok(native)
+}
