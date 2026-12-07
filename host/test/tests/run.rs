@@ -1862,6 +1862,7 @@ end)
 fn the_example_app_is_tested_with_its_own_program_a_stand_in_and_the_editor() {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     for example in [
+        "browse-lua",
         "browser-lua",
         "containers-lua",
         "editor-lua",

@@ -808,7 +808,10 @@ fn on_served(core: &Core, lua: &Lua, result: Result<Outcome, pencere::Error>) {
     }
     let (outcome, failure) = match result {
         Ok(outcome) => {
-            core.status.set(i32::from(outcome.shell_status()));
+            // An app that ends with a status of its own (`exit(3)` while the view is up) keeps it.
+            if !core.status_said.get() {
+                core.status.set(i32::from(outcome.shell_status()));
+            }
             match outcome_table(lua, &outcome) {
                 Ok(table) => {
                     // A signal that ended the view is the app's too: what it asked to be called on it is.

@@ -195,6 +195,7 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
         "set_status",
         lua.create_function(move |_, code: i32| {
             hold.status.set(code);
+            hold.status_said.set(true);
             Ok(())
         })?,
     )?;

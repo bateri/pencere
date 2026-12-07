@@ -251,6 +251,8 @@ pub struct Core {
     /// What a shell would call the app if it ended now: that of the last view, 128 and a signal
     /// number if a signal ended it.
     pub status: Cell<i32>,
+    /// Whether the app said how it ends (`exit(code)`): what the view's end would say is not then its status.
+    pub status_said: Cell<bool>,
     /// What the app failed with, kept until the app is over (what is pending is ended first).
     pub failure: RefCell<Option<String>>,
     lua: Lua,
@@ -301,6 +303,7 @@ impl Core {
             task: RefCell::new(None),
             exit: RefCell::new(None),
             status: Cell::new(0),
+            status_said: Cell::new(false),
             failure: RefCell::new(None),
             lua,
         }
