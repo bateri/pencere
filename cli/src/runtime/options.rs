@@ -41,7 +41,8 @@ const RUN: &[&str] = &[
 const HANDOFF: &[&str] = &["argv", "cwd", "env"];
 const WATCH: &[&str] = &["recursive"];
 const REGEX: &[&str] = &["ignore_case", "whole_word"];
-const REMOVE: &[&str] = &["recursive"];
+const REMOVE: &[&str] = &["progress", "recursive"];
+const REPLACE: &[&str] = &["replace"];
 const RECEIVE: &[&str] = &["path", "progress", "replace", "size"];
 const SEND: &[&str] = &["progress"];
 
@@ -61,6 +62,15 @@ pub const FUNCTIONS: &[(&str, &[&str])] = &[
     ("handoff", HANDOFF),
     ("fs.watch", WATCH),
     ("fs.remove", REMOVE),
+    ("fs.read", &["length", "offset"]),
+    ("fs.write", &["atomic", "follow", "mode", "sync"]),
+    ("fs.create", &["mode"]),
+    ("fs.list", &["follow", "hidden", "stat"]),
+    ("fs.mkdir", &["exclusive", "mode", "parents"]),
+    ("fs.rename", REPLACE),
+    ("fs.symlink", REPLACE),
+    ("fs.link", REPLACE),
+    ("fs.touch", &["accessed", "modified"]),
     ("regex.new", REGEX),
     ("files.receive", RECEIVE),
     ("files.send", SEND),

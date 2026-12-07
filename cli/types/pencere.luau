@@ -629,23 +629,52 @@ end
 
 -- ---- fs --------------------------------------------------------------------------------------
 
---- What a file is: `"file"`, `"dir"` or `"other"`.
+--- What a file is: `"file"`, `"dir"`, `"link"` (a link that is not followed) or `"other"`.
 export type Kind = string
 
-export type Entry = {
-	--- The bytes of the name.
-	name: string,
-	kind: Kind,
-	size: number,
-	--- Whether it is a link.
-	link: boolean,
-}
-
+--- What the system says of a file. Times are seconds since 1970.
 export type Stat = {
 	kind: Kind,
+	--- Bytes.
 	size: number,
-	--- When it was changed, seconds since 1970.
+	--- Bytes the file takes on the disk, which is not its size (a file with holes, a block that is not full).
+	allocated: number,
 	modified: number,
+	--- Where the file system keeps it; nil where it does not.
+	created: number?,
+	accessed: number,
+	--- The twelve permission bits, as a number (`tonumber("644", 8)`), without the kind of the file.
+	mode: number,
+	uid: number,
+	gid: number,
+	--- The names the system has for them, where it has.
+	owner: string?,
+	group: string?,
+	--- The number of names the file has.
+	links: number,
+	inode: number,
+	device: number,
+	--- The system's own flag (macOS `UF_HIDDEN`), which is not a name that starts with a dot.
+	hidden: boolean,
+}
+
+--- What a listing says of each name. With `stat = false` it is `name`, `kind`, and for a link `target` and
+--- `kind_at` only.
+export type Entry = Stat & {
+	--- The bytes of the name.
+	name: string,
+	--- Where a link points, as written.
+	target: string?,
+	--- What a link points at; nil for a link to nothing.
+	kind_at: Kind?,
+}
+
+--- How much room a file system has, in bytes.
+export type Space = {
+	total: number,
+	free: number,
+	--- What this person may use.
+	available: number,
 }
 
 export type Change = {
@@ -655,9 +684,75 @@ export type Change = {
 	dir: boolean,
 }
 
+export type FsReadOptions = {
+	--- Where to start, in bytes. Default 0.
+	offset: number?,
+	--- At most this many bytes. Default: to the end.
+	length: number?,
+}
+
+export type FsWriteOptions = {
+	--- Write under a name of its own beside the place and rename it at the end, so that what is read is
+	--- the old file or the new and never half; what is replaced keeps its mode. `false` writes in place:
+	--- the file keeps its inode, its owner and its other names. Default true.
+	atomic: boolean?,
+	--- Write through a link. `false` replaces the link. Default true.
+	follow: boolean?,
+	--- The permission bits a new file has; a file that is replaced keeps its own unless it is told.
+	mode: number?,
+	--- Have the system store the file before the function returns. Default false.
+	sync: boolean?,
+}
+
+export type FsCreateOptions = {
+	--- The permission bits. Default `0o666` less what the person's mask takes away.
+	mode: number?,
+}
+
+export type FsListOptions = {
+	--- Give the whole `Stat` for each name. `false` gives `name` and `kind`. Default true.
+	stat: boolean?,
+	--- Give the stat of what a link points at. Default false: the link's own.
+	follow: boolean?,
+	--- Give the names that start with a dot and the ones the system flags. Default true.
+	hidden: boolean?,
+}
+
+export type FsMkdirOptions = {
+	mode: number?,
+	--- Make the ones above it too, and take a directory that is there. Default true.
+	parents: boolean?,
+	--- Raise `exists` where the last name is taken. Default false.
+	exclusive: boolean?,
+}
+
 export type FsRemoveOptions = {
 	--- Also what is inside a directory. Default false: a directory with something in it is `not-empty`.
 	recursive: boolean?,
+	--- Told `{ files, done, path }` as it goes, the latest and never waited for; answering `false` ends
+	--- it with `stopped`.
+	progress: ((progress: { files: number, done: number, path: string }) -> boolean?)?,
+}
+
+export type FsRenameOptions = {
+	--- Replace what is at `to`. Without it a name that is taken raises `exists` and nothing changes.
+	replace: boolean?,
+}
+
+export type FsSymlinkOptions = {
+	--- Replace what is at the path, in one step. Default false: `exists`.
+	replace: boolean?,
+}
+
+export type FsLinkOptions = {
+	--- Replace what is at `to`, in one step. Default false: `exists`.
+	replace: boolean?,
+}
+
+export type FsTouchOptions = {
+	--- Seconds since 1970. Default now.
+	modified: number?,
+	accessed: number?,
 }
 
 export type FsWatchOptions = {
@@ -672,59 +767,161 @@ export type Watch = {
 	active: (self: Watch) -> boolean,
 }
 
---- The bytes of the file. A relative path is from `fs.cwd()`.
---- @error Failure -- `not-found`, `denied`, `is-a-directory`, `io`
-function fs.read(path: string): string
+--- The bytes of the file; a path that is not absolute is from `fs.cwd()`. It reads to the end of the
+--- file (a file the system makes up says its size is 0 and has bytes all the same), and what it reads from
+--- a FIFO is what a writer gives. Waits.
+--- @yields
+--- @error Failure -- `not-found`, `denied`, `is-a-directory`, `cancelled`, `io`
+function fs.read(path: string, options: FsReadOptions?): string
 	return nothing
 end
 
---- Writes the file whole, replacing what was there.
---- @error Failure -- `denied`, `is-a-directory`, `space`, `io`
-function fs.write(path: string, data: string) end
+--- Writes the file whole, replacing what was there (the one function that replaces by its purpose). A write
+--- that has begun is finished; cancelled before it is, an atomic write leaves the old file and no part.
+--- The owner and the attributes of what is replaced are not kept by an atomic write; `atomic = false`
+--- keeps them.
+--- @yields
+--- @error Failure -- `denied`, `is-a-directory`, `space`, `cancelled`, `io`
+function fs.write(path: string, data: string, options: FsWriteOptions?) end
 
---- Writes at the end of the file, making it where it is not.
+--- Writes at the end of the file, making it where it is not, in one write.
+--- @yields
 --- @error Failure -- `denied`, `is-a-directory`, `space`, `io`
 function fs.append(path: string, data: string) end
 
---- Makes an empty file only where nothing is: it never truncates and never writes through a link.
+--- Makes an empty file only where nothing is: it never truncates, never writes through a link, and the
+--- name is taken in one step.
+--- @yields
 --- @error Failure -- `exists`, `denied`, `not-found`, `io`
-function fs.create(path: string) end
+function fs.create(path: string, options: FsCreateOptions?) end
 
---- Renames, replacing what is at `to`.
---- @error Failure -- `not-found`, `denied`, `cross-device`, `io`
-function fs.rename(from: string, to: string) end
+--- Renames. Without `replace` a name that is taken raises `exists` and both stay as they were, in one
+--- step. The message names both paths, and the failure's `path` is the one that failed.
+--- @yields
+--- @error Failure -- `exists`, `not-found`, `denied`, `cross-device`, `io`
+function fs.rename(from: string, to: string, options: FsRenameOptions?) end
 
---- Whether the person running the app may write to it.
+--- Whether the person running the app may write to it, as the system answers (the mode is not all).
+--- @yields
 function fs.writable(path: string): boolean
 	return false
 end
 
---- What is in a directory, by name.
---- @error Failure -- `not-found`, `denied`, `not-a-directory`, `io`
-function fs.list(dir: string): { Entry }
+--- Whether the person may do what the letters say: `"r"`, `"w"`, `"x"`; `""` asks whether it is there.
+--- @yields
+function fs.access(path: string, how: string?): boolean
+	return false
+end
+
+--- What is in a directory, by name (the bytes of it).
+--- @yields
+--- @error Failure -- `not-found`, `denied`, `not-a-directory`, `cancelled`, `io`
+function fs.list(dir: string, options: FsListOptions?): { Entry }
 	return nothing
 end
 
---- What a file is, or nil where nothing is.
---- @error Failure -- `denied`, `io`
+--- What a file is, or nil where nothing is; a link is followed, and one that leads nowhere is nothing.
+--- @yields
+--- @error Failure -- `denied`, `not-a-directory` (a name of the path is a file), `io`
 function fs.stat(path: string): Stat?
 	return nothing
 end
 
+--- As `stat`, without following a link: what it says is the link's own, and `kind` is `"link"`.
+--- @yields
+--- @error Failure -- `denied`, `not-a-directory`, `io`
+function fs.lstat(path: string): Stat?
+	return nothing
+end
+
 --- Whether anything is there; a link that leads nowhere is not.
+--- @yields
 function fs.exists(path: string): boolean
 	return false
 end
 
---- Makes the directory and the ones above it.
---- @error Failure -- `exists`, `denied`, `not-a-directory`, `io`
-function fs.mkdir(path: string) end
+--- Whether two paths are the same file (the same device and inode, through links). False where one is not there.
+--- @yields
+function fs.same(a: string, b: string): boolean
+	return false
+end
 
---- Removes a file or a link (not what it leads to), or a directory with `recursive`.
---- @error Failure -- `not-found`, `denied`, `not-empty`, `io`
+--- Makes the directory and, by default, the ones above it.
+--- @yields
+--- @error Failure -- `exists`, `denied`, `not-a-directory`, `io`
+function fs.mkdir(path: string, options: FsMkdirOptions?) end
+
+--- Removes a file or a link (not what it leads to), or a directory with `recursive`. Cancelled, what was
+--- removed stays removed.
+--- @yields
+--- @error Failure -- `not-found`, `denied`, `not-empty`, `cancelled`, `stopped`, `io`
 function fs.remove(path: string, options: FsRemoveOptions?) end
 
---- The directory the app works in.
+--- Where a link points, as it was written.
+--- @yields
+--- @error Failure -- `not-found`, `invalid` (it is not a link), `denied`, `io`
+function fs.readlink(path: string): string
+	return nothing
+end
+
+--- Makes a link at `path` that points at `target` (which need not be there).
+--- @yields
+--- @error Failure -- `exists`, `denied`, `not-found`, `io`
+function fs.symlink(target: string, path: string, options: FsSymlinkOptions?) end
+
+--- Makes `to` another name of the file `from`.
+--- @yields
+--- @error Failure -- `exists`, `not-found`, `denied`, `cross-device`, `io`
+function fs.link(from: string, to: string, options: FsLinkOptions?) end
+
+--- The path with every link followed and every `.` and `..` resolved.
+--- @yields
+--- @error Failure -- `not-found`, `denied`, `io`
+function fs.realpath(path: string): string
+	return nothing
+end
+
+--- Sets the permission bits of a file (`tonumber("644", 8)`), through a link.
+--- @yields
+--- @error Failure -- `not-found`, `denied`, `io`
+function fs.chmod(path: string, mode: number) end
+
+--- Sets the times of a file to now, or the ones given, making the file where it is not.
+--- @yields
+--- @error Failure -- `denied`, `not-found`, `io`
+function fs.touch(path: string, options: FsTouchOptions?) end
+
+--- Makes a directory of a new name in the system's directory for temporary files, and gives its path.
+--- The app removes it.
+--- @yields
+--- @error Failure -- `denied`, `space`, `io`
+function fs.temp_dir(prefix: string?): string
+	return nothing
+end
+
+--- Makes an empty file of a new name, readable and writable by the person alone, in the directory for
+--- temporary files, and gives its path. The app removes it.
+--- @yields
+--- @error Failure -- `denied`, `space`, `io`
+function fs.temp_file(prefix: string?): string
+	return nothing
+end
+
+--- How much room the file system a path is on has.
+--- @yields
+--- @error Failure -- `not-found`, `denied`, `io`
+function fs.space(path: string): Space
+	return nothing
+end
+
+--- Whether a name is a part: what `fs.write`, and a file received for the view, are written under until
+--- they are whole (a name that starts with a dot and ends with `.pencere-part`). It only looks at the
+--- name.
+function fs.is_part(name: string): boolean
+	return false
+end
+
+--- The directory the app works in; nothing in the library changes it.
 function fs.cwd(): string
 	return nothing
 end

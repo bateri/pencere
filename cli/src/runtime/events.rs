@@ -69,6 +69,10 @@ pub enum Event {
         id: u64,
         ended: super::work::Ended,
     },
+    /// A job that runs off the loop says how far it has got.
+    WorkProgress {
+        id: u64,
+    },
     /// The view gave up a call whose handler asked to hear of it.
     CallCancelled(u64),
 }

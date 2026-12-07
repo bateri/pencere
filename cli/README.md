@@ -198,7 +198,7 @@ that it says what the runner gives, name for name.
 | `serve{ … }`                             | shows the view and waits until it is over; says how it ended. What the view is: see below                                    |
 | `host()`, `close_view()`, `handoff{ … }` | the terminal the app runs in; ends the view from the app's side; gives the terminal to a program (see below)                 |
 | `process`                                | `spawn` starts a program, `run` waits for it and gives what it said                                                          |
-| `fs`, `path`, `app`                      | the machine's files and paths, and the files the app came with                                                               |
+| `fs`, `path`, `app`                      | the machine's files and paths, and the files the app came with; `fs` waits (a disk that does not answer holds one task)      |
 | `json`, `hash`, `text`, `regex`          | small things made of values in hand                                                                                          |
 | `time`                                   | the clock, timers (`after`, `every`) and `sleep`                                                                             |
 | `os`, `env`, `args`, `name`              | what the machine says of itself, the environment, the arguments and the name of the app                                      |

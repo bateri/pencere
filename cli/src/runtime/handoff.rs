@@ -50,7 +50,7 @@ pub fn handoff(core: &Rc<Core>, spec: Table, done: Function) -> mlua::Result<()>
     }
     let control = core.control.clone();
     let program = program.clone();
-    super::work::start(core, done, move |_| {
+    super::work::start(core, done, None, move |_| {
         let refuse = |code: &'static str, message: &str| Failure::new(code, message);
         let (ended, view, reason) = match control.hand_off(command).wait() {
             HandOffResult::Returned(ended) => (ended, true, None),

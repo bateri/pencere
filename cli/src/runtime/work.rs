@@ -7,18 +7,24 @@
 //! wakes the task that waits.
 //!
 //! A job is cancelled by raising its flag, which the thread looks at when it can: what a system call
-//! holds cannot be ended, only left, and the app is not held for it.
+//! holds cannot be ended, only left, and the app is not held for it. A job that is given up on is
+//! forgotten by the loop at once (the app does not wait for it to end), and what it says after is
+//! dropped.
+//!
+//! A job says how far it has got with [`Cancel::report`]: the loop tells the app's `progress` the
+//! latest of what was said, never waits for it, and a `progress` that answers `false` stops the job
+//! (it raises `stopped` where the job looks, as cancelling the task raises `cancelled`).
 
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use mlua::{Function, Lua, MultiValue, Value};
 
 use super::core::Core;
-use super::events::Event;
+use super::events::{Event, Events};
 use super::failure::Failure;
 
 /// What a job gives back, made on the loop's thread (where Lua is) from what the thread knew.
@@ -27,24 +33,79 @@ pub type Reply = Box<dyn FnOnce(&Lua) -> mlua::Result<MultiValue> + Send>;
 /// How a job ended: what it gives back, or the failure.
 pub type Ended = Result<Reply, Failure>;
 
-/// The flag a job looks at to know that it is not wanted any more.
-#[derive(Clone, Default)]
-pub struct Cancel(Arc<AtomicBool>);
+/// How far a job has got, made on the loop's thread for the app's `progress`.
+pub type Progress = Box<dyn FnOnce(&Lua) -> mlua::Result<Value> + Send>;
+
+const WANTED: u8 = 0;
+const CANCELLED: u8 = 1;
+const STOPPED: u8 = 2;
+
+/// What a job looks at to know that it is not wanted any more, and tells how far it has got by.
+#[derive(Clone)]
+pub struct Cancel {
+    state: Arc<AtomicU8>,
+    latest: Arc<Mutex<Option<Progress>>>,
+    told: Arc<AtomicBool>,
+    loop_of: Option<(Events, u64)>,
+}
 
 impl Cancel {
-    pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+    fn new(events: Events, id: u64) -> Self {
+        Self {
+            state: Arc::new(AtomicU8::new(WANTED)),
+            latest: Arc::default(),
+            told: Arc::default(),
+            loop_of: Some((events, id)),
+        }
+    }
+
+    /// The code of the failure that ends a job that is not wanted: `cancelled` where the task gave it
+    /// up, `stopped` where its `progress` answered `false`; nothing while it is wanted.
+    pub fn why(&self) -> Option<&'static str> {
+        match self.state.load(Ordering::SeqCst) {
+            CANCELLED => Some("cancelled"),
+            STOPPED => Some("stopped"),
+            _ => None,
+        }
     }
 
     fn raise(&self) {
-        self.0.store(true, Ordering::SeqCst);
+        let _ = self
+            .state
+            .compare_exchange(WANTED, CANCELLED, Ordering::SeqCst, Ordering::SeqCst);
+    }
+
+    fn stop(&self) {
+        let _ = self
+            .state
+            .compare_exchange(WANTED, STOPPED, Ordering::SeqCst, Ordering::SeqCst);
+    }
+
+    /// Says how far the job has got: the app's `progress` is told the latest of what was said.
+    pub fn report(&self, progress: Progress) {
+        *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(progress);
+        if !self.told.swap(true, Ordering::SeqCst)
+            && let Some((events, id)) = &self.loop_of
+        {
+            events.send(Event::WorkProgress { id: *id });
+        }
+    }
+
+    fn take(&self) -> Option<Progress> {
+        self.told.store(false, Ordering::SeqCst);
+        self.latest
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 }
 
-/// A job the loop waits for: the function it calls when the job is over, and its flag.
+/// A job the loop waits for: the function it calls when the job is over, its flag, and the app's
+/// `progress`.
 pub struct Job {
     done: Function,
     cancel: Cancel,
+    progress: Option<Function>,
 }
 
 pub type Jobs = HashMap<u64, Job>;
@@ -55,13 +116,14 @@ pub fn value<T: mlua::IntoLua + Send + 'static>(value: T) -> Reply {
 }
 
 /// Runs `job` on a thread of its own; `done` is called, on the loop, with what it gave back, or
-/// with nothing and the failure as the text `guarded` reads.
+/// with nothing and the failure as the text `guarded` reads. Gives the number of the job.
 pub fn start(
     core: &Core,
     done: Function,
+    progress: Option<Function>,
     job: impl FnOnce(&Cancel) -> Ended + Send + 'static,
 ) -> u64 {
-    let (id, cancel) = register(core, done);
+    let (id, cancel) = register(core, done, progress);
     let events = core.events.clone();
     let flag = cancel.clone();
     let spawned = std::thread::Builder::new()
@@ -71,7 +133,6 @@ pub fn start(
             events.send(Event::Work { id, ended });
         });
     if spawned.is_err() {
-        core.jobs.borrow_mut().remove(&id);
         core.events.send(Event::Work {
             id,
             ended: Err(Failure::new(
@@ -83,22 +144,23 @@ pub fn start(
     id
 }
 
-fn register(core: &Core, done: Function) -> (u64, Cancel) {
+fn register(core: &Core, done: Function, progress: Option<Function>) -> (u64, Cancel) {
     let id = core.id();
-    let cancel = Cancel::default();
+    let cancel = Cancel::new(core.events.clone(), id);
     core.jobs.borrow_mut().insert(
         id,
         Job {
             done,
             cancel: cancel.clone(),
+            progress,
         },
     );
     (id, cancel)
 }
 
-/// Gives a job up: its flag is raised (what it already made is dropped when it ends).
+/// Gives a job up: its flag is raised, and the loop forgets it (what it says after is dropped).
 pub fn cancel(core: &Core, id: u64) -> bool {
-    match core.jobs.borrow().get(&id) {
+    match core.jobs.borrow_mut().remove(&id) {
         Some(job) => {
             job.cancel.raise();
             true
@@ -136,13 +198,12 @@ impl Lane {
         done: Function,
         job: impl FnOnce(&Cancel) -> Ended + Send + 'static,
     ) -> u64 {
-        let (id, cancel) = register(core, done);
+        let (id, cancel) = register(core, done, None);
         let events = core.events.clone();
         let sent = self.sender.send(Box::new(move || {
-            let ended = if cancel.is_cancelled() {
-                Err(Failure::new("cancelled", "cancelled"))
-            } else {
-                job(&cancel)
+            let ended = match cancel.why() {
+                Some(code) => Err(Failure::new(code, code)),
+                None => job(&cancel),
             };
             events.send(Event::Work { id, ended });
         }));
@@ -167,6 +228,30 @@ pub fn on_done(core: &Core, lua: &Lua, id: u64, ended: Ended) {
     match args {
         Ok(args) => core.callback(job.done, args),
         Err(why) => core.log.error(&format!("pencere: {why}")),
+    }
+}
+
+/// A job said how far it has got: the app's `progress` is told the latest of it; one that answers
+/// `false` stops the job.
+pub fn on_progress(core: &Core, lua: &Lua, id: u64) {
+    let (progress, cancel) = match core.jobs.borrow().get(&id) {
+        Some(job) => (job.progress.clone(), job.cancel.clone()),
+        None => return,
+    };
+    let Some(told) = cancel.take() else {
+        return;
+    };
+    let Some(progress) = progress else {
+        return;
+    };
+    let answer = told(lua).and_then(|value| progress.call::<Value>(value));
+    match answer {
+        Ok(Value::Boolean(false)) => cancel.stop(),
+        Ok(_) => {}
+        Err(why) => {
+            core.log.error(&format!("pencere: {why}"));
+            cancel.stop();
+        }
     }
 }
 

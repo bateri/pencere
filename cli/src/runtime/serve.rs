@@ -598,6 +598,7 @@ pub fn handle(core: &Core, event: Event) {
         }
         Event::FileDone { id, result } => super::transfer::on_done(core, lua, id, result),
         Event::Work { id, ended } => super::work::on_done(core, lua, id, ended),
+        Event::WorkProgress { id } => super::work::on_progress(core, lua, id),
         Event::CallCancelled(id) => {
             if let Some(hook) = core.call_cancels.borrow_mut().remove(&id) {
                 core.callback(hook, Vec::new());

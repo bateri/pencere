@@ -409,9 +409,7 @@ end
 
 -- How many arguments each function of the runner takes.
 local ARITY = {
-	["fs.read"] = 1, ["fs.write"] = 2, ["fs.append"] = 2, ["fs.create"] = 1, ["fs.rename"] = 2,
-	["fs.writable"] = 1, ["fs.list"] = 1, ["fs.stat"] = 1, ["fs.exists"] = 1, ["fs.mkdir"] = 1,
-	["fs.remove"] = 2, ["fs.cwd"] = 0, ["fs.watch"] = 3,
+	["fs.cwd"] = 0, ["fs.is_part"] = 1, ["fs.watch"] = 3,
 	["path.dirname"] = 1, ["path.basename"] = 1, ["path.extension"] = 1, ["path.absolute"] = 1,
 	["env.get"] = 1, ["env.all"] = 0,
 	["json.encode"] = 2, ["json.decode"] = 1, ["json.object"] = 0,
@@ -456,7 +454,51 @@ local function handle(raw, name, methods)
 	return object
 end
 
-module.fs = guard(native.fs, "fs")
+-- The functions of `fs` that read or change the disk wait: the task that asked is held, and the app goes
+-- on. Each has `(path, options)` as it is told in the reference; a job that is given up on (the task
+-- was cancelled, or the wait timed out) is left and what it says after is dropped.
+local FS_WAITS = {
+	read = 2, write = 3, append = 2, create = 2, rename = 3, writable = 1, access = 2, list = 2, stat = 1,
+	lstat = 1, exists = 1, same = 2, mkdir = 2, remove = 2, readlink = 1, symlink = 3, link = 3,
+	realpath = 1, chmod = 2, touch = 2, temp_dir = 1, temp_file = 1, space = 1,
+}
+
+module.fs = {}
+for name, start in pairs(native.fs) do
+	local full = "fs." .. name
+	local most = FS_WAITS[name]
+	if most then
+		module.fs[name] = function(...)
+			local count = select("#", ...)
+			if count > most then
+				too_many(full, most, 2)
+			end
+			local args = { ... }
+			local id, started, raised = nil, true, nil
+			local result, failure = suspend(function(done)
+				started, raised = pcall(function()
+					id = start(done, table.unpack(args, 1, count))
+				end)
+				if not started then
+					done()
+				end
+			end, function()
+				if id then
+					native.work_cancel(id)
+				end
+			end)
+			if not started then
+				error(translated(raised, full), 2)
+			end
+			if failure then
+				error(translated(failure, full), 2)
+			end
+			return result
+		end
+	else
+		module.fs[name] = guarded(start, full, ARITY[full])
+	end
+end
 -- fs.watch gives a table with `:stop()` and `:active()`; the system tells, nothing is polled.
 do
 	local watch = guarded(native.watch, "fs.watch", 3)

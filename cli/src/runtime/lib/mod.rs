@@ -30,7 +30,7 @@ fn fail(what: &str, path: impl AsRef<Path>, why: &std::io::Error) -> mlua::Error
 /// The table the prelude is given: the functions it builds the module from.
 pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     let native = lua.create_table()?;
-    native.set("fs", fs::natives(lua, &core.world)?)?;
+    native.set("fs", fs::natives(lua, core)?)?;
     native.set("path", path::natives(lua, &core.world)?)?;
     native.set("env", env::natives(lua, &core.world)?)?;
     native.set("json", json::natives(lua)?)?;

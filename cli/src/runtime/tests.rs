@@ -712,7 +712,7 @@ fn a_file_is_created_only_where_nothing_is_and_a_link_is_never_followed() {
         print(fs.exists(path.join(dir, "new")), fs.exists(path.join(dir, "renamed")))
         print(fs.writable(path.join(dir, "kept")), fs.writable(path.join(dir, "nowhere")))
         local links = {{}}
-        for _, entry in ipairs(fs.list(dir)) do links[#links + 1] = entry.name .. ":" .. entry.kind .. ":" .. tostring(entry.link) end
+        for _, entry in ipairs(fs.list(dir)) do links[#links + 1] = entry.name .. ":" .. entry.kind .. ":" .. tostring(entry.kind_at) end
         print(table.concat(links, " "))
     "#
     );
@@ -721,7 +721,7 @@ fn a_file_is_created_only_where_nothing_is_and_a_link_is_never_followed() {
     assert_eq!(exit, Exit::Done(0), "{printed}");
     assert_eq!(
         printed,
-        "0\nfalse\nfalse\nfalse\nkeep me\nfalse\ttrue\ntrue\tfalse\ndangling:other:true kept:file:false renamed:file:false\n"
+        "0\nfalse\nfalse\nfalse\nkeep me\nfalse\ttrue\ntrue\tfalse\ndangling:link:nil kept:file:nil renamed:file:nil\n"
     );
 }
 
@@ -1757,7 +1757,7 @@ fn a_mistake_of_the_one_who_calls_is_words_that_name_the_function_and_the_line()
             print(type(err), (string.gsub(tostring(err), "\n.*", "")))
         end
         why(function() pencere.serve({ titel = "x" }) end)
-        why(function() pencere.fs.read("a", "b") end)
+        why(function() pencere.fs.read("a", {}, "b") end)
         why(function() pencere.fs.read({}) end)
         why(function() pencere.fs.remove("/yok", { recurse = true }) end)
         why(function() pencere.process.run({ argv = { "true" }, timout = 1 }) end)
@@ -1770,7 +1770,7 @@ fn a_mistake_of_the_one_who_calls_is_words_that_name_the_function_and_the_line()
     let lines: Vec<&str> = printed.lines().collect();
     for (line, words) in lines.iter().zip([
         "string\tapp.lua:7: serve: `titel` is not an option of it",
-        "string\tapp.lua:8: fs.read: takes at most 1 argument",
+        "string\tapp.lua:8: fs.read: takes at most 2 arguments",
         "string\tapp.lua:9: fs.read: bad argument",
         "string\tapp.lua:10: fs.remove: `recurse` is not an option of it",
         "string\tapp.lua:11: process.run: `timout` is not an option of it",
@@ -2625,4 +2625,240 @@ fn a_file_the_view_gives_up_receiving_leaves_no_part_behind() {
         .map(|entry| entry.file_name())
         .collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+// ---- fs: it waits, it keeps what it must, and it says what a file is ------------------------------------
+
+/// Runs `source` with `@DIR@` the path of a directory of its own, which is emptied before and removed after.
+fn run_in(name: &str, source: &str) -> (Exit, String) {
+    let dir = directory(name);
+    let (exit, printed) = run(&source.replace("@DIR@", dir.to_str().expect("text")));
+    let _ = std::fs::remove_dir_all(&dir);
+    (exit, printed)
+}
+
+#[test]
+fn a_path_that_does_not_answer_holds_the_task_that_asked_and_is_left_when_the_wait_times_out() {
+    let dir = directory("fs-fifo");
+    let fifo = dir.join("pipe");
+    let c_path = std::ffi::CString::new(fifo.to_str().expect("text")).expect("a path");
+    // SAFETY: a path of ours; the call makes a named pipe there.
+    assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local task, time, fs = pencere.task, pencere.time, pencere.fs
+        local ticks = 0
+        local timer = time.every(0.02, function() ticks = ticks + 1 end)
+        -- Opening a pipe nobody writes to waits: it holds this task and not the others.
+        local ok, err = pcall(task.timeout, 0.3, fs.read, {fifo:?})
+        print(ok, err.code, ticks > 5)
+        timer:stop()
+    "#,
+        fifo = fifo.to_str().expect("text")
+    ));
+    // The thread that was left is let go: a writer opens the other end.
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let _ = std::fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&fifo);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "false\ttimeout\ttrue\n");
+}
+
+#[test]
+fn a_rename_onto_a_name_that_is_taken_is_exists_and_leaves_both_files_where_they_were() {
+    let (exit, printed) = run_in(
+        "fs-rename",
+        r#"
+        local pencere = require("pencere")
+        local fs = pencere.fs
+        local a, b = "@DIR@/a", "@DIR@/b"
+        fs.mkdir("@DIR@")
+        fs.write(a, "A")
+        fs.write(b, "B")
+        local ok, err = pcall(fs.rename, a, b)
+        print(ok, err.code, err.path, fs.read(a), fs.read(b))
+        fs.rename(a, b, { replace = true })
+        print(fs.exists(a), fs.read(b))
+    "#,
+    );
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let mut lines = printed.lines();
+    let first = lines.next().expect("a line");
+    assert!(first.starts_with("false\texists\t"), "{printed}");
+    assert!(first.ends_with("/b\tA\tB"), "{printed}");
+    assert_eq!(lines.next(), Some("false\tA"));
+}
+
+#[test]
+fn a_write_that_is_cancelled_before_it_is_whole_leaves_the_old_file_and_no_part() {
+    let (exit, printed) = run_in(
+        "fs-cancelled-write",
+        r#"
+        local pencere = require("pencere")
+        local task, time, fs = pencere.task, pencere.time, pencere.fs
+        fs.mkdir("@DIR@")
+        fs.write("@DIR@/target", "old")
+        local big = string.rep("x", 128 * 1024 * 1024)
+        local ok, err = pcall(task.timeout, 0.005, fs.write, "@DIR@/target", big, { sync = true })
+        print(ok, err.code, fs.read("@DIR@/target"))
+        -- The thread that was left sees that it is not wanted and removes its part.
+        time.sleep(1)
+        local names = {}
+        for _, entry in ipairs(fs.list("@DIR@")) do
+            names[#names + 1] = entry.name .. (fs.is_part(entry.name) and "!" or "")
+        end
+        print(table.concat(names, " "))
+    "#,
+    );
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "false\ttimeout\told\ntarget\n");
+}
+
+#[test]
+fn a_write_in_place_keeps_the_inode_and_one_that_is_not_follows_or_replaces_a_link() {
+    let (exit, printed) = run_in(
+        "fs-write",
+        r#"
+        local pencere = require("pencere")
+        local fs = pencere.fs
+        fs.mkdir("@DIR@")
+        local f, l = "@DIR@/f", "@DIR@/l"
+        fs.write(f, "one", { mode = tonumber("640", 8) })
+        local inode = fs.stat(f).inode
+        fs.write(f, "two", { atomic = false })
+        print(fs.stat(f).inode == inode, fs.read(f))
+        fs.write(f, "three")
+        print(fs.stat(f).inode == inode, fs.read(f), fs.stat(f).mode == tonumber("640", 8))
+        fs.symlink(f, l)
+        fs.write(l, "through")
+        print(fs.lstat(l).kind, fs.read(f))
+        fs.write(l, "replaced", { follow = false })
+        print(fs.lstat(l).kind, fs.read(l), fs.read(f))
+    "#,
+    );
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "true\ttwo\nfalse\tthree\ttrue\nlink\tthrough\nfile\treplaced\tthrough\n"
+    );
+}
+
+#[test]
+fn a_listing_gives_the_times_the_mode_and_the_owner_of_each_name_and_a_short_one_does_not() {
+    let (exit, printed) = run_in(
+        "fs-list",
+        r#"
+        local pencere = require("pencere")
+        local fs = pencere.fs
+        fs.mkdir("@DIR@")
+        fs.write("@DIR@/file", "abc", { mode = tonumber("640", 8) })
+        fs.write("@DIR@/.dot", "")
+        fs.symlink("file", "@DIR@/link")
+        local seen = {}
+        for _, entry in ipairs(fs.list("@DIR@")) do seen[entry.name] = entry end
+        local e = seen.file
+        print(e.kind, e.size, e.mode == tonumber("640", 8), type(e.modified), type(e.accessed), e.links, e.owner == pencere.os.username())
+        print(seen.link.kind, seen.link.target, seen.link.kind_at)
+        local plain = fs.list("@DIR@", { stat = false })[1]
+        print(plain.name, plain.kind, plain.size, plain.mode)
+        local followed = {}
+        for _, entry in ipairs(fs.list("@DIR@", { follow = true, hidden = false })) do
+            followed[#followed + 1] = entry.name .. ":" .. entry.kind
+        end
+        print(table.concat(followed, " "))
+    "#,
+    );
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "file\t3\ttrue\tnumber\tnumber\t1\ttrue\nlink\tfile\tfile\n.dot\tfile\tnil\tnil\nfile:file link:file\n"
+    );
+}
+
+#[test]
+fn a_remove_takes_a_link_and_not_what_it_points_at_and_one_that_is_told_to_stop_stops() {
+    let dir = directory("fs-remove");
+    let tree = dir.join("tree");
+    for branch in 0..30 {
+        let branch = tree.join(format!("branch-{branch}"));
+        std::fs::create_dir_all(&branch).expect("a directory");
+        for leaf in 0..100 {
+            std::fs::write(branch.join(format!("leaf-{leaf}")), "").expect("a file");
+        }
+    }
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local fs = pencere.fs
+        local tree, link = {tree:?}, {link:?}
+        fs.symlink(tree, link)
+        local ok, err = pcall(fs.remove, tree)
+        print(ok, err.code)
+        fs.remove(link)
+        print(fs.exists(link), fs.exists(tree))
+        local told = 0
+        local ok, err = pcall(fs.remove, tree, {{ recursive = true, progress = function(p)
+            told = told + 1
+            return false
+        end }})
+        print(ok, err.code, told >= 1, fs.exists(tree))
+        fs.remove(tree, {{ recursive = true }})
+        print(fs.exists(tree))
+    "#,
+        tree = tree.to_str().expect("text"),
+        link = dir.join("link").to_str().expect("text"),
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "false\tnot-empty\nfalse\ttrue\nfalse\tstopped\ttrue\ttrue\nfalse\n"
+    );
+}
+
+#[test]
+fn the_rest_of_fs_makes_reads_and_changes_what_it_says() {
+    let (exit, printed) = run_in(
+        "fs-rest",
+        r#"
+        local pencere = require("pencere")
+        local fs = pencere.fs
+        local dir = "@DIR@"
+        fs.mkdir(dir .. "/a/b", { mode = tonumber("700", 8) })
+        local ok, err = pcall(fs.mkdir, dir .. "/a/b", { exclusive = true })
+        print(ok, err.code, fs.stat(dir .. "/a/b").mode == tonumber("700", 8))
+        fs.write(dir .. "/f", "0123456789")
+        print(fs.read(dir .. "/f", { offset = 3, length = 4 }))
+        fs.append(dir .. "/f", "!")
+        fs.create(dir .. "/c", { mode = tonumber("600", 8) })
+        print(fs.stat(dir .. "/c").mode == tonumber("600", 8), fs.read(dir .. "/f", { offset = 8 }))
+        fs.symlink("f", dir .. "/l")
+        print(fs.readlink(dir .. "/l"), fs.realpath(dir .. "/l") == fs.realpath(dir .. "/f"), fs.same(dir .. "/l", dir .. "/f"))
+        fs.link(dir .. "/f", dir .. "/h")
+        print(fs.stat(dir .. "/f").links, fs.same(dir .. "/h", dir .. "/c"))
+        fs.chmod(dir .. "/f", tonumber("600", 8))
+        print(fs.stat(dir .. "/f").mode == tonumber("600", 8), fs.access(dir .. "/f", "rw"), fs.access(dir .. "/f", "x"), fs.access(dir .. "/none"))
+        fs.touch(dir .. "/t", { modified = 1000, accessed = 2000 })
+        local t = fs.stat(dir .. "/t")
+        print(t.modified, t.accessed, fs.touch ~= nil)
+        local temp = fs.temp_dir("probe-")
+        local file = fs.temp_file()
+        print(fs.stat(temp).kind, fs.stat(file).kind, fs.stat(file).mode == tonumber("600", 8), string.find(temp, "probe-", 1, true) ~= nil)
+        fs.remove(temp)
+        fs.remove(file)
+        local room = fs.space(dir)
+        print(room.total >= room.free, room.free >= room.available, fs.is_part(".x.pencere-part"), fs.is_part("x"))
+    "#,
+    );
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "false\texists\ttrue\n3456\ntrue\t89!\n\
+         f\ttrue\ttrue\n2\tfalse\ntrue\ttrue\tfalse\tfalse\n1000\t2000\ttrue\n\
+         dir\tfile\ttrue\ttrue\ntrue\ttrue\ttrue\tfalse\n"
+    );
 }
