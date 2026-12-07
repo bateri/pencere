@@ -24,6 +24,7 @@ mod sys;
 mod time;
 mod trash;
 mod tree;
+mod ws;
 
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
@@ -51,6 +52,7 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     native.set("sqlite", sqlite::natives(lua, core)?)?;
     native.set("sys", sys::natives(lua, core)?)?;
     native.set("net", net::natives(lua, core)?)?;
+    native.set("ws", ws::natives(lua, core)?)?;
     native.set("os", os::natives(lua, &core.world)?)?;
     native.set("io", io::natives(lua, core)?)?;
     crate::runtime::transfer::natives(lua, core, &native)?;

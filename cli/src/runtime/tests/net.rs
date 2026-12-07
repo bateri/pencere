@@ -80,29 +80,32 @@ fn respond(stream: &mut dyn Duplex, status: u16, headers: &[(&str, &str)], body:
 
 type Handler = Arc<dyn Fn(Request, &mut dyn Duplex) + Send + Sync>;
 
+/// What a server of the tests says to a client that asks for TLS: the repository's certificate.
+pub(super) fn tls_server() -> Arc<rustls::ServerConfig> {
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+    let certs: Vec<CertificateDer<'static>> =
+        CertificateDer::pem_slice_iter(include_bytes!("net-cert.pem"))
+            .collect::<Result<_, _>>()
+            .expect("a certificate");
+    let key = PrivateKeyDer::from_pem_slice(include_bytes!("net-key.pem")).expect("a key");
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    Arc::new(
+        rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("versions")
+            .with_no_client_auth()
+            .with_single_cert(certs, key)
+            .expect("a server"),
+    )
+}
+
 /// A server on a port of the loopback interface, which answers each connection with `handler`, as plain
 /// text or (given the test's certificate) as TLS.
 fn serve(secure: bool, handler: Handler) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bound");
     let port = listener.local_addr().expect("an address").port();
-    let tls = secure.then(|| {
-        use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
-        let certs: Vec<CertificateDer<'static>> =
-            CertificateDer::pem_slice_iter(include_bytes!("net-cert.pem"))
-                .collect::<Result<_, _>>()
-                .expect("a certificate");
-        let key = PrivateKeyDer::from_pem_slice(include_bytes!("net-key.pem")).expect("a key");
-        #[allow(deprecated)]
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        Arc::new(
-            rustls::ServerConfig::builder_with_provider(provider)
-                .with_safe_default_protocol_versions()
-                .expect("versions")
-                .with_no_client_auth()
-                .with_single_cert(certs, key)
-                .expect("a server"),
-        )
-    });
+    let tls = secure.then(tls_server);
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let handler = Arc::clone(&handler);

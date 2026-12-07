@@ -127,6 +127,10 @@ pub const FUNCTIONS: &[(&str, &[&str])] = &[
         ],
     ),
     ("net.reachable", &["timeout"]),
+    (
+        "ws.connect",
+        &["ca_file", "headers", "protocols", "timeout"],
+    ),
     ("sys.processes", &["argv"]),
     ("sys.process", &["detail"]),
     ("sys.listening", &["protocol", "uid"]),

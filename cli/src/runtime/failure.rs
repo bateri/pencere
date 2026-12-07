@@ -47,6 +47,7 @@ pub const CODES: &[&str] = &[
     "no-host",
     "refused",
     "tls",
+    "closed",
 ];
 
 /// A failure of the library: what is raised, before it is a table.

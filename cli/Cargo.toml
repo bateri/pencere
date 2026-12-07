@@ -53,6 +53,8 @@ rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled
 ureq = { version = "=3.6.0", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8.5"
+# Web sockets: the framing and the handshake only; the connection (and its TLS) is the runner's own.
+tungstenite = { version = "=0.29.0", default-features = false, features = ["handshake"] }
 # The terminal's own screen for the app's page (feature `terminal`). Neither the code generator nor
 # anything else the page's interpreter needs at run time is in it: the interpreter is compiled by the
 # build (`precompile`), and a PDF in a page is read (`pdf`) because the runner does not know what an

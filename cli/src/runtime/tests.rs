@@ -1299,6 +1299,8 @@ const TABLE_HANDLES: &[(&str, &str)] = &[
     ("Pattern", r#"pencere.regex.new("a")"#),
     ("Hasher", r#"pencere.hash.new("sha256")"#),
     ("Db", r#"pencere.sqlite.open(":memory:")"#),
+    // `{ws}` is the port of a server that is there to be connected to.
+    ("Socket", r#"pencere.ws.connect("ws://127.0.0.1:{ws}/")"#),
     (
         "Doc",
         r#"pencere.pdf.open({ data = "%PDF-1.0\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/MediaBox[0 0 3 3]/Parent 2 0 R>>endobj\ntrailer<</Root 1 0 R>>" })"#,
@@ -1317,6 +1319,9 @@ const TABLE_HANDLES: &[(&str, &str)] = &[
     ("Lock", "pencere.fs.lock(pencere.os.tmpdir())"),
     ("Reading", "pencere.io.read_stdin(function() end)"),
 ];
+
+/// What a handle of a table gives by `__index`, which cannot be listed from Lua: the tests of the handle read it.
+const INDEXED: &[(&str, &[&str])] = &[("Socket", &["closed", "protocol"])];
 
 /// The handles that are the interpreter's own (they cannot be listed from Lua), with the type that
 /// registers their methods and the source it is in.
@@ -1455,9 +1460,15 @@ fn options_type(function: &str) -> String {
 
 /// What the reference and the runner say differently, each as a line that starts with the name.
 fn drift(reference: &str) -> Vec<String> {
+    let port = ws::quiet_server().to_string();
     let handles: String = TABLE_HANDLES
         .iter()
-        .map(|(name, make)| format!("{name} = function() return {make} end,"))
+        .map(|(name, make)| {
+            format!(
+                "{name} = function() return {} end,",
+                make.replace("{ws}", &port)
+            )
+        })
         .collect();
     let script = walk_script(&handles);
     let (exit, printed) = run_files(&[("app.lua", &script), ("reference.lua", reference)]);
@@ -1527,7 +1538,14 @@ fn drift(reference: &str) -> Vec<String> {
     {
         let mut names = line.split(' ');
         let name = names.next().unwrap_or_default();
-        compare(name, names.map(str::to_owned).collect(), "gives");
+        let mut given: Vec<String> = names.map(str::to_owned).collect();
+        given.extend(
+            INDEXED
+                .iter()
+                .filter(|(handle, _)| *handle == name)
+                .flat_map(|(_, keys)| keys.iter().map(|key| (*key).to_owned())),
+        );
+        compare(name, given, "gives");
     }
     for (name, owner, source) in NATIVE_HANDLES {
         compare(name, registered(source, owner), "gives");
@@ -2141,6 +2159,7 @@ fn an_event_a_queue_and_a_backoff_wake_wait_and_space_what_waits_on_them() {
 // ---- calls and topics: a view played by the test --------------------------------------------------
 
 mod net;
+mod ws;
 
 mod talk {
     use std::os::unix::process::ExitStatusExt as _;

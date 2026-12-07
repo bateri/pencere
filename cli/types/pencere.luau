@@ -59,6 +59,7 @@ export type Code =
 	| "no-host"
 	| "refused"
 	| "tls"
+	| "closed"
 
 --- What is raised where a function fails on the machine. `tostring` of it is `message`.
 export type Failure = {
@@ -94,6 +95,7 @@ local sqlite = {}
 local sys = {}
 local http = {}
 local net = {}
+local ws = {}
 local url = {}
 local io = {}
 local text = {}
@@ -120,6 +122,7 @@ pencere.sqlite = sqlite
 pencere.sys = sys
 pencere.http = http
 pencere.net = net
+pencere.ws = ws
 pencere.url = url
 pencere.io = io
 pencere.text = text
@@ -2007,6 +2010,60 @@ export type NetReachableOptions = {
 --- Whether a connection to the door is made within the time (a name that has no address is `false`).
 --- @yields
 function net.reachable(host: string, port: number, options: NetReachableOptions?): boolean
+	return nothing
+end
+
+export type WsConnectOptions = {
+	--- Names and values sent with the opening request (a login, a cookie).
+	headers: { [string]: string }?,
+	--- The protocols the app speaks, in the order it likes them; the server's choice is `socket.protocol`.
+	protocols: { string }?,
+	--- Seconds to make the connection and the handshake: default 30.
+	timeout: number?,
+	--- A PEM file of the certificates `wss` is checked against, instead of the machine's own.
+	ca_file: string?,
+}
+
+--- What a message is: a text, or bytes.
+export type WsMessage = { text: string } | { binary: string }
+
+--- How a connection ended: the code the other side gave (`1000` is an ordinary closing; `1005` is a closing
+--- without a code, `1006` a connection that ended without one) and its reason.
+export type WsClosed = {
+	code: number,
+	reason: string,
+}
+
+--- A web socket. One thread of the runner owns the connection, so any number of tasks may `send` while another
+--- waits to `receive`; pings are answered, and messages are not compressed.
+export type Socket = {
+	--- The protocol the server chose, if it did.
+	protocol: string?,
+	--- `nil` while the connection is open; once it has ended, how it did.
+	closed: WsClosed?,
+	--- Hands a message over: a text (UTF-8), or `{ binary = bytes }`. It does not wait for the message to be sent.
+	--- @error Failure -- `closed` (the connection has ended)
+	--- @error string -- anything that is not a text or `{ binary = bytes }`
+	send: (self: Socket, message: string | { binary: string }) -> (),
+	--- Waits for the next message: `{ text = ... }` or `{ binary = ... }`; `nil` when the connection has ended
+	--- (`socket.closed` says how). With `seconds`, `timeout` when none came in time. A wait that is given up
+	--- leaves the socket open, and what comes is kept for the next `receive`.
+	--- @yields
+	--- @error Failure -- `timeout`, `cancelled`
+	receive: (self: Socket, seconds: number?) -> WsMessage?,
+	--- Sends a ping; the other side's pong is answered by the library and is not a message.
+	--- @error Failure -- `closed`
+	ping: (self: Socket) -> (),
+	--- Begins the closing (`code` 1000 to 1003, 1007 to 1014 or 3000 to 4999, default 1000; `reason` at most 123 bytes)
+	--- and waits until the other side has answered it, or for a few seconds. A socket already closed is left as it is.
+	--- @yields
+	close: (self: Socket, code: number?, reason: string?) -> (),
+}
+
+--- Opens a web socket (`ws://` or `wss://`): the connection, the TLS and the handshake are made off the loop.
+--- @yields
+--- @error Failure -- `no-host`, `refused` (also a server that answers the opening with anything but a web socket), `tls`, `timeout`, `invalid`, `cancelled`
+function ws.connect(url: string, options: WsConnectOptions?): Socket
 	return nothing
 end
 

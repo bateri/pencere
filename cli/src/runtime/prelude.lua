@@ -656,6 +656,43 @@ end
 -- http.request and net.reachable wait: the connection is made, and the body read, off the loop.
 module.http = { request = waiting("http.request", 1, native.net.request) }
 module.net = { reachable = waiting("net.reachable", 3, native.net.reachable) }
+-- ws.connect waits (the connection and the handshake are made off the loop) and gives a socket: `receive` and
+-- `close` wait, `send` and `ping` hand a message over at once; `socket.protocol` is what the server chose and
+-- `socket.closed` is how the connection ended, once it has.
+do
+	local connect = guarded(native.ws.connect, "ws.connect", 2, 3)
+	module.ws = {
+		connect = function(...)
+			local raw = connect(...)
+			waiting("ws.connect", 0, function(done)
+				return raw:opening(done)
+			end, 3)()
+			local socket = handle(raw, "socket", { { "send", 1 }, "ping" })
+			local receive = waiting("socket:receive", 1, function(done, ...)
+				return raw:receiving(done, ...)
+			end, 3)
+			socket.receive = function(_, ...)
+				return receive(...)
+			end
+			local close = waiting("socket:close", 2, function(done, ...)
+				return raw:closing(done, ...)
+			end, 3)
+			socket.close = function(_, ...)
+				return close(...)
+			end
+			return setmetatable(socket, {
+				__index = function(_, key)
+					if key == "protocol" then
+						return raw:protocol()
+					elseif key == "closed" then
+						return raw:closed_state()
+					end
+					return nil
+				end,
+			})
+		end,
+	}
+end
 module.base64 = guard(native.base64, "base64")
 module.hex = guard(native.hex, "hex")
 module.random = guard(native.random, "random")
