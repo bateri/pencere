@@ -7,20 +7,36 @@
 //! the programs running with nobody to read them. This handler asks their groups to end first, and then
 //! ends the app as the signal would have.
 
+use std::ptr;
 use std::sync::Once;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicPtr, Ordering};
 
 /// The signals a terminal sends to end a program, which the app would otherwise be ended by.
 const ENDING: [libc::c_int; 4] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT];
 
-/// How many groups the handler knows. More programs at once than this are not passed the signal.
-const SLOTS: usize = 64;
+/// A group the handler knows: the number of the leader, or 0 where the place is free. The places are
+/// made when there is none free and are never given back, so that a handler, which can only read
+/// atomics, walks a list that only grows; as many programs at once as the app starts are known.
+struct Place {
+    pid: AtomicI32,
+    next: AtomicPtr<Place>,
+}
 
-/// The groups of the programs that have not been seen to end (their leaders' numbers). A handler
-/// can only read atomics, so the list is a fixed one.
-static GROUPS: [AtomicI32; SLOTS] = [const { AtomicI32::new(0) }; SLOTS];
+/// The first place of the list.
+static GROUPS: AtomicPtr<Place> = AtomicPtr::new(ptr::null_mut());
 
 static INSTALLED: Once = Once::new();
+
+/// The places of the list, in the order they were made.
+fn places() -> impl Iterator<Item = &'static Place> {
+    let mut at = GROUPS.load(Ordering::SeqCst);
+    std::iter::from_fn(move || {
+        // SAFETY: a place is made once, leaked and never freed or moved.
+        let place = unsafe { at.as_ref() }?;
+        at = place.next.load(Ordering::SeqCst);
+        Some(place)
+    })
+}
 
 /// A program was started in a group of its own.
 pub fn add(pid: u32) {
@@ -28,9 +44,25 @@ pub fn add(pid: u32) {
     let Ok(pid) = i32::try_from(pid) else {
         return;
     };
-    for slot in &GROUPS {
-        if slot
+    for place in places() {
+        if place
+            .pid
             .compare_exchange(0, pid, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            return;
+        }
+    }
+    let made = Box::into_raw(Box::new(Place {
+        pid: AtomicI32::new(pid),
+        next: AtomicPtr::new(ptr::null_mut()),
+    }));
+    loop {
+        let first = GROUPS.load(Ordering::SeqCst);
+        // SAFETY: `made` was just made and is ours until it is in the list.
+        unsafe { (*made).next.store(first, Ordering::SeqCst) };
+        if GROUPS
+            .compare_exchange(first, made, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
         {
             return;
@@ -43,14 +75,22 @@ pub fn remove(pid: u32) {
     let Ok(pid) = i32::try_from(pid) else {
         return;
     };
-    for slot in &GROUPS {
-        let _ = slot.compare_exchange(pid, 0, Ordering::SeqCst, Ordering::SeqCst);
+    for place in places() {
+        let _ = place
+            .pid
+            .compare_exchange(pid, 0, Ordering::SeqCst, Ordering::SeqCst);
     }
 }
 
+/// Ends the app as the signal would have, after the programs it started were asked to end (what a second
+/// signal does where the first was given to the app to handle).
+pub extern "C" fn die(signal: libc::c_int) {
+    on_ending(signal);
+}
+
 extern "C" fn on_ending(signal: libc::c_int) {
-    for slot in &GROUPS {
-        let pid = slot.load(Ordering::SeqCst);
+    for place in places() {
+        let pid = place.pid.load(Ordering::SeqCst);
         if pid > 0 {
             // The programs are asked to end as the app's end asks them (`SIGTERM`), whichever signal
             // ended the app: a program started in the background of a shell ignores `SIGINT`.

@@ -14,6 +14,7 @@ const SERVE: &[&str] = &[
 /// What `process.spawn` reads.
 const SPAWN: &[&str] = &[
     "argv",
+    "clear_env",
     "cwd",
     "env",
     "input",
@@ -21,12 +22,19 @@ const SPAWN: &[&str] = &[
     "on_exit",
     "on_stderr",
     "on_stdout",
+    "overflow",
     "raw",
     "session",
+    "stderr",
+    "stdin",
+    "stdout",
+    "timeout",
+    "unset",
 ];
 /// What `process.run` reads: `spawn`'s and its own.
 const RUN: &[&str] = &[
     "argv",
+    "clear_env",
     "cwd",
     "env",
     "input",
@@ -34,9 +42,14 @@ const RUN: &[&str] = &[
     "on_exit",
     "on_stderr",
     "on_stdout",
+    "overflow",
     "raw",
     "session",
+    "stderr",
+    "stdin",
+    "stdout",
     "timeout",
+    "unset",
 ];
 const HANDOFF: &[&str] = &["argv", "cwd", "env"];
 const WATCH: &[&str] = &["recursive"];
@@ -71,6 +84,7 @@ pub const FUNCTIONS: &[(&str, &[&str])] = &[
     ("fs.symlink", REPLACE),
     ("fs.link", REPLACE),
     ("fs.touch", &["accessed", "modified"]),
+    ("process.signal", &["started"]),
     ("fs.copy", &["progress", "replace"]),
     ("fs.move", &["progress", "replace"]),
     (

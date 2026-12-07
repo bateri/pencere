@@ -655,17 +655,152 @@ module.time = {
 }
 
 local spawn_raw = guarded(native.spawn, "process.spawn", 1)
-local function spawn(options)
-	local child = spawn_raw(options)
+
+-- A program the app starts. What it adds to the native: `timeout` (the program and what it started are
+-- ended by force when it is up), `child:wait`, and the calls that wait (`write`, `close`, `read`). Where the
+-- output is a pipe it is given to a handler that holds each piece until `child:read` has taken it, so that
+-- a program that says more than the app reads waits to say it.
+local function spawn(options, ...)
+	limit("process.spawn", 1, ...)
+	if type(options) ~= "table" then
+		error("process.spawn takes a table: { argv = {...}, ... }", 2)
+	end
+	local timeout = options.timeout
+	if timeout ~= nil and (type(timeout) ~= "number" or timeout ~= timeout or timeout < 0) then
+		error("process.spawn: `timeout` is a number of seconds, not less than 0", 2)
+	end
+	local spec = {}
+	for key, value in pairs(options) do
+		if key ~= "timeout" then
+			spec[key] = value
+		end
+	end
+	local state = { exited = false, timed_out = false, waiting = {} }
+	local pipe = nil
+	if spec.stdout == "pipe" then
+		pipe = {}
+		spec.on_stdout = function(piece)
+			pipe.buffer = piece
+			local waiting_reader = pipe.waiting
+			pipe.waiting = nil
+			if waiting_reader then
+				waiting_reader()
+			end
+			-- Held until the reader has taken it all (it may have, already, if it ran at once).
+			if pipe.buffer ~= nil then
+				suspend(function(done)
+					pipe.release = done
+				end)
+			end
+		end
+	end
+	local user_exit = spec.on_exit
+	local timer = nil
+	spec.on_exit = function(code, signal, overflowed)
+		state.exited = true
+		state.code, state.signal = code, signal
+		if timer then
+			timer:cancel()
+		end
+		if pipe and pipe.waiting then
+			local waiting_reader = pipe.waiting
+			pipe.waiting = nil
+			waiting_reader()
+		end
+		local waiters = state.waiting
+		state.waiting = {}
+		for _, waiter in ipairs(waiters) do
+			waiter()
+		end
+		if user_exit then
+			user_exit(code, signal, overflowed, state.timed_out)
+		end
+	end
+	local child = spawn_raw(spec)
+	if timeout then
+		timer = guarded(native.after, "process.spawn")(timeout, function()
+			state.timed_out = true
+			child:kill("KILL")
+		end)
+	end
 	local object = handle(child, "child", { { "kill", 1 }, "alive" })
 	object.pid = child.pid
+	local function calls(name, most, start)
+		local call = waiting("child:" .. name, most, start, 3)
+		object[name] = function(_, ...)
+			return call(...)
+		end
+	end
+	calls("write", 1, function(done, data)
+		return child:write(done, data)
+	end)
+	calls("close", 0, function(done)
+		return child:close(done)
+	end)
+	object.wait = function(_, ...)
+		limit("child:wait", 0, ...)
+		while not state.exited do
+			suspend(function(done)
+				state.waiting[#state.waiting + 1] = done
+			end)
+		end
+		return { code = state.code, signal = state.signal }
+	end
+	object.read = function(_, n, ...)
+		limit("child:read", 1, ...)
+		if not pipe then
+			error('child:read: the program was not started with `stdout = "pipe"`', 2)
+		end
+		if n ~= nil and (type(n) ~= "number" or n ~= n or n < 1) then
+			error("child:read: the argument is a number of bytes, 1 or more", 2)
+		end
+		while true do
+			local piece = pipe.buffer
+			if piece then
+				if n and #piece > n then
+					pipe.buffer = string.sub(piece, n + 1)
+					return string.sub(piece, 1, n)
+				end
+				pipe.buffer = nil
+				local release = pipe.release
+				pipe.release = nil
+				if release then
+					release()
+				end
+				return piece
+			end
+			if state.exited then
+				return nil
+			end
+			suspend(function(done)
+				pipe.waiting = done
+			end)
+		end
+	end
 	return object
+end
+
+-- The text of what a program said: made valid, and with one final line end taken off (what `echo` adds);
+-- with `raw` it is exactly what was written.
+local function said(parts, raw)
+	local whole = table.concat(parts)
+	if raw then
+		return whole
+	end
+	whole = (module.text.lossy(whole))
+	if string.sub(whole, -2) == "\r\n" then
+		return string.sub(whole, 1, -3)
+	end
+	if string.sub(whole, -1) == "\n" then
+		return string.sub(whole, 1, -2)
+	end
+	return whole
 end
 
 module.process = {
 	spawn = spawn,
-	-- run waits for the program: it is `spawn`ed with its lines gathered, and `timeout` ends it (and what it
-	-- started) with KILL.
+	-- run waits for the program (not for what it left running): it is `spawn`ed with its output gathered
+	-- whole, and `timeout` ends it (and what it started) with KILL.
 	run = function(options, ...)
 		limit("process.run", 1, ...)
 		if type(options) ~= "table" then
@@ -674,38 +809,66 @@ module.process = {
 		check_options("process.run", options)
 		local spec = {}
 		for key, value in pairs(options) do
-			if type(key) == "string" and key ~= "timeout" then
+			if type(key) == "string" then
 				spec[key] = value
 			end
 		end
 		if spec.argv == nil then
 			spec.argv = options
 		end
-		local out, err = {}, {}
-		local timer, timed_out = nil, false
-		local child, overflowed = nil, false
-		-- The time it may take is checked before the program is started.
-		if options.timeout ~= nil then
-			timer = guarded(native.after, "process.run")(options.timeout, function()
-				timed_out = true
-				if child then
-					child:kill("KILL")
-				end
-			end)
+		if spec.stdout == "pipe" or spec.stderr == "pipe" then
+			error("process.run waits for the program to end: its output is read by `process.spawn` with `stdout = \"pipe\"`", 2)
 		end
-		local function collect(into, forward)
-			return function(line)
-				into[#into + 1] = line
-				if forward then
-					forward(line)
+		local out, err = {}, {}
+		-- The output is gathered in pieces as it comes; the handlers of the app are given lines.
+		local function gather(into, forward)
+			local rest = ""
+			local function handler(piece)
+				into[#into + 1] = piece
+				if not forward then
+					return
+				end
+				if options.raw then
+					forward(piece)
+					return
+				end
+				rest = rest .. piece
+				local from = 1
+				while true do
+					local at = string.find(rest, "\n", from, true)
+					if not at then
+						break
+					end
+					forward(string.sub(rest, from, at - 1))
+					from = at + 1
+				end
+				rest = string.sub(rest, from)
+			end
+			local function flush()
+				if forward and not options.raw and rest ~= "" then
+					local last = rest
+					rest = ""
+					forward(last)
 				end
 			end
+			return handler, flush
 		end
-		spec.on_stdout = collect(out, options.on_stdout)
-		spec.on_stderr = collect(err, options.on_stderr)
+		local flush_out, flush_err = function() end, function() end
+		if spec.stdout == nil or spec.stdout == "lines" or spec.stdout == "raw" then
+			spec.stdout = "raw"
+			spec.on_stdout, flush_out = gather(out, options.on_stdout)
+		end
+		if spec.stderr == nil or spec.stderr == "lines" or spec.stderr == "raw" then
+			spec.stderr = "raw"
+			spec.on_stderr, flush_err = gather(err, options.on_stderr)
+		end
+		local child, overflowed, timed_out = nil, false, false
 		local code, signal = suspend(function(done)
-			spec.on_exit = function(code, signal, over)
+			spec.on_exit = function(code, signal, over, timed)
 				overflowed = over == true
+				timed_out = timed == true
+				flush_out()
+				flush_err()
 				if options.on_exit then
 					options.on_exit(code, signal)
 				end
@@ -713,17 +876,11 @@ module.process = {
 			end
 			local started, made = pcall(spawn, spec)
 			if not started then
-				if timer then
-					timer:cancel()
-				end
 				error(made, 0)
 			end
 			child = made
 		end, function(settled)
 			-- Cancelled: the program is asked to end, and made to a moment later.
-			if timer then
-				timer:cancel()
-			end
 			if child then
 				child:kill("TERM")
 				local kill = native.after(0.4, function()
@@ -733,19 +890,65 @@ module.process = {
 				kill:cancel()
 			end
 		end)
-		if timer then
-			timer:cancel()
-		end
-		local joint = options.raw and "" or "\n"
 		return {
 			code = code,
 			signal = signal,
 			timed_out = timed_out,
 			overflowed = overflowed,
 			ok = code == 0 and not overflowed,
-			stdout = table.concat(out, joint),
-			stderr = table.concat(err, joint),
+			stdout = said(out, options.raw),
+			stderr = said(err, options.raw),
 		}
+	end,
+	which = guarded(native.process.which, "process.which", 1),
+	-- The words of a command line for a shell, each quoted if it needs it.
+	quote = function(argv, ...)
+		limit("process.quote", 1, ...)
+		if type(argv) ~= "table" then
+			error("process.quote takes a list of strings", 2)
+		end
+		local words = {}
+		for index, word in ipairs(argv) do
+			if type(word) ~= "string" then
+				error("process.quote: item " .. index .. " is not a string", 2)
+			end
+			if word ~= "" and string.find(word, "^[%w_@%%+=:,./-]+$") then
+				words[#words + 1] = word
+			else
+				words[#words + 1] = "'" .. (string.gsub(word, "'", "'\\''")) .. "'"
+			end
+		end
+		return table.concat(words, " ")
+	end,
+	pid = native.process.pid,
+	exe = native.process.exe,
+	signal = function(pid, signal, options, ...)
+		limit("process.signal", 3, ...)
+		if options ~= nil then
+			if type(options) ~= "table" then
+				error("process.signal: the third argument is a table: { started = seconds }", 2)
+			end
+			check_options("process.signal", options)
+		end
+		return guarded(native.process.signal, "process.signal")(pid, signal, options and options.started)
+	end,
+	priority = guarded(native.process.priority, "process.priority", 2),
+	-- A function that is called when the app is sent the signal ("term", "hup" or "int"): the first one is the
+	-- app's to answer, a second of the same kind ends the app at once.
+	on_signal = function(name, fn, ...)
+		limit("process.on_signal", 2, ...)
+		if type(fn) ~= "function" then
+			error("process.on_signal: the second argument is the function to call", 2)
+		end
+		local id = guarded(native.process.on_signal, "process.on_signal")(name, fn)
+		return handle({
+			stop = function()
+				return native.process.signal_off(id)
+			end,
+			active = function()
+				return native.process.signal_on(id)
+			end,
+		}, "signal", { "stop", "active" })
 	end,
 }
 

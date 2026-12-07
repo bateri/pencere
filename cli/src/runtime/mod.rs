@@ -11,6 +11,7 @@ mod options;
 mod pattern;
 mod process;
 mod serve;
+mod signals;
 mod stdin;
 mod text;
 mod transfer;

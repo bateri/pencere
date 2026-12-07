@@ -810,7 +810,13 @@ fn on_served(core: &Core, lua: &Lua, result: Result<Outcome, pencere::Error>) {
         Ok(outcome) => {
             core.status.set(i32::from(outcome.shell_status()));
             match outcome_table(lua, &outcome) {
-                Ok(table) => (Value::Table(table), Value::Nil),
+                Ok(table) => {
+                    // A signal that ended the view is the app's too: what it asked to be called on it is.
+                    if let Ok(Some(signal)) = table.get::<Option<i32>>("signal") {
+                        super::signals::dispatch(core, signal);
+                    }
+                    (Value::Table(table), Value::Nil)
+                }
                 Err(why) => (Value::Nil, text(lua, &why.to_string())),
             }
         }

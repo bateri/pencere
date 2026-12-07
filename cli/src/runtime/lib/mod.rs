@@ -14,6 +14,7 @@ mod io;
 mod json;
 mod os;
 mod path;
+mod process;
 mod time;
 mod trash;
 mod tree;
@@ -34,6 +35,7 @@ fn fail(what: &str, path: impl AsRef<Path>, why: &std::io::Error) -> mlua::Error
 pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     let native = lua.create_table()?;
     native.set("fs", fs::natives(lua, core)?)?;
+    native.set("process", process::natives(lua, core)?)?;
     native.set("path", path::natives(lua, &core.world)?)?;
     native.set("env", env::natives(lua, &core.world)?)?;
     native.set("json", json::natives(lua)?)?;

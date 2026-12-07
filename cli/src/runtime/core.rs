@@ -157,6 +157,11 @@ pub struct Child {
     /// then no longer waited for: a program it started that went into a group of its own keeps a
     /// pipe open, and the app must not wait for that.
     pub killed_at: Option<Instant>,
+    /// What the program says over `limit` is dropped and the program goes on (`overflow = "cut"`).
+    pub cut: bool,
+    /// When the program was seen to have ended while something it started still held a pipe: what is in
+    /// the pipes is given a moment and the app is told then, not when that something ends.
+    pub exited_at: Option<Instant>,
 }
 
 impl Child {
@@ -227,6 +232,8 @@ pub struct Core {
     pub sub_ends: RefCell<HashMap<u64, Vec<Function>>>,
     /// The directories being watched, by number: what to call, and the watch itself.
     pub watches: RefCell<HashMap<u64, (Function, super::watch::Watcher)>>,
+    /// The functions the app asked to be called when a signal comes (`process.on_signal`).
+    pub signals: RefCell<Vec<super::signals::Hook>>,
     /// The files being moved with the view, by number.
     pub transfers: RefCell<super::transfer::Transfers>,
     /// The jobs that run off the loop, by number.
@@ -281,6 +288,7 @@ impl Core {
             serve: RefCell::new(None),
             sub_ends: RefCell::new(HashMap::new()),
             watches: RefCell::new(HashMap::new()),
+            signals: RefCell::new(Vec::new()),
             transfers: RefCell::new(HashMap::new()),
             jobs: RefCell::new(HashMap::new()),
             call_cancels: RefCell::new(HashMap::new()),
@@ -460,6 +468,7 @@ impl Core {
         }];
         let mut watched: Vec<(u64, bool)> = Vec::new();
         let mut reaping = false;
+        let mut watching_children = false;
         for child in self.children.borrow().iter() {
             for (stream, is_err) in [(&child.stdout, false), (&child.stderr, true)] {
                 // A stream whose handler has not caught up is not read: what it says waits in the pipe,
@@ -473,10 +482,30 @@ impl Core {
                     watched.push((child.id, is_err));
                 }
             }
-            if (!child.stdout.open && !child.stderr.open) || child.killed_at.is_some() {
+            // A program is looked for ending when its pipes are closed, and also when they are not: one that
+            // started another that keeps them open has ended all the same.
+            if (!child.stdout.open && !child.stderr.open)
+                || child.killed_at.is_some()
+                || child.exited_at.is_some()
+            {
                 reaping = true;
             }
+            watching_children = true;
         }
+        // The signals the app asked for are told by a descriptor.
+        let signalled = if self.signals.borrow().is_empty() {
+            None
+        } else {
+            super::signals::watched()
+        };
+        let signal_at = signalled.map(|fd| {
+            fds.push(libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            });
+            fds.len() - 1
+        });
         // Standard input is the last descriptor, after the processes' pipes.
         let reading = super::stdin::watched(self);
         if let Some(fd) = reading {
@@ -497,6 +526,8 @@ impl Core {
         if reaping {
             // A process that closed its pipes is waited for by looking; there is nothing to poll.
             timeout = timeout.min(Duration::from_millis(15));
+        } else if watching_children {
+            timeout = timeout.min(Duration::from_millis(50));
         }
         let millis = i32::try_from(timeout.as_millis() + 1).unwrap_or(i32::MAX);
         // SAFETY: polls descriptors that are ours and alive for the call.
@@ -514,6 +545,9 @@ impl Core {
             if self.exit().is_some() {
                 return;
             }
+        }
+        if signal_at.is_some_and(|at| fds.get(at).is_some_and(|pollfd| pollfd.revents != 0)) {
+            super::signals::told(self);
         }
         for (pollfd, (id, is_err)) in fds.iter().skip(1).zip(&watched) {
             if pollfd.revents != 0 {
@@ -553,6 +587,7 @@ impl Core {
                 produced,
                 overflowed,
                 killed_at,
+                cut,
                 ..
             } = child;
             let (stream, other) = if is_err {
@@ -583,7 +618,12 @@ impl Core {
                         let room = limit.saturating_sub(*produced);
                         if piece.len() > room {
                             piece = piece.get(..room).unwrap_or_default();
-                            ended_for_size = true;
+                            if *cut {
+                                // The program goes on and is not heard past the limit.
+                                *overflowed = true;
+                            } else {
+                                ended_for_size = true;
+                            }
                         }
                     }
                     *produced += piece.len();
@@ -727,17 +767,26 @@ impl Core {
         {
             let mut children = self.children.borrow_mut();
             children.retain_mut(|child| {
+                // A program that ended while something it started holds a pipe is told of after a moment, as
+                // one that was ended by force: it is its own end the app waits for.
+                let status = child.process.try_wait();
+                if matches!(status, Ok(Some(_))) {
+                    child.exited_at.get_or_insert_with(Instant::now);
+                }
                 let waiting_for_streams = child.stdout.open
                     || child.stderr.open
                     || child.stdout.pending()
                     || child.stderr.pending();
                 let given_up = child
                     .killed_at
-                    .is_some_and(|at| at.elapsed() >= KILLED_GRACE);
+                    .is_some_and(|at| at.elapsed() >= KILLED_GRACE)
+                    || child
+                        .exited_at
+                        .is_some_and(|at| at.elapsed() >= KILLED_GRACE);
                 if waiting_for_streams && !given_up {
                     return true;
                 }
-                match child.process.try_wait() {
+                match status {
                     Ok(Some(status)) => {
                         use std::os::unix::process::ExitStatusExt as _;
                         super::ending::remove(child.process.id());

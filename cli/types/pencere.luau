@@ -1333,28 +1333,47 @@ end
 export type ProcessSpawnOptions = {
 	--- The program and its arguments; no shell reads them.
 	argv: { string }?,
+	--- Start from an empty environment (`env` is then all it has). Default false.
+	clear_env: boolean?,
+	--- The directory it starts in; one that is not there is `not-found` and names the folder.
 	cwd: string?,
 	--- Added to the environment of the app.
 	env: { [string]: string }?,
-	--- Written to its input, which is then closed.
+	--- Written to its input, which is then closed (with `stdin = "null"`).
 	input: string?,
 	--- Ends a program that says more than this many bytes (line ends included).
 	max_output: number?,
-	--- Called when it ends: its status, the signal that ended it, and whether `max_output` did.
-	on_exit: ((code: number?, signal: string?, overflowed: boolean) -> ())?,
+	--- Called when it ends: its status, the signal that ended it, whether `max_output` did, and whether
+	--- `timeout` did.
+	on_exit: ((code: number?, signal: string?, overflowed: boolean, timed_out: boolean) -> ())?,
 	on_stderr: ((line: string) -> ())?,
 	on_stdout: ((line: string) -> ())?,
-	--- Output that is not text (a list ended by NUL): it comes as written, in pieces and not lines.
+	--- `"end"` ends a program that says more than `max_output` (the default); `"cut"` leaves it running and
+	--- drops what is over, and `overflowed` says it.
+	overflow: string?,
+	--- `stdout = "raw"` and `stderr = "raw"`: output that is not text (a list ended by NUL) comes as
+	--- written, in pieces and not lines.
 	raw: boolean?,
 	--- In a session of its own, which has no controlling terminal: it cannot open `/dev/tty`. Default
 	--- false: in a group of its own.
 	session: boolean?,
+	--- `"lines"` (the default), `"raw"`, `"pipe"` (read with `child:read`), `"discard"` or `"inherit"`
+	--- (the app's own); `stderr` may also be `"stdout"`, which says both to one place.
+	stderr: string?,
+	--- `"null"` (the default: empty, or `input`), `"pipe"` (written by `child:write`) or `"inherit"`.
+	stdin: string?,
+	stdout: string?,
+	--- Ends it, and what it started, after this many seconds.
+	timeout: number?,
+	--- Names taken out of the environment.
+	unset: { string }?,
 }
 
 export type ProcessRunOptions = {
 	--- The list form: `process.run { "docker", "ps" }`.
 	[number]: string,
 	argv: { string }?,
+	clear_env: boolean?,
 	cwd: string?,
 	env: { [string]: string }?,
 	input: string?,
@@ -1362,10 +1381,15 @@ export type ProcessRunOptions = {
 	on_exit: ((code: number?, signal: string?) -> ())?,
 	on_stderr: ((line: string) -> ())?,
 	on_stdout: ((line: string) -> ())?,
+	overflow: string?,
 	raw: boolean?,
 	session: boolean?,
+	stderr: string?,
+	stdin: string?,
+	stdout: string?,
 	--- Ends it, and what it started, after this many seconds.
 	timeout: number?,
+	unset: { string }?,
 }
 
 export type RunResult = {
@@ -1376,7 +1400,8 @@ export type RunResult = {
 	ok: boolean,
 	timed_out: boolean,
 	overflowed: boolean,
-	--- What it said, lines joined with a line end (as written, with `raw`).
+	--- What it said, as written, made valid text and with one final line end taken off; exactly as written
+	--- with `raw`.
 	stdout: string,
 	stderr: string,
 }
@@ -1388,19 +1413,81 @@ export type Child = {
 	--- or a number); whether it was alive to be sent one.
 	kill: (self: Child, signal: (string | number)?) -> boolean,
 	alive: (self: Child) -> boolean,
+	--- Writes to its input (`stdin = "pipe"`); waits for the program to take it.
+	--- @yields
+	--- @error Failure -- `broken-pipe`, `invalid`
+	write: (self: Child, data: string) -> (),
+	--- Closes its input.
+	--- @yields
+	close: (self: Child) -> (),
+	--- Up to `n` bytes of what it says (`stdout = "pipe"`), at least one; nil when it has ended and all was
+	--- read. A program that says more than is read waits to say it.
+	--- @yields
+	read: (self: Child, n: number?) -> string?,
+	--- Waits until it has ended.
+	--- @yields
+	wait: (self: Child) -> { code: number?, signal: number? },
+}
+
+--- What `process.on_signal` gives: `stop` takes the function away and puts back what the signal did.
+export type SignalHook = {
+	stop: (self: SignalHook) -> boolean,
+	active: (self: SignalHook) -> boolean,
+}
+
+export type ProcessSignalOptions = {
+	--- Seconds since 1970 that the process began: only a process that began then is signalled, so that a
+	--- number that was taken again by another program is not.
+	started: number?,
 }
 
 --- Starts a program in a group of its own, so that what is sent to it reaches everything it started;
---- its output comes a line at a time.
+--- its output comes a line at a time. Everything that is wrong with the options is told before it starts.
 --- @error Failure -- `not-found`, `denied`, `io`
 function process.spawn(options: ProcessSpawnOptions): Child
 	return nothing
 end
 
---- Runs a program and waits for it; the app's other work goes on meanwhile.
+--- Runs a program and waits for it, not for what it left running; the app's other work goes on meanwhile.
 --- @yields
---- @error Failure -- `not-found`, `denied`, `io`
+--- @error Failure -- `not-found`, `denied`, `io`, `cancelled`
 function process.run(options: ProcessRunOptions | { string }): RunResult
+	return nothing
+end
+
+--- The path of the program a name stands for, found as the app's `PATH` says; nil where there is none.
+function process.which(name: string): string?
+	return nothing
+end
+
+--- The words of a command line, each quoted for a shell if it needs it.
+function process.quote(argv: { string }): string
+	return nothing
+end
+
+--- The number of this process.
+process.pid = 0
+
+--- The path of the program that is running (the runner).
+process.exe = ""
+
+--- Sends a signal to one process; whether it was there. With `started` it is sent only if the process began
+--- then. A group is not a process: a number under 2 is a mistake.
+--- @error Failure -- `denied`, `io`
+function process.signal(pid: number, signal: (string | number), options: ProcessSignalOptions?): boolean
+	return false
+end
+
+--- The nice value of a process, or sets it.
+--- @error Failure -- `not-found`, `denied`, `io`
+function process.priority(pid: number, nice: number?): number
+	return 0
+end
+
+--- Calls the function when the app is sent the signal (`"term"`, `"hup"`, `"int"`, `"usr1"` or `"usr2"`), with its name. The
+--- first signal is the app's to answer; where a view is served it ends it (`ended = "signal"`) and the lines
+--- after `serve` run; a second signal of the kind ends the app at once.
+function process.on_signal(name: string, fn: (name: string) -> ()): SignalHook
 	return nothing
 end
 

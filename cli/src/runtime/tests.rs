@@ -1303,6 +1303,10 @@ const TABLE_HANDLES: &[(&str, &str)] = &[
         "pencere.fs.watch(pencere.os.tmpdir(), function() end)",
     ),
     ("Child", r#"pencere.process.spawn({ argv = { "true" } })"#),
+    (
+        "SignalHook",
+        r#"pencere.process.on_signal("usr1", function() end)"#,
+    ),
     ("File", r#"pencere.fs.open("/dev/null")"#),
     ("Lock", "pencere.fs.lock(pencere.os.tmpdir())"),
     ("Reading", "pencere.io.read_stdin(function() end)"),
@@ -3279,5 +3283,98 @@ fn an_open_file_reads_lines_writes_and_seeks_and_a_lock_is_held_until_it_is_let_
     assert_eq!(
         printed,
         "14\t14\ninvalid\nexists\none\ttwo\tth\tree\tnil\n4\ttwo\none|t\ntrue\tfalse\nfirst second\nfalse\ttimeout\n"
+    );
+}
+
+// ---- process: what it says whole, what it takes, what it is signalled by -----------------------------
+
+#[test]
+fn run_gives_what_the_program_said_whole_and_returns_when_the_program_ends_not_what_it_left_running()
+ {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local process, time = pencere.process, pencere.time
+        -- One line of 3 MiB, with no line end: it comes whole.
+        local big = process.run { "sh", "-c", "head -c 3145728 /dev/zero | tr '\\0' x" }
+        print(#big.stdout, big.ok, big.stdout:sub(1, 3))
+        -- One final line end is taken off, and only one; what is not text is made text, and `raw` is as written.
+        local lines = process.run { "sh", "-c", "printf 'a\\n\\nb\\n\\n'; printf '\\377' 1>&2" }
+        print((lines.stdout:gsub("\n", "|")), lines.stderr == "\239\191\189")
+        local raw = process.run { "sh", "-c", "printf 'a\\n\\n'", raw = true }
+        print((raw.stdout:gsub("\n", "|")))
+        -- It does not wait for what the program started and left running.
+        local began = time.monotonic()
+        local left = process.run { "sh", "-c", "sleep 2 & echo started" }
+        print(left.stdout, left.code, time.monotonic() - began < 1.5)
+        -- A program that is not there, and a folder that is not there.
+        local missing = select(2, pcall(process.run, { "pencere-no-such-program" }))
+        print(missing.code)
+        local nowhere = select(2, pcall(process.run, { "true", cwd = "/pencere/no/such/folder" }))
+        print(nowhere.code, nowhere.message:find("/pencere/no/such/folder", 1, true) ~= nil)
+        -- A wrong option is told before anything starts.
+        print((select(2, pcall(process.run, { "true", stdout = "everywhere" }))):find("stdout", 1, true) ~= nil)
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "3145728\ttrue\txxx\na||b|\ttrue\na||\nstarted\t0\ttrue\nnot-found\nnot-found\ttrue\ntrue\n"
+    );
+}
+
+#[test]
+fn a_program_that_is_fed_by_write_and_read_by_read_and_one_that_says_too_much_that_is_cut() {
+    let (exit, printed) = run(&r#"
+        local pencere = require("pencere")
+        local process = pencere.process
+        local child = process.spawn { argv = { "cat" }, stdin = "pipe", stdout = "pipe" }
+        child:write("hello\n")
+        print((child:read():gsub("\n", "|")))
+        child:write("more")
+        child:close()
+        print(child:read(2), child:read(), child:read())
+        local ended = child:wait()
+        print(ended.code, ended.signal)
+        print((select(2, pcall(child.write, child, "late"))).code)
+        -- Both streams to one place, from an environment of its own.
+        local merged = process.run { "sh", "-c", "echo out; echo err 1>&2; echo ${KEPT:-none} ${GONE:-none}", stderr = "stdout",
+            clear_env = true, env = { KEPT = "yes", GONE = "no", PATH = os_path }, unset = { "GONE" } }
+        print((merged.stdout:gsub("\n", "|")))
+        -- `cut` leaves the program running and drops what is over; the default ends it.
+        local cut = process.run { "sh", "-c", "head -c 100000 /dev/zero | tr '\\0' x; echo after > /dev/null", max_output = 10, overflow = "cut" }
+        print(#cut.stdout, cut.overflowed, cut.ok, cut.code, cut.signal)
+        local ended_for_it = process.run { "sh", "-c", "head -c 100000 /dev/zero | tr '\\0' x; sleep 5", max_output = 10 }
+        print(#ended_for_it.stdout, ended_for_it.overflowed, ended_for_it.signal)
+        local late = process.run { "sleep", "5", timeout = 0.1 }
+        print(late.timed_out, late.signal)
+    "#.replace("os_path", &format!("{:?}", std::env::var("PATH").unwrap_or_default())));
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "hello|\nmo\tre\tnil\n0\tnil\ninvalid\nout|err|yes none\n10\ttrue\tfalse\t0\tnil\n10\ttrue\t9\ntrue\t9\n"
+    );
+}
+
+#[test]
+fn an_app_is_told_of_the_signal_it_asked_for_and_the_rest_of_process_says_what_it_finds() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local process, time = pencere.process, pencere.time
+        local got = {}
+        local hook = process.on_signal("hup", function(name) got[#got + 1] = name end)
+        print(process.signal(process.pid, "hup"))
+        time.sleep(0.2)
+        print(#got, got[1], hook:active())
+        print(hook:stop(), hook:active())
+        -- Only a process that began when it was said to have is signalled.
+        print(process.signal(process.pid, "hup", { started = 1 }))
+        print(process.signal(2 ^ 30, "term"))
+        print(process.which("sh") ~= nil, process.which("pencere-no-such-program"))
+        print(process.quote({ "a b", "it's", "plain", "" }))
+        print(type(process.priority(process.pid)), process.exe ~= "", process.pid > 1)
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "true\n1\thup\ttrue\ntrue\tfalse\nfalse\nfalse\ntrue\tnil\n'a b' 'it'\\''s' plain ''\nnumber\ttrue\ttrue\n"
     );
 }
