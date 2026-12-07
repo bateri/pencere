@@ -69,15 +69,11 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
                 let _ = out.write_all(&prompt.as_bytes());
                 let _ = out.flush();
             }
-            let mut line = Vec::new();
-            let got = io::BufRead::read_until(&mut io::stdin().lock(), b'\n', &mut line)
-                .map_err(|why| fail("io.read_line", "stdin", &why))?;
-            if got == 0 {
+            let Some(line) = crate::runtime::stdin::read_line()
+                .map_err(|why| fail("io.read_line", "stdin", &why))?
+            else {
                 return Ok(Value::Nil);
-            }
-            while matches!(line.last(), Some(b'\n' | b'\r')) {
-                line.pop();
-            }
+            };
             Ok(Value::String(lua.create_string(line)?))
         })?,
     )?;

@@ -196,6 +196,36 @@ pencere.io.write(string.format("%d %s %s\n", seen, pieces > 1 and "pieces" or "p
 }
 
 #[test]
+fn what_a_line_is_read_past_is_what_the_reading_of_the_input_is_given() {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let dir = std::env::temp_dir().join(format!("pencere-stdin-line-{}", std::process::id()));
+    let app = built(
+        &dir,
+        "liner",
+        r#"local pencere = require("pencere")
+local line = pencere.io.read_line()
+local rest = ""
+local reading = pencere.io.read_stdin(function(bytes) rest ..= bytes end)
+reading:wait()
+pencere.io.write(line .. "|" .. rest)
+"#,
+    );
+    let mut reader = Command::new(&app)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the app runs");
+    let mut input = reader.stdin.take().expect("its input");
+    input.write_all(b"first\nsecond\nthird\n").expect("written");
+    drop(input);
+    let output = reader.wait_with_output().expect("it ends");
+    let said = String::from_utf8_lossy(&output.stdout).into_owned();
+    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(said, "first|second\nthird\n");
+}
+
+#[test]
 fn stopping_the_reading_tells_what_writes_the_input_that_it_has_no_reader() {
     use std::io::Write as _;
     use std::process::Stdio;

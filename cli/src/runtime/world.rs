@@ -4,8 +4,28 @@
 //! changes what the others find: the process's variables and directory are never written.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+/// A clock an app reads in place of the machine's: seconds since 1970, as `time.now` gives them. A
+/// test sets one to put the time its app finds where the test wants it.
+#[derive(Clone)]
+pub struct Clock(Arc<dyn Fn() -> f64 + Send + Sync>);
+
+impl Clock {
+    pub fn new(now: impl Fn() -> f64 + Send + Sync + 'static) -> Self {
+        Self(Arc::new(now))
+    }
+}
+
+impl fmt::Debug for Clock {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str("Clock")
+    }
+}
 
 /// The environment an app runs in when it is not the process's.
 ///
@@ -17,32 +37,86 @@ pub struct Env {
     pub vars: BTreeMap<String, String>,
     /// The directory its relative paths are in, and the programs it runs start in.
     pub cwd: PathBuf,
+    /// The clock it reads; the machine's where there is none.
+    pub clock: Option<Clock>,
+    /// What `os.hostname` says; the machine's own name where there is none.
+    pub hostname: Option<String>,
+    /// What `os.username` says; the process's user where there is none.
+    pub username: Option<String>,
 }
 
 impl Env {
     /// The process's own environment and directory, as they are now: what a layer is laid over.
     pub fn of_process() -> std::io::Result<Self> {
         Ok(Self {
-            // A variable that is not text is not one an app can read.
-            vars: std::env::vars_os()
-                .filter_map(|(name, value)| {
-                    Some((name.into_string().ok()?, value.into_string().ok()?))
-                })
-                .collect(),
+            vars: text_vars(std::env::vars_os()).into_iter().collect(),
             cwd: std::env::current_dir()?,
+            clock: None,
+            hostname: None,
+            username: None,
         })
     }
 }
 
 /// The environment of an app, as the runtime reads it.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct World {
     env: Option<Env>,
+    /// When the app began, on the machine's clock and on the one a test gave it: what
+    /// `time.monotonic` counts from.
+    started: Instant,
+    started_on_clock: f64,
 }
 
 impl World {
     pub fn new(env: Option<Env>) -> Self {
-        Self { env }
+        let started_on_clock = env
+            .as_ref()
+            .and_then(|env| env.clock.as_ref())
+            .map_or(0.0, |clock| (clock.0)());
+        Self {
+            env,
+            started: Instant::now(),
+            started_on_clock,
+        }
+    }
+
+    fn clock(&self) -> Option<&Clock> {
+        self.env.as_ref().and_then(|env| env.clock.as_ref())
+    }
+
+    /// The time, in seconds since 1970.
+    pub fn now(&self) -> f64 {
+        match self.clock() {
+            Some(clock) => (clock.0)(),
+            None => SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0.0, |since| since.as_secs_f64()),
+        }
+    }
+
+    /// Seconds since the app began, on a clock that never goes back.
+    pub fn monotonic(&self) -> f64 {
+        match self.clock() {
+            Some(clock) => ((clock.0)() - self.started_on_clock).max(0.0),
+            None => self.started.elapsed().as_secs_f64(),
+        }
+    }
+
+    /// The machine's name, as it calls itself ("" where it cannot be found).
+    pub fn hostname(&self) -> String {
+        match self.env.as_ref().and_then(|env| env.hostname.clone()) {
+            Some(name) => name,
+            None => process_hostname(),
+        }
+    }
+
+    /// The name of the person who runs the app ("" where the user has no entry).
+    pub fn username(&self) -> String {
+        match self.env.as_ref().and_then(|env| env.username.clone()) {
+            Some(name) => name,
+            None => process_username(),
+        }
     }
 
     /// Whether the app is the process: it has the process's terminal, its input and its signals.
@@ -72,7 +146,7 @@ impl World {
                 .iter()
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect(),
-            None => std::env::vars().collect(),
+            None => text_vars(std::env::vars_os()),
         }
     }
 
@@ -93,4 +167,63 @@ impl World {
         command.env_clear().envs(&env.vars).current_dir(&env.cwd);
         command
     }
+}
+
+/// The machine's name as the system gives it ("" where it cannot be found).
+fn process_hostname() -> String {
+    let mut name = [0u8; 256];
+    // SAFETY: fills a buffer of ours, with room for the end of the text.
+    let got = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len() - 1) };
+    if got != 0 {
+        return String::new();
+    }
+    let end = name
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(name.len());
+    String::from_utf8_lossy(name.get(..end).unwrap_or_default()).into_owned()
+}
+
+/// The name of the process's user, from the system's records of users ("" where there is none).
+fn process_username() -> String {
+    // The record is filled into a buffer of ours, which has to be big enough for it: a
+    // user with many names in the record, or a long home, outgrows a small one (ERANGE).
+    let mut size = 1024usize;
+    loop {
+        let mut buffer = vec![0u8; size];
+        // SAFETY: the record is filled into buffers of ours, which outlive its use below.
+        let (status, name) = unsafe {
+            let mut record: libc::passwd = std::mem::zeroed();
+            let mut found: *mut libc::passwd = std::ptr::null_mut();
+            let status = libc::getpwuid_r(
+                libc::geteuid(),
+                &raw mut record,
+                buffer.as_mut_ptr().cast(),
+                buffer.len(),
+                &raw mut found,
+            );
+            let name = if status != 0 || found.is_null() || record.pw_name.is_null() {
+                String::new()
+            } else {
+                std::ffi::CStr::from_ptr(record.pw_name)
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            (status, name)
+        };
+        if status == libc::ERANGE && size < 1 << 20 {
+            size *= 4;
+            continue;
+        }
+        break name;
+    }
+}
+
+/// The variables that are text: one that is not is not one an app can read (and the process's
+/// own environment may hold such a variable, which is no reason to fail).
+pub(super) fn text_vars(
+    all: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> Vec<(String, String)> {
+    all.filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .collect()
 }

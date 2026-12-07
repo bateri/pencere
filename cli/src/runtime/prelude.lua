@@ -34,6 +34,10 @@ local function resume(co, ...)
 	-- else is a fault, and the log has where it was.
 	if type(result) ~= "table" then
 		native.report(debug.traceback(co, tostring(result)))
+	elseif not (handlers and handlers.fail) and result.code ~= "cancelled" then
+		-- Nobody is waiting for this task: an answer that nobody takes is told in the log, with the
+		-- code and the words it has.
+		native.report(tostring(result.code) .. (result.message and (": " .. tostring(result.message)) or ""))
 	end
 	if handlers and handlers.fail then
 		handlers.fail(result)

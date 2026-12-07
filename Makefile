@@ -1,4 +1,4 @@
-.PHONY: setup fmt check check-heavy check-timing audit luau dist dist-linux dist-macos dist-sums runner release-prepare rehearse
+.PHONY: setup fmt check check-heavy check-linux check-timing audit luau dist dist-linux dist-macos dist-sums runner release-prepare rehearse
 
 # Installs the TypeScript half's dependencies from the lockfile. The only
 # target that reaches the network.
@@ -202,6 +202,27 @@ luau:
 	$(GUEST_CARGO) run -q --manifest-path kit/guest/Cargo.toml -p componentize -- $(LUAU_WORK)/out/luau-core.wasm $(LUAU_OUT)/luau.wasm; \
 	sh kit/luau/inputs.sh >$(LUAU_OUT)/inputs.sha256; \
 	ls -l $(LUAU_OUT)/luau.wasm
+
+# check-linux runs the tests of the command on Linux (musl, as the Linux executables are built), in
+# the image `make dist` builds in, for each kind of runner. The image is this machine's architecture
+# (CHECK_ARCH=x86_64 for the other, under emulation). The build is kept in a volume of its own
+# (`docker volume rm pencere-linux-test-<arch>` when the disk is wanted). The image has no perl on
+# purpose (a build that wants it must fail here), so `shasum`, which a test asks for, is a stand-in
+# over `sha256sum`. CHECK_SRC names the tree it tests (a copy, to go on editing meanwhile). It is no
+# part of `check`: CI runs the gate on Linux. Needs Docker.
+CHECK_SRC ?= $(CURDIR)
+CHECK_ARCH ?= $(shell uname -m | sed 's/arm64/aarch64/')
+check-linux:
+	@if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then \
+		echo "SKIPPED: Docker is missing or the daemon does not answer - make check-linux could not run"; exit 78; fi
+	@case $(CHECK_ARCH) in x86_64) platform=linux/amd64 ;; aarch64) platform=linux/arm64 ;; \
+		*) echo "check-linux: no container platform for $(CHECK_ARCH)"; exit 2 ;; esac; \
+	image=pencere-linux:$(DIST_RUST)-$(CHECK_ARCH); \
+	docker build -q --platform $$platform -t $$image -f $(DIST_DOCKERFILE) tools/linux >/dev/null && \
+	docker run --rm --init --platform $$platform -v "$(CHECK_SRC)":/w -v pencere-linux-cargo:/usr/local/cargo/registry \
+		-v pencere-linux-test-$(CHECK_ARCH):/t -e CARGO_TARGET_DIR=/t $$image \
+		sh -c 'printf "%s\n" "#!/bin/sh" "shift 2" "exec sha256sum \"\$$@\"" >/usr/local/bin/shasum && chmod +x /usr/local/bin/shasum && \
+			cargo test --locked -p pencere-cli && cargo test --locked -p pencere-cli --no-default-features'
 
 # The executables of the `pencere` command, for the four targets (macOS on Apple silicon and Intel,
 # Linux musl on arm64 and x86_64), in dist/ with SHA256SUMS: what a release of the command carries,

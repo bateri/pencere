@@ -98,7 +98,11 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     native.set(
         "eprint",
         lua.create_function(|_, text: String| {
-            eprintln!("{text}");
+            // Written, not `eprintln!`ed: a terminal that is closed is not a reason to panic.
+            let _ = std::io::Write::write_all(
+                &mut std::io::stderr().lock(),
+                format!("{text}\n").as_bytes(),
+            );
             Ok(())
         })?,
     )?;

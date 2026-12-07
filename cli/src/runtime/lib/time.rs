@@ -1,7 +1,7 @@
 //! `time`: the clock, and the timers that wake the loop.
 
 use std::rc::Rc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use mlua::{Function, Lua, Table, UserData, UserDataMethods};
 
@@ -12,28 +12,31 @@ fn seconds(value: f64, what: &str) -> mlua::Result<Duration> {
         .map_err(|_| crate::runtime::fault(format!("{what}: {value} is not a number of seconds")))
 }
 
+fn far_off(what: &str, span: Duration) -> mlua::Error {
+    crate::runtime::fault(format!(
+        "{what}: {} seconds is further off than the clock can say",
+        span.as_secs_f64()
+    ))
+}
+
 /// `time.now`, `time.monotonic`, `time.after`, `time.every`: functions of the table the prelude is
 /// given (the timers they return are the loop's).
 pub(super) fn natives(lua: &Lua, core: &Rc<Core>, native: &Table) -> mlua::Result<()> {
-    native.set(
-        "now",
-        lua.create_function(|_, ()| {
-            Ok(SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0.0, |since| since.as_secs_f64()))
-        })?,
-    )?;
-    let started = Instant::now();
+    let at = Rc::clone(&core.world);
+    native.set("now", lua.create_function(move |_, ()| Ok(at.now()))?)?;
+    let at = Rc::clone(&core.world);
     native.set(
         "monotonic",
-        lua.create_function(move |_, ()| Ok(started.elapsed().as_secs_f64()))?,
+        lua.create_function(move |_, ()| Ok(at.monotonic()))?,
     )?;
     let hold = Rc::clone(core);
     native.set(
         "after",
         lua.create_function(move |_, (after, func): (f64, Function)| {
             let after = seconds(after, "time.after")?;
-            let id = hold.add_timer(after, None, func);
+            let id = hold
+                .add_timer(after, None, func)
+                .ok_or_else(|| far_off("time.after", after))?;
             Ok(TimerHandle {
                 id,
                 core: hold.weak(),
@@ -50,7 +53,9 @@ pub(super) fn natives(lua: &Lua, core: &Rc<Core>, native: &Table) -> mlua::Resul
                     "time.every: the time between two runs is more than 0 seconds",
                 ));
             }
-            let id = hold.add_timer(every, Some(every), func);
+            let id = hold
+                .add_timer(every, Some(every), func)
+                .ok_or_else(|| far_off("time.every", every))?;
             Ok(TimerHandle {
                 id,
                 core: hold.weak(),

@@ -28,8 +28,8 @@ pub use self::convert::{from_json, to_json};
 pub use self::core::Exit;
 use self::core::{Core, Log, ServePlan, ViewSpec};
 use self::events::{Event, Events, channel_pair};
-pub use self::world::Env;
 use self::world::World;
+pub use self::world::{Clock, Env};
 use crate::files::Files;
 
 /// How long a loop waits for anything when nothing is due: it wakes for events and for the end of

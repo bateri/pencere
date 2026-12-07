@@ -7,6 +7,7 @@
 //! the view.
 
 use std::rc::{Rc, Weak};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use mlua::{Function, Lua, UserData, UserDataMethods, Value};
 
@@ -15,6 +16,67 @@ use super::core::Core;
 /// How much of stdin one turn of the loop reads: what a pipe holds at most, so that a writer that
 /// is faster than the app does not fill the memory with what the app has not yet looked at.
 const PIECE: usize = 64 * 1024;
+
+/// What was read from standard input and not yet given to anyone: `io.read_line` reads in pieces
+/// and leaves what comes after its line here, for the next `io.read_line` or for the reading of
+/// `io.read_stdin`, so that the two take from one input and nothing is lost between them.
+static PENDING: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+fn pending() -> MutexGuard<'static, Vec<u8>> {
+    PENDING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether input was read and not yet given.
+pub fn buffered() -> bool {
+    !pending().is_empty()
+}
+
+/// One read of the descriptor, waiting for it: how many bytes came, 0 at the end of the input.
+fn read_descriptor(chunk: &mut [u8]) -> std::io::Result<usize> {
+    loop {
+        // SAFETY: reads into a buffer of ours from a descriptor that is the process's own.
+        let got = unsafe { libc::read(libc::STDIN_FILENO, chunk.as_mut_ptr().cast(), chunk.len()) };
+        if let Ok(got) = usize::try_from(got) {
+            return Ok(got);
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
+/// `io.read_line`'s line from standard input, without its end; `None` at the end of the input.
+/// It waits for the line.
+pub fn read_line() -> std::io::Result<Option<Vec<u8>>> {
+    loop {
+        {
+            let mut held = pending();
+            if let Some(end) = held.iter().position(|byte| *byte == b'\n') {
+                let mut line: Vec<u8> = held.drain(..=end).collect();
+                while matches!(line.last(), Some(b'\n' | b'\r')) {
+                    line.pop();
+                }
+                return Ok(Some(line));
+            }
+        }
+        let mut chunk = vec![0u8; PIECE];
+        let got = read_descriptor(&mut chunk)?;
+        let mut held = pending();
+        if got == 0 {
+            // The input ended in a line with no end: it is a line too.
+            if held.is_empty() {
+                return Ok(None);
+            }
+            let mut line = std::mem::take(&mut *held);
+            while matches!(line.last(), Some(b'\n' | b'\r')) {
+                line.pop();
+            }
+            return Ok(Some(line));
+        }
+        held.extend_from_slice(chunk.get(..got).unwrap_or_default());
+    }
+}
 
 /// The reading of stdin that is going on: who is given what.
 pub struct Stdin {
@@ -97,24 +159,35 @@ pub fn read(core: &Core) {
         Some(reading) => (reading.on_data.clone(), reading.on_end.clone()),
         None => return,
     };
+    // What `io.read_line` read past its line comes first.
+    let held: Vec<u8> = {
+        let mut held = pending();
+        let take = held.len().min(PIECE);
+        held.drain(..take).collect()
+    };
     let mut chunk = vec![0u8; PIECE];
-    let (piece, ended) = loop {
-        // SAFETY: reads into a buffer of ours from a descriptor that is the process's own; the loop
-        // found the descriptor readable, so this does not wait.
-        let got = unsafe { libc::read(libc::STDIN_FILENO, chunk.as_mut_ptr().cast(), chunk.len()) };
-        if got > 0 {
-            chunk.truncate(got as usize);
-            break (Some(chunk), false);
-        }
-        if got == 0 {
-            break (None, true);
-        }
-        let error = std::io::Error::last_os_error();
-        match error.kind() {
-            std::io::ErrorKind::Interrupted => continue,
-            std::io::ErrorKind::WouldBlock => break (None, false),
-            // An input that cannot be read is an input that has ended.
-            _ => break (None, true),
+    let (piece, ended) = if !held.is_empty() {
+        (Some(held), false)
+    } else {
+        loop {
+            // SAFETY: reads into a buffer of ours from a descriptor that is the process's own; the loop
+            // found the descriptor readable, so this does not wait.
+            let got =
+                unsafe { libc::read(libc::STDIN_FILENO, chunk.as_mut_ptr().cast(), chunk.len()) };
+            if got > 0 {
+                chunk.truncate(got as usize);
+                break (Some(chunk), false);
+            }
+            if got == 0 {
+                break (None, true);
+            }
+            let error = std::io::Error::last_os_error();
+            match error.kind() {
+                std::io::ErrorKind::Interrupted => continue,
+                std::io::ErrorKind::WouldBlock => break (None, false),
+                // An input that cannot be read is an input that has ended.
+                _ => break (None, true),
+            }
         }
     };
     if let Some(piece) = piece {

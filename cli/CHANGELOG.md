@@ -52,6 +52,11 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Fixed
 
+- **A time too far off is an error, not a crash.** `time.after(1e19, f)` and `time.every` raise a failure where the clock cannot say the moment.
+- **An app that waits for nothing but a file for the view goes on.** `files.attach` and the other `files.*` transfers hold the app until they are answered.
+- **`io.read_line` followed by `io.read_stdin` loses nothing.** What a line was read past is the first thing the reading is given.
+- **`regex` takes every Unicode class in both runners.** `\p{Greek}` works in the runner without a terminal too.
+- **A variable or an argument that is not text no longer stops the runner,** and a failure with an answer that nobody waits for (a timer's `error({ code = "x" })`) is told in the log.
 - **A field found by its label or role can be filled** in `pencere test`, not only one found by its id.
 - **`to_have_value` reads a field's text**, as Playwright's `toHaveValue` does.
 - **Calling an expectation with a dot fails** and says to use a colon: `expect(x):to_equal(y)`. So does a page's or a locator's.

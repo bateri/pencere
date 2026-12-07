@@ -50,7 +50,10 @@ impl Log {
             Some(file) => {
                 let _ = writeln!(file, "{text}");
             }
-            None => println!("{text}"),
+            // Written, not `println!`ed: a terminal that is closed is not a reason to panic.
+            None => {
+                let _ = writeln!(std::io::stdout().lock(), "{text}");
+            }
         }
     }
 
@@ -60,7 +63,9 @@ impl Log {
             Some(file) => {
                 let _ = writeln!(file, "{text}");
             }
-            None => eprintln!("{text}"),
+            None => {
+                let _ = writeln!(std::io::stderr().lock(), "{text}");
+            }
         }
     }
 }
@@ -326,15 +331,22 @@ impl Core {
 
     // ---- timers ----------------------------------------------------------------------
 
-    pub fn add_timer(&self, after: Duration, every: Option<Duration>, func: Function) -> u64 {
+    /// Starts a timer; `None` where the moment is further off than the clock can say.
+    pub fn add_timer(
+        &self,
+        after: Duration,
+        every: Option<Duration>,
+        func: Function,
+    ) -> Option<u64> {
+        let due = Instant::now().checked_add(after)?;
         let id = self.id();
         self.timers.borrow_mut().push(Timer {
             id,
-            due: Instant::now() + after,
+            due,
             every,
             func,
         });
-        id
+        Some(id)
     }
 
     pub fn cancel_timer(&self, id: u64) -> bool {
@@ -362,12 +374,21 @@ impl Core {
                 due.push(timer.func.clone());
                 match timer.every {
                     // A timer that fell behind does not fire for each tick it missed.
+                    // One whose next moment is out of the clock's range is over.
                     Some(every) => {
-                        timer.due += every;
-                        if timer.due <= now {
-                            timer.due = now + every;
+                        let next = timer.due.checked_add(every).map(|next| {
+                            if next <= now {
+                                now.checked_add(every)
+                            } else {
+                                Some(next)
+                            }
+                        });
+                        if let Some(Some(next)) = next {
+                            timer.due = next;
+                            index += 1;
+                        } else {
+                            timers.remove(index);
                         }
-                        index += 1;
                     }
                     None => {
                         timers.remove(index);
@@ -395,6 +416,7 @@ impl Core {
             || !self.children.borrow().is_empty()
             || self.stdin.borrow().is_some()
             || !self.watches.borrow().is_empty()
+            || !self.transfers.borrow().is_empty()
             || self.serve.borrow().is_some()
     }
 
@@ -432,6 +454,10 @@ impl Core {
             });
         }
         let mut timeout = wait;
+        if reading.is_some() && super::stdin::buffered() {
+            // What `io.read_line` read past its line is given to the reading without waiting.
+            timeout = Duration::ZERO;
+        }
         if let Some(due) = self.next_timer() {
             timeout = timeout.min(due.saturating_duration_since(Instant::now()));
         }
@@ -462,7 +488,9 @@ impl Core {
             }
         }
         // A hang-up (the writer is gone) is read as well: the read says the input has ended.
-        if reading.is_some() && fds.last().is_some_and(|pollfd| pollfd.revents != 0) {
+        if reading.is_some()
+            && (super::stdin::buffered() || fds.last().is_some_and(|pollfd| pollfd.revents != 0))
+        {
             super::stdin::read(self);
         }
         self.reap();
@@ -673,6 +701,7 @@ impl Core {
         drop(watches);
         *self.serve.borrow_mut() = None;
         *self.stdin.borrow_mut() = None;
+        self.transfers.borrow_mut().clear();
         self.sub_ends.borrow_mut().clear();
         *self.task.borrow_mut() = None;
         for child in self.children.borrow_mut().iter_mut() {

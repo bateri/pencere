@@ -1001,6 +1001,7 @@ fn an_environment_of_its_own_is_what_the_app_and_the_programs_it_runs_find() {
             config.env = Some(super::Env {
                 vars,
                 cwd: dir.clone(),
+                ..super::Env::default()
             });
             config
         },
@@ -1353,4 +1354,102 @@ fn the_module_gives_the_names_the_list_has() {
         missing.is_empty(),
         "handle methods the list has and the module has not: {missing:?}"
     );
+}
+
+// ---- what is wrong in the runner's own corners ---------------------------------------------
+
+#[test]
+fn a_time_further_off_than_the_clock_can_say_is_a_failure_and_not_a_panic() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        print(select(2, pcall(pencere.time.after, 1e19, function() end)))
+        print(select(2, pcall(pencere.time.every, 1e19, function() end)))
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert!(
+        printed
+            .matches("seconds is further off than the clock can say")
+            .count()
+            == 2,
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_variable_that_is_not_text_is_left_out_of_the_environment() {
+    use std::os::unix::ffi::OsStringExt;
+    let kept = super::world::text_vars(
+        [
+            (b"TEXT".to_vec(), b"yes".to_vec()),
+            (b"BYTES".to_vec(), b"\xff\xfe".to_vec()),
+            (b"\xffNAME".to_vec(), b"x".to_vec()),
+        ]
+        .into_iter()
+        .map(|(name, value)| {
+            (
+                std::ffi::OsString::from_vec(name),
+                std::ffi::OsString::from_vec(value),
+            )
+        }),
+    );
+    assert_eq!(kept, vec![("TEXT".to_owned(), "yes".to_owned())]);
+}
+
+#[test]
+fn an_app_whose_only_wait_is_a_file_for_the_view_goes_on_when_it_is_answered() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local ok = pcall(pencere.files.attach, "/there/is/no/such/file")
+        print("after", ok)
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "after\tfalse\n");
+}
+
+#[test]
+fn a_pattern_may_name_a_script_in_either_kind_of_runner() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        print(pencere.regex.new("\\p{Greek}+"):find("abc αβγ", 1))
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "5\t10\n");
+}
+
+#[test]
+fn a_task_nobody_waits_for_that_fails_with_an_answer_is_told_in_the_log() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        pencere.time.after(0.01, function()
+            error({ code = "gone-wrong", message = "words" })
+        end)
+        pencere.time.sleep(0.1)
+        print("went on")
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert!(printed.contains("gone-wrong: words"), "{printed}");
+}
+
+#[test]
+fn a_test_stands_in_for_the_clock_and_the_names_of_the_machine() {
+    let (exit, printed) = run_with(
+        &[(
+            "app.lua",
+            r#"
+            local pencere = require("pencere")
+            print(pencere.time.now(), pencere.time.monotonic() >= 0, pencere.os.hostname(), pencere.os.username())
+        "#,
+        )],
+        |mut config| {
+            config.env = Some(super::Env {
+                clock: Some(super::Clock::new(|| 1_000.0)),
+                hostname: Some("the-host".to_owned()),
+                username: Some("the-user".to_owned()),
+                ..super::Env::default()
+            });
+            config
+        },
+    );
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "1000\ttrue\tthe-host\tthe-user\n");
 }

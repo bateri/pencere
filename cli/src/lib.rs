@@ -33,7 +33,7 @@ pub use files::{Files, Project};
 /// The Lua library the runtime is made with, so that a module made for it is made with this version.
 pub use mlua;
 pub use runtime::{
-    Config, Env, Exit, Handed, Module, Remote, Runner, Serve, Served, from_json, to_json,
+    Clock, Config, Env, Exit, Handed, Module, Remote, Runner, Serve, Served, from_json, to_json,
 };
 
 /// What `pencere --help` says.
@@ -118,12 +118,22 @@ targets: aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-musl x86
 /// The version of the command, which the runner of tests that is released with it says too.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The arguments the process was started with. One that is not text is read as text with the
+/// characters it has (the others are U+FFFD): a command line is not a reason for the process to
+/// fall before it has begun.
+fn arguments() -> Vec<String> {
+    std::env::args_os()
+        .skip(1)
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect()
+}
+
 /// What the binary does: run the app inside it, or, with none, be the command.
 pub fn main() -> ExitCode {
     if let Some(payload) = payload::own() {
-        return app::run_built(payload, std::env::args().skip(1).collect());
+        return app::run_built(payload, arguments());
     }
-    command(std::env::args().skip(1).collect())
+    command(arguments())
 }
 
 fn command(args: Vec<String>) -> ExitCode {

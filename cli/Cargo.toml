@@ -59,10 +59,11 @@ libsui = "0.16"
 sha2 = "0.10"
 # Patterns a person types in a search (`pencere.regex`), and patterns a page sends. The engine
 # runs in time that grows with the text and never backtracks, so no pattern can hold the app; what
-# needs a search to go back (back-references, look-around) is refused. Of the Unicode tables only
-# the ones a search uses are in: case, letters and digits (`\p{L}`), and the word classes; the
-# runner is copied into every app, and the tables of scripts and ages are more than 100 KB of it.
-regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-perl"] }
+# needs a search to go back (back-references, look-around) is refused. All of Unicode's tables are
+# in (scripts and ages too: `\p{Greek}`), because the runner with a terminal links them anyway,
+# and the one without must take the same patterns; the tables are about 100 KB of the runner that
+# is copied into every app.
+regex = { version = "1", default-features = false, features = ["std", "unicode"] }
 
 [lints]
 workspace = true
