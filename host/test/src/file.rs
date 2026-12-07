@@ -240,7 +240,12 @@ pub fn run(job: Job, emit: Rc<dyn Fn(Json)>) -> Ended {
             load: Box::new(move |lua| load(lua, &session)),
         }
     };
-    let mut config = Config::process(files, slug(&job.label), Vec::new(), Some(log.clone()));
+    let mut config = Config::process(
+        files,
+        slug(&job.label),
+        Vec::<String>::new(),
+        Some(log.clone()),
+    );
     // The test file is not the process either: the process's variables and directory are what the
     // programs it starts find, with the app's directory the place it is in.
     config.env = Some(Env {

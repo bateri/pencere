@@ -1,5 +1,6 @@
 //! `os`: the machine the app runs on, and the person who runs it.
 
+use std::os::unix::ffi::OsStringExt as _;
 use std::rc::Rc;
 
 use mlua::{Lua, Table};
@@ -14,26 +15,31 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
     let at = Rc::clone(world);
     table.set(
         "home",
-        lua.create_function(move |_, ()| Ok(at.var("HOME").filter(|home| !home.is_empty())))?,
+        lua.create_function(move |lua, ()| {
+            at.var("HOME")
+                .filter(|home| !home.is_empty())
+                .map(|home| lua.create_string(home))
+                .transpose()
+        })?,
     )?;
     let at = Rc::clone(world);
     table.set(
         "tmpdir",
-        lua.create_function(move |_, ()| {
+        lua.create_function(move |lua, ()| {
             // The directory for temporary files is the platform's, as `TMPDIR` says where it is.
-            Ok(match at.var("TMPDIR").filter(|dir| !dir.is_empty()) {
+            lua.create_string(match at.var("TMPDIR").filter(|dir| !dir.is_empty()) {
                 Some(dir) if !at.is_process() => dir,
-                _ => std::env::temp_dir().display().to_string(),
+                _ => std::env::temp_dir().into_os_string().into_vec(),
             })
         })?,
     )?;
-    // The machine's name, as it calls itself ("" where it cannot be found).
+    // The machine's name, as it calls itself (nil where it cannot be found).
     let at = Rc::clone(world);
     table.set(
         "hostname",
         lua.create_function(move |_, ()| Ok(at.hostname()))?,
     )?;
-    // The name of the person who runs the app, from the system's records of users ("" where the
+    // The name of the person who runs the app, from the system's records of users (nil where the
     // user has no entry).
     let at = Rc::clone(world);
     table.set(

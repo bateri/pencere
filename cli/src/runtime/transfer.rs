@@ -87,7 +87,7 @@ pub fn natives(lua: &Lua, core: &Rc<Core>, native: &Table) -> mlua::Result<()> {
         lua.create_function(
             move |_, (what, value, done): (String, mlua::String, Function)| {
                 let bytes = value.as_bytes().to_vec();
-                let path = hold.world.path(&String::from_utf8_lossy(&bytes));
+                let path = hold.world.path(&bytes);
                 start(&hold, None, done, move |control, _| {
                     let name = if what == "path" {
                         control.attach_file(&path)?

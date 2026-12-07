@@ -31,7 +31,7 @@ fn run_with(files: &[(&str, &str)], shape: impl FnOnce(Config) -> Config) -> (Ex
     let runner = Runner::new(shape(Config::process(
         Files::packed(packed),
         "test".into(),
-        vec!["one".into(), "two".into()],
+        vec!["one".to_owned(), "two".to_owned()],
         Some(log.clone()),
     )))
     .expect("a runner");
@@ -208,7 +208,7 @@ fn json_files_and_paths_do_what_they_say() {
         print(path.basename(file), path.dirname(file) == path.join(dir, "a"), path.extension(file), path.join("a", "/b"))
         print(pcall(fs.read, path.join(dir, "missing")))
         print(pcall(fs.remove, path.join(dir, "a")))
-        fs.remove(path.join(dir, "a"), true)
+        fs.remove(path.join(dir, "a"), {{ recursive = true }})
         print(fs.exists(path.join(dir, "a")))
         print(pcall(json.decode, "{{nope"))
         print(pencere.env.get("PENCERE_SURELY_UNSET"), type(pencere.env.all()))
@@ -1452,4 +1452,147 @@ fn a_test_stands_in_for_the_clock_and_the_names_of_the_machine() {
     );
     assert_eq!(exit, Exit::Done(0), "{printed}");
     assert_eq!(printed, "1000\ttrue\tthe-host\tthe-user\n");
+}
+
+// ---- what a failure is, and what is a mistake of the one who calls ---------------------------
+
+#[test]
+fn what_goes_wrong_on_the_machine_is_a_failure_with_a_code_and_what_it_is_about() {
+    let dir = std::env::temp_dir().join(format!("pencere-failures-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("full")).expect("a directory");
+    std::fs::write(dir.join("full/file"), "x").expect("a file");
+    std::fs::write(dir.join("plain"), "x").expect("a file");
+    let source = format!(
+        r#"
+        local pencere = require("pencere")
+        local fs, dir = pencere.fs, "{dir}"
+        local function code(fn, ...)
+            local ok, err = pcall(fn, ...)
+            print(type(err) == "table" and err.code or tostring(err), type(err) == "table" and err.path or "")
+            return err
+        end
+        local gone = code(fs.read, dir .. "/yok")
+        print(gone.path == dir .. "/yok", tostring(gone) == gone.message, gone.message:find("fs.read", 1, true) == 1)
+        code(fs.create, dir .. "/plain")
+        code(fs.remove, dir .. "/full")
+        code(fs.list, dir .. "/plain")
+        code(fs.read, dir .. "/full")
+        code(pencere.process.spawn, {{ argv = {{ "/yok/yok" }} }})
+        local bad = code(pencere.json.decode, "[1, 2,")
+        print(bad.at)
+        local worse = code(pencere.regex.new, "ab(")
+        print(worse.at)
+        code(pencere.exit, 300)
+        local own = pencere.failure("mine", "my words", {{ extra = 7 }})
+        print(own.code, tostring(own), own.extra)
+    "#,
+        dir = dir.display()
+    );
+    let (exit, printed) = run(&source);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let d = dir.display();
+    assert_eq!(
+        printed,
+        format!(
+            "not-found\t{d}/yok\ntrue\ttrue\ttrue\nexists\t{d}/plain\nnot-empty\t{d}/full\n\
+             not-a-directory\t{d}/plain\nis-a-directory\t{d}/full\nnot-found\t/yok/yok\n\
+             invalid\t\n6\ninvalid\t\n3\ninvalid\t\nmine\tmy words\t7\n"
+        )
+    );
+}
+
+#[test]
+fn a_mistake_of_the_one_who_calls_is_words_that_name_the_function_and_the_line() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local function why(fn)
+            local ok, err = pcall(fn)
+            print(type(err), (string.gsub(tostring(err), "\n.*", "")))
+        end
+        why(function() pencere.serve({ titel = "x" }) end)
+        why(function() pencere.fs.read("a", "b") end)
+        why(function() pencere.fs.read({}) end)
+        why(function() pencere.fs.remove("/yok", { recurse = true }) end)
+        why(function() pencere.process.run({ argv = { "true" }, timout = 1 }) end)
+        local timer = pencere.time.after(60, function() end)
+        why(function() timer:cancel(1, 2) end)
+        why(function() pencere.fs.read = nil end)
+        print(timer:active(), timer:stop(), timer:active())
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    for (line, words) in lines.iter().zip([
+        "string\tapp.lua:7: serve: `titel` is not an option of it",
+        "string\tapp.lua:8: fs.read: takes at most 1 argument",
+        "string\tapp.lua:9: fs.read: bad argument",
+        "string\tapp.lua:10: fs.remove: `recurse` is not an option of it",
+        "string\tapp.lua:11: process.run: `timout` is not an option of it",
+    ]) {
+        assert!(line.starts_with(words), "{line} should start with {words}");
+    }
+    assert!(lines[5].contains("takes at most 1 argument"), "{printed}");
+    assert!(lines[6].contains("readonly"), "{printed}");
+    assert_eq!(lines[7], "true\ttrue\tfalse");
+}
+
+#[test]
+fn a_name_that_is_not_text_is_listed_read_and_written_as_it_is() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let dir = std::env::temp_dir().join(format!("pencere-bytes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let name = std::ffi::OsStr::from_bytes(b"caf\xe9.txt");
+    // Some systems do not take a name that is not text (macOS's own file system does not).
+    if std::fs::write(dir.join(name), "inside").is_err() {
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    let source = format!(
+        r#"
+        local pencere = require("pencere")
+        local dir = "{dir}"
+        local entries = pencere.fs.list(dir)
+        local name = entries[1].name
+        print(#entries, name == "caf\xe9.txt", pencere.fs.read(pencere.path.join(dir, name)))
+        pencere.fs.write(pencere.path.join(dir, "caf\xe9.copy"), "again")
+        print(pencere.path.basename(pencere.path.join(dir, name)) == name, pencere.path.extension(name))
+        local wire = pencere.text.to_wire(name)
+        print(pencere.text.valid(wire), pencere.text.from_wire(wire) == name)
+        print(pencere.text.from_wire(pencere.text.to_wire("a\u{{F781}}\xff\u{{F700}}b")) == "a\u{{F781}}\xff\u{{F700}}b")
+        print(pcall(pencere.json.encode, {{ name }}))
+    "#,
+        dir = dir.display()
+    );
+    let (exit, printed) = run(&source);
+    let again = std::fs::read(dir.join(std::ffi::OsStr::from_bytes(b"caf\xe9.copy")));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(again.expect("the copy"), b"again");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines[0], "1\ttrue\tinside", "{printed}");
+    assert_eq!(lines[1], "true\ttxt");
+    assert_eq!(lines[2], "true\ttrue");
+    assert_eq!(lines[3], "true");
+    assert!(lines[4].starts_with("false\tjson.encode:"), "{printed}");
+}
+
+#[test]
+fn what_a_handler_raises_of_the_library_is_the_answer_the_view_gets_with_its_code() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local ok, err = pcall(pencere.fs.read, "/yok/yok")
+        return err
+    "#);
+    // The value the script gives back is not read here: the handler's raising is, as `serve` reads it.
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let lua = mlua::Lua::new();
+    let raised: mlua::Value = lua
+        .load("return { code = 'not-found', message = 'fs.read: /yok: gone' }")
+        .eval()
+        .expect("a table");
+    let answer = super::serve::view_error(&raised);
+    assert_eq!(answer.code(), "not-found");
+    assert_eq!(answer.message(), Some("fs.read: /yok: gone"));
 }

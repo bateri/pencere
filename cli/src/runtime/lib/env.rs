@@ -11,7 +11,11 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
     let at = Rc::clone(world);
     table.set(
         "get",
-        lua.create_function(move |_, name: String| Ok(at.var(&name)))?,
+        lua.create_function(move |lua, name: mlua::String| {
+            at.var(&*name.as_bytes())
+                .map(|value| lua.create_string(value))
+                .transpose()
+        })?,
     )?;
     let at = Rc::clone(world);
     table.set(
@@ -19,7 +23,7 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
         lua.create_function(move |lua, ()| {
             let all = lua.create_table()?;
             for (name, value) in at.vars() {
-                all.set(name, value)?;
+                all.set(lua.create_string(name)?, lua.create_string(value)?)?;
             }
             Ok(all)
         })?,

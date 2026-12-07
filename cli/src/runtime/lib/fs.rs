@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io;
+use std::os::unix::ffi::OsStrExt as _;
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -32,8 +33,8 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
     let at = Rc::clone(world);
     table.set(
         "read",
-        lua.create_function(move |lua, path: String| {
-            let path = at.path(&path);
+        lua.create_function(move |lua, path: mlua::String| {
+            let path = at.path(&*path.as_bytes());
             let bytes = fs::read(&path).map_err(|why| fail("fs.read", &path, &why))?;
             lua.create_string(bytes)
         })?,
@@ -41,17 +42,17 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
     let at = Rc::clone(world);
     table.set(
         "write",
-        lua.create_function(move |_, (path, data): (String, mlua::String)| {
-            let path = at.path(&path);
+        lua.create_function(move |_, (path, data): (mlua::String, mlua::String)| {
+            let path = at.path(&*path.as_bytes());
             fs::write(&path, data.as_bytes()).map_err(|why| fail("fs.write", &path, &why))
         })?,
     )?;
     let at = Rc::clone(world);
     table.set(
         "append",
-        lua.create_function(move |_, (path, data): (String, mlua::String)| {
+        lua.create_function(move |_, (path, data): (mlua::String, mlua::String)| {
             use std::io::Write as _;
-            let path = at.path(&path);
+            let path = at.path(&*path.as_bytes());
             fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -66,8 +67,8 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
     let at = Rc::clone(world);
     table.set(
         "create",
-        lua.create_function(move |_, path: String| {
-            let path = at.path(&path);
+        lua.create_function(move |_, path: mlua::String| {
+            let path = at.path(&*path.as_bytes());
             fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -80,8 +81,8 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
     let at = Rc::clone(world);
     table.set(
         "rename",
-        lua.create_function(move |_, (from, to): (String, String)| {
-            let (from, to) = (at.path(&from), at.path(&to));
+        lua.create_function(move |_, (from, to): (mlua::String, mlua::String)| {
+            let (from, to) = (at.path(&*from.as_bytes()), at.path(&*to.as_bytes()));
             fs::rename(&from, &to).map_err(|why| fail("fs.rename", &from, &why))
         })?,
     )?;
@@ -90,9 +91,10 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
     let at = Rc::clone(world);
     table.set(
         "writable",
-        lua.create_function(move |_, path: String| {
+        lua.create_function(move |_, path: mlua::String| {
             use std::os::unix::ffi::OsStringExt as _;
-            let Ok(path) = std::ffi::CString::new(at.path(&path).into_os_string().into_vec())
+            let Ok(path) =
+                std::ffi::CString::new(at.path(&*path.as_bytes()).into_os_string().into_vec())
             else {
                 return Ok(false);
             };
@@ -103,14 +105,13 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
     let at = Rc::clone(world);
     table.set(
         "list",
-        lua.create_function(move |lua, path: String| {
-            let path = at.path(&path);
+        lua.create_function(move |lua, path: mlua::String| {
+            let path = at.path(&*path.as_bytes());
             let mut entries = Vec::new();
             for entry in fs::read_dir(&path).map_err(|why| fail("fs.list", &path, &why))? {
                 let entry = entry.map_err(|why| fail("fs.list", &path, &why))?;
-                let Ok(name) = entry.file_name().into_string() else {
-                    continue;
-                };
+                // A name is the bytes it is, whether or not they are text.
+                let name = entry.file_name().as_bytes().to_vec();
                 let link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
                 let meta = fs::metadata(entry.path()).or_else(|_| entry.metadata());
                 entries.push((name, link, meta.ok()));
@@ -119,7 +120,7 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
             let list = lua.create_table()?;
             for (index, (name, link, meta)) in entries.into_iter().enumerate() {
                 let item = lua.create_table()?;
-                item.set("name", name)?;
+                item.set("name", lua.create_string(&name)?)?;
                 // What a link points at, when it points at something (a link to nothing is
                 // `other`); `link` says it is one.
                 item.set("kind", meta.as_ref().map_or("other", kind_of))?;
@@ -133,8 +134,8 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
     let at = Rc::clone(world);
     table.set(
         "stat",
-        lua.create_function(move |lua, path: String| {
-            let path = at.path(&path);
+        lua.create_function(move |lua, path: mlua::String| {
+            let path = at.path(&*path.as_bytes());
             match fs::metadata(&path) {
                 Ok(meta) => {
                     let stat = lua.create_table()?;
@@ -151,26 +152,33 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
     let at = Rc::clone(world);
     table.set(
         "exists",
-        lua.create_function(move |_, path: String| Ok(at.path(&path).exists()))?,
+        lua.create_function(move |_, path: mlua::String| Ok(at.path(&*path.as_bytes()).exists()))?,
     )?;
     // fs.mkdir(path): the directory and the ones above it that are not there.
     let at = Rc::clone(world);
     table.set(
         "mkdir",
-        lua.create_function(move |_, path: String| {
-            let path = at.path(&path);
+        lua.create_function(move |_, path: mlua::String| {
+            let path = at.path(&*path.as_bytes());
             fs::create_dir_all(&path).map_err(|why| fail("fs.mkdir", &path, &why))
         })?,
     )?;
-    // fs.remove(path[, recursive]): a file, or a directory (with what is in it only if told).
+    // fs.remove(path[, { recursive = false }]): a file, or a directory (with what is in it only if told).
     let at = Rc::clone(world);
     table.set(
         "remove",
-        lua.create_function(move |_, (path, recursive): (String, Option<bool>)| {
-            let path = at.path(&path);
+        lua.create_function(move |_, (path, options): (mlua::String, Option<Table>)| {
+            let path = at.path(&*path.as_bytes());
+            let recursive = match &options {
+                Some(options) => {
+                    crate::runtime::options::check("fs.remove", options)?;
+                    options.get::<Option<bool>>("recursive")?.unwrap_or(false)
+                }
+                None => false,
+            };
             let meta = fs::symlink_metadata(&path).map_err(|why| fail("fs.remove", &path, &why))?;
             let done = if meta.is_dir() {
-                if recursive.unwrap_or(false) {
+                if recursive {
                     fs::remove_dir_all(&path)
                 } else {
                     fs::remove_dir(&path)
@@ -184,10 +192,9 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
     let at = Rc::clone(world);
     table.set(
         "cwd",
-        lua.create_function(move |_, ()| {
-            at.cwd()
-                .map(|dir| dir.display().to_string())
-                .map_err(|why| fail("fs.cwd", ".", &why))
+        lua.create_function(move |lua, ()| {
+            let dir = at.cwd().map_err(|why| fail("fs.cwd", ".", &why))?;
+            lua.create_string(dir.as_os_str().as_bytes())
         })?,
     )?;
     Ok(table)
@@ -199,7 +206,10 @@ pub(super) fn watch(lua: &Lua, core: &Rc<Core>, native: &Table) -> mlua::Result<
     native.set(
         "watch",
         lua.create_function(
-            move |_, (path, func, options): (String, Function, Option<Table>)| {
+            move |_, (path, func, options): (mlua::String, Function, Option<Table>)| {
+                if let Some(options) = &options {
+                    crate::runtime::options::check("fs.watch", options)?;
+                }
                 let recursive = match &options {
                     Some(options) => options.get::<Option<bool>>("recursive")?.unwrap_or(true),
                     None => true,
@@ -207,13 +217,13 @@ pub(super) fn watch(lua: &Lua, core: &Rc<Core>, native: &Table) -> mlua::Result<
                 let id = hold.id();
                 let events = hold.events.clone();
                 let watcher = crate::runtime::watch::start(
-                    &hold.world.path(&path),
+                    &hold.world.path(&*path.as_bytes()),
                     recursive,
                     move |changes| {
                         events.send(crate::runtime::events::Event::Watched { id, changes });
                     },
                 )
-                .map_err(|why| fail("fs.watch", &path, &why))?;
+                .map_err(|why| fail("fs.watch", hold.world.path(&*path.as_bytes()), &why))?;
                 hold.watches.borrow_mut().insert(id, (func, watcher));
                 Ok(WatchHandle {
                     id,
@@ -243,6 +253,13 @@ impl UserData for WatchHandle {
             // Dropped (and its thread waited for) with no borrow of the loop's state held.
             drop(removed);
             Ok(was)
+        });
+        // watch:active(): whether it is still watching.
+        methods.add_method("active", |_, this, ()| {
+            Ok(this
+                .core
+                .upgrade()
+                .is_some_and(|core| core.watches.borrow().contains_key(&this.id)))
         });
     }
 }

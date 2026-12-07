@@ -1,5 +1,6 @@
 //! A built app, run: the files inside the executable, the arguments it was given, and the loop.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -10,27 +11,29 @@ use crate::runtime::{Config, Exit, Runner};
 /// What comes after is the app's.
 pub struct Split {
     pub log: Option<PathBuf>,
-    pub args: Vec<String>,
+    pub args: Vec<OsString>,
 }
 
-pub fn split(args: Vec<String>) -> Result<Split, String> {
+/// The arguments are bytes: one that is not text is the app's as it is.
+pub fn split<A: Into<OsString>>(args: Vec<A>) -> Result<Split, String> {
     let mut log = None;
     let mut rest = Vec::new();
-    let mut args = args.into_iter();
+    let mut args = args.into_iter().map(Into::into);
     while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--" => {
+        match arg.to_str() {
+            Some("--") => {
                 rest.extend(args);
                 break;
             }
-            "--log" => match args.next() {
+            Some("--log") => match args.next() {
                 Some(file) => log = Some(PathBuf::from(file)),
                 None => return Err("--log needs the file to write to".into()),
             },
-            other => match other.strip_prefix("--log=") {
+            Some(other) => match other.strip_prefix("--log=") {
                 Some(file) => log = Some(PathBuf::from(file)),
                 None => rest.push(arg),
             },
+            None => rest.push(arg),
         }
     }
     Ok(Split { log, args: rest })
@@ -51,7 +54,7 @@ pub fn status_of(exit: &Exit, log_is_file: bool) -> ExitCode {
     }
 }
 
-pub fn run_built(payload: &[u8], args: Vec<String>) -> ExitCode {
+pub fn run_built(payload: &[u8], args: Vec<OsString>) -> ExitCode {
     let (meta, files) = match Files::unpack(payload) {
         Ok(app) => app,
         Err(why) => {

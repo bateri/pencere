@@ -8,6 +8,7 @@ env	table
 env.all	function
 env.get	function
 exit	function
+failure	function
 files	table
 files.attach	function
 files.attach_data	function
@@ -68,8 +69,10 @@ regex.new	function
 serve	function
 text	table
 text.compare	function
+text.from_wire	function
 text.index	function
 text.lossy	function
+text.to_wire	function
 text.units	function
 text.valid	function
 text.wire_fit	function
@@ -82,6 +85,8 @@ time.now	function
 time.sleep	function
 timer:cancel	method
 timer:active	method
+timer:stop	method
+watch:active	method
 watch:stop	method
 child:kill	method
 child:alive	method

@@ -105,7 +105,92 @@ pub fn natives(lua: &Lua) -> mlua::Result<Table> {
         })?,
     )?;
 
+    // text.to_wire(bytes) -> text that can go to the page, to `json.encode` or into a message, and
+    // `text.from_wire(text)` -> the bytes it was made of, whole. A byte that is not UTF-8 is a
+    // character of the private use area; the characters of that area are given a mark before them,
+    // so that nothing made of the bytes is mistaken for them.
+    table.set(
+        "to_wire",
+        lua.create_function(|lua, s: mlua::String| lua.create_string(to_wire(&s.as_bytes())))?,
+    )?;
+    table.set(
+        "from_wire",
+        lua.create_function(|lua, s: mlua::String| {
+            let text = std::str::from_utf8(&s.as_bytes())
+                .map_err(|_| {
+                    super::failure::Failure::new(
+                        "invalid",
+                        "text.from_wire: the text is not UTF-8, so it was not made by `to_wire`",
+                    )
+                    .raise()
+                })
+                .map(from_wire)?;
+            lua.create_string(text)
+        })?,
+    )?;
+
     Ok(table)
+}
+
+/// The mark: the character before one of the area `to_wire` gives to bytes, that is read as itself.
+const MARK: char = '\u{F700}';
+
+/// The character that stands for the byte that is not UTF-8 (`0x80` to `0xFF`).
+fn stands_for(byte: u8) -> char {
+    char::from_u32(0xF700 + u32::from(byte)).unwrap_or('\u{FFFD}')
+}
+
+fn to_wire(bytes: &[u8]) -> Vec<u8> {
+    let mut out = String::with_capacity(bytes.len());
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        match std::str::from_utf8(rest) {
+            Ok(text) => {
+                escape(text, &mut out);
+                break;
+            }
+            Err(error) => {
+                let (good, bad) = rest.split_at(error.valid_up_to());
+                escape(std::str::from_utf8(good).unwrap_or_default(), &mut out);
+                let len = error.error_len().unwrap_or(bad.len());
+                for byte in bad.get(..len).unwrap_or_default() {
+                    out.push(stands_for(*byte));
+                }
+                rest = bad.get(len..).unwrap_or_default();
+            }
+        }
+    }
+    out.into_bytes()
+}
+
+/// The text with the characters of the area behind a mark.
+fn escape(text: &str, out: &mut String) {
+    for ch in text.chars() {
+        if ('\u{F780}'..='\u{F7FF}').contains(&ch) || ch == MARK {
+            out.push(MARK);
+        }
+        out.push(ch);
+    }
+}
+
+fn from_wire(text: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(ch) = chars.next() {
+        if ch == MARK {
+            // What follows the mark is itself.
+            if let Some(next) = chars.next() {
+                let mut buffer = [0u8; 4];
+                out.extend_from_slice(next.encode_utf8(&mut buffer).as_bytes());
+            }
+        } else if ('\u{F780}'..='\u{F7FF}').contains(&ch) {
+            out.push(u8::try_from(u32::from(ch) - 0xF700).unwrap_or(0xFF));
+        } else {
+            let mut buffer = [0u8; 4];
+            out.extend_from_slice(ch.encode_utf8(&mut buffer).as_bytes());
+        }
+    }
+    out
 }
 
 /// The characters of some bytes, each with the bytes it takes: a character of valid UTF-8, or a run

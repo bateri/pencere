@@ -4,7 +4,9 @@
 //! changes what the others find: the process's variables and directory are never written.
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fmt;
+use std::os::unix::ffi::{OsStrExt as _, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -103,19 +105,19 @@ impl World {
         }
     }
 
-    /// The machine's name, as it calls itself ("" where it cannot be found).
-    pub fn hostname(&self) -> String {
+    /// The machine's name, as it calls itself; none where it cannot be found.
+    pub fn hostname(&self) -> Option<String> {
         match self.env.as_ref().and_then(|env| env.hostname.clone()) {
-            Some(name) => name,
-            None => process_hostname(),
+            Some(name) => Some(name),
+            None => Some(process_hostname()).filter(|name| !name.is_empty()),
         }
     }
 
-    /// The name of the person who runs the app ("" where the user has no entry).
-    pub fn username(&self) -> String {
+    /// The name of the person who runs the app; none where the user has no entry.
+    pub fn username(&self) -> Option<String> {
         match self.env.as_ref().and_then(|env| env.username.clone()) {
-            Some(name) => name,
-            None => process_username(),
+            Some(name) => Some(name),
+            None => Some(process_username()).filter(|name| !name.is_empty()),
         }
     }
 
@@ -125,28 +127,36 @@ impl World {
     }
 
     /// `path` as the app means it: a relative one is in the app's directory.
-    pub fn path(&self, path: &str) -> PathBuf {
+    pub fn path(&self, path: impl AsRef<[u8]>) -> PathBuf {
+        let path = Path::new(OsStr::from_bytes(path.as_ref()));
         match &self.env {
-            Some(env) if !Path::new(path).is_absolute() => env.cwd.join(path),
-            _ => PathBuf::from(path),
+            Some(env) if !path.is_absolute() => env.cwd.join(path),
+            _ => path.to_path_buf(),
         }
     }
 
-    pub fn var(&self, name: &str) -> Option<String> {
+    /// A variable, as the bytes it is (the process's own may not be text).
+    pub fn var(&self, name: impl AsRef<[u8]>) -> Option<Vec<u8>> {
         match &self.env {
-            Some(env) => env.vars.get(name).cloned(),
-            None => std::env::var(name).ok(),
+            Some(env) => {
+                let name = std::str::from_utf8(name.as_ref()).ok()?;
+                env.vars.get(name).map(|value| value.clone().into_bytes())
+            }
+            None => std::env::var_os(OsStr::from_bytes(name.as_ref())).map(OsStringExt::into_vec),
         }
     }
 
-    pub fn vars(&self) -> Vec<(String, String)> {
+    /// Every variable, names and values as the bytes they are.
+    pub fn vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
         match &self.env {
             Some(env) => env
                 .vars
                 .iter()
-                .map(|(name, value)| (name.clone(), value.clone()))
+                .map(|(name, value)| (name.clone().into_bytes(), value.clone().into_bytes()))
                 .collect(),
-            None => text_vars(std::env::vars_os()),
+            None => std::env::vars_os()
+                .map(|(name, value)| (name.into_vec(), value.into_vec()))
+                .collect(),
         }
     }
 

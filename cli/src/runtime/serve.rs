@@ -394,6 +394,7 @@ pub(super) fn prepare(
     options: &Table,
 ) -> mlua::Result<(Options, Handlers, Handlers, Vec<ViewSpec>)> {
     let fail = |why: String| super::fault(why);
+    super::options::check("serve", options)?;
     let specs = specs_of(options, &core.files)?;
     let mut serving = Options::new()
         .program(
@@ -832,7 +833,7 @@ fn outcome_table(lua: &Lua, outcome: &Outcome) -> mlua::Result<Table> {
 
 /// What a handler raised, as the view gets it: a table with a `code` (and a `message`) is the
 /// handler's own answer, anything else is a failure of the handler.
-fn view_error(error: &Value) -> ViewError {
+pub(super) fn view_error(error: &Value) -> ViewError {
     match error {
         Value::Table(table) => {
             let code = table.get::<Option<String>>("code").ok().flatten();

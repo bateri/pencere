@@ -80,6 +80,13 @@ impl UserData for TimerHandle {
                 .upgrade()
                 .is_some_and(|core| core.cancel_timer(this.id)))
         });
+        // timer:stop(): the same as `cancel`.
+        methods.add_method("stop", |_, this, ()| {
+            Ok(this
+                .core
+                .upgrade()
+                .is_some_and(|core| core.cancel_timer(this.id)))
+        });
         methods.add_method("active", |_, this, ()| {
             Ok(this
                 .core

@@ -143,7 +143,7 @@ fn run(
         let config = Config {
             files: project.files(),
             name,
-            args: setting.args,
+            args: setting.args.into_iter().map(Into::into).collect(),
             log: Some(setting.log),
             env: Some(env),
             modules: Vec::new(),

@@ -35,6 +35,7 @@ fn nonblocking(fd: &OwnedFd) {
 /// included) ends a program that says more: what it said up to then is given, nothing after, and
 /// `on_exit` is told as a third value that it was ended for that.
 pub fn spawn(core: &Core, options: Table) -> mlua::Result<ChildHandle> {
+    super::options::check("process.spawn", &options)?;
     let argv: Vec<String> = options
         .get::<Option<Vec<String>>>("argv")?
         .unwrap_or_default();
@@ -90,7 +91,7 @@ pub fn spawn(core: &Core, options: Table) -> mlua::Result<ChildHandle> {
         .unwrap_or_default();
     let mut process = command
         .spawn()
-        .map_err(|why| super::fault(format!("process.spawn: {program}: {}", super::why(&why))))?;
+        .map_err(|why| super::failure::machine("process.spawn", program, &why))?;
     if let Some(mut stdin) = process.stdin.take() {
         // Written on a thread of its own: a process that does not read must not hold the loop.
         if input.is_empty() {

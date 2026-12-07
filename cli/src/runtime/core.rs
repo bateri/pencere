@@ -7,6 +7,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -193,7 +194,7 @@ pub struct Core {
     pub events: Events,
     inbox: Inbox,
     pub files: Files,
-    pub args: Vec<String>,
+    pub args: Vec<OsString>,
     pub name: String,
     pub log: Log,
     pub control: ViewControl,
@@ -232,7 +233,7 @@ impl Core {
         events: Events,
         inbox: Inbox,
         files: Files,
-        args: Vec<String>,
+        args: Vec<OsString>,
         name: String,
         log: Log,
         control: ViewControl,

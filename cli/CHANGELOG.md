@@ -42,6 +42,11 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Changed
 
+- **A failure of the machine is a table with a code.** `fs.read` of nothing raises `{ code = "not-found", message =, path = }` (`tostring` is the message), as `process.spawn`, `json.decode` (with `at`) and `regex.new` do; every function that raises one is told in the reference. An app's own is made with `pencere.failure(code, message[, fields])`.
+- **An option a function does not know, and an argument too many, are an error** that names the key or the function and the line: `serve{ titel = "x" }`. The module and its tables are frozen.
+- **`fs.remove(path, { recursive = true })`** in place of `fs.remove(path, true)`.
+- **Paths, names, the environment and the arguments are bytes**: `fs.list` lists a name that is not text and `fs.read` reads it by that name. `text.to_wire` and `text.from_wire` carry such bytes through text.
+- **A timer, a watch and a child are tables**, and a timer and a watch have `:stop()` and `:active()` (`:cancel()` stays on a timer); `os.hostname()` and `os.username()` give nil where the system has none.
 - **`pencere dist` gives the program it asks what the release needs 30 seconds to say hello**, where it gave 5. The time starts when the program is started, and a Mac checks a program it has not seen before (one built a moment ago) when it is first started, which takes seconds on a busy machine: a program that says hello at once was taken for one that never would.
 - **`page:idle()` returns on a page that spins.** Before, a spinner made the test fail as `Restless`.
 - **`pencere dist --files` takes the program without a terminal too**: a directory may have

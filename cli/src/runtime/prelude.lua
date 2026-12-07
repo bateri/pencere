@@ -142,44 +142,167 @@ _G.require = require_module
 
 -- ---- the module ---------------------------------------------------------------------------
 
--- An error raised in Rust arrives with the library's "runtime error: " in front of the words;
--- the functions of the module are wrapped so that the app reads the words, and the place it called
--- from.
-local function guarded(fn)
+-- ---- failures ------------------------------------------------------------------------------
+
+-- What goes wrong on the machine is a table, `{ code =, message =, path =?, errno =?, at =? }`,
+-- whose `tostring` is the message; an app's own failure is made with `pencere.failure`.
+local failure_meta = {
+	__tostring = function(failure)
+		return failure.message
+	end,
+}
+
+local function failure_of(code, message, fields)
+	local failure = { code = code, message = message }
+	if fields then
+		for key, value in pairs(fields) do
+			if failure[key] == nil then
+				failure[key] = value
+			end
+		end
+	end
+	return setmetatable(failure, failure_meta)
+end
+
+function module.failure(code, message, fields, ...)
+	if type(code) ~= "string" or code == "" or type(message) ~= "string" or (fields ~= nil and type(fields) ~= "table") or select("#", ...) > 0 then
+		error("failure takes a code, a message and, if it has more, a table of fields", 2)
+	end
+	return failure_of(code, message, fields)
+end
+
+-- Rust cannot raise a table through the interpreter: a failure of the machine leaves the runner as
+-- a text that carries its parts, after this mark, and is made a table here.
+local FAILURE_MARK = "\1failure\1"
+
+local function unhex(hex)
+	return (string.gsub(hex, "%x%x", function(pair)
+		return string.char(tonumber(pair, 16))
+	end))
+end
+
+-- What the app is to read of an error that came out of the runner.
+local function translated(err, name)
+	if type(err) == "table" then
+		return err
+	end
+	-- The library adds its own traceback after the words, and the app has its own.
+	local text = (string.gsub(tostring(err), "\nstack traceback:.*$", ""))
+	local from = string.find(text, FAILURE_MARK, 1, true)
+	if from then
+		local code, errno, at, hex, has, message = string.match(
+			text,
+			"^([^\1]*)\1([^\1]*)\1([^\1]*)\1([^\1]*)\1([^\1]*)\1(.*)$",
+			from + #FAILURE_MARK
+		)
+		return failure_of(code, message, {
+			errno = tonumber(errno),
+			at = tonumber(at),
+			path = has == "1" and unhex(hex) or nil,
+		})
+	end
+	text = (string.gsub(text, "^runtime error: ", ""))
+	-- A wrong kind of argument is told by the interpreter without the name of the function.
+	if name and string.find(text, "^bad argument") then
+		text = name .. ": " .. text
+	end
+	return text
+end
+
+-- An argument too many is a mistake of the one who calls.
+local function too_many(name, max, level)
+	error(name .. ": takes at most " .. max .. " argument" .. (max == 1 and "" or "s"), level + 1)
+end
+
+local function limit(name, max, ...)
+	if select("#", ...) > max then
+		too_many(name, max, 3)
+	end
+end
+
+-- The functions of the module are wrapped so that the app reads the failure as a table or the
+-- words of its mistake, and the place it called from.
+local function guarded(fn, name, max)
 	return function(...)
+		if max and select("#", ...) > max then
+			too_many(name, max, 2)
+		end
 		local results = table.pack(pcall(fn, ...))
 		if not results[1] then
-			local err = results[2]
-			if type(err) ~= "table" then
-				-- The library adds its own traceback after the words, and the app has its own.
-				err = string.gsub(string.gsub(tostring(err), "\nstack traceback:.*$", ""), "^runtime error: ", "")
-			end
-			error(err, 2)
+			error(translated(results[2], name), 2)
 		end
 		return table.unpack(results, 2, results.n)
 	end
 end
 
-local function guard(functions)
+-- Fails, where the function was called from, when the options have a key the function does not read.
+local function check_options(name, options)
+	local ok, err = pcall(native.check_options, name, options)
+	if not ok then
+		error(translated(err, name), 3)
+	end
+end
+
+-- How many arguments each function of the runner takes.
+local ARITY = {
+	["fs.read"] = 1, ["fs.write"] = 2, ["fs.append"] = 2, ["fs.create"] = 1, ["fs.rename"] = 2,
+	["fs.writable"] = 1, ["fs.list"] = 1, ["fs.stat"] = 1, ["fs.exists"] = 1, ["fs.mkdir"] = 1,
+	["fs.remove"] = 2, ["fs.cwd"] = 0, ["fs.watch"] = 3,
+	["path.dirname"] = 1, ["path.basename"] = 1, ["path.extension"] = 1, ["path.absolute"] = 1,
+	["env.get"] = 1, ["env.all"] = 0,
+	["json.encode"] = 2, ["json.decode"] = 1, ["json.object"] = 0,
+	["hash.sha256"] = 1,
+	["os.home"] = 0, ["os.tmpdir"] = 0, ["os.hostname"] = 0, ["os.username"] = 0,
+	["io.write"] = 1, ["io.ewrite"] = 1, ["io.is_terminal"] = 1, ["io.read_line"] = 1,
+	["text.compare"] = 3, ["text.valid"] = 1, ["text.lossy"] = 1, ["text.units"] = 3, ["text.index"] = 3,
+	["text.wire_size"] = 1, ["text.wire_fit"] = 3, ["text.to_wire"] = 1, ["text.from_wire"] = 1,
+	["regex.new"] = 2, ["regex.escape"] = 1,
+	["app.list"] = 1, ["app.exists"] = 1, ["time.after"] = 2, ["time.every"] = 2,
+	["process.spawn"] = 1, ["close_view"] = 0, ["host"] = 0, ["handoff"] = 1, ["files.detach"] = 1,
+	["files.safe_name"] = 1,
+}
+
+local function guard(functions, prefix)
 	local wrapped = {}
 	for name, value in pairs(functions) do
-		wrapped[name] = type(value) == "function" and guarded(value) or value
+		local full = prefix .. "." .. name
+		wrapped[name] = type(value) == "function" and guarded(value, full, ARITY[full]) or value
 	end
 	return wrapped
 end
 
-module.fs = guard(native.fs)
+-- A handle the runner gives, whose methods are the runner's: the app gets a table of methods that
+-- are guarded as the functions are, so that nothing of the interpreter's own errors comes out.
+local function handle(raw, name, methods)
+	local object = {}
+	for _, method in ipairs(methods) do
+		local full = name .. ":" .. method
+		local call = guarded(raw[method], full)
+		object[method] = function(_, ...)
+			limit(full, 1, ...)
+			return call(raw, ...)
+		end
+	end
+	return object
+end
+
+module.fs = guard(native.fs, "fs")
 -- fs.watch(directory, function(changes) end[, { recursive = true }]) calls the function with the
 -- list of files that changed under the directory, `{ path =, kind =, dir = }` each (kind is
 -- "created", "modified", "removed", "renamed" or "other"), and gives a handle with `:stop()`.
 -- The system tells; nothing is polled.
-module.fs.watch = guarded(native.watch)
-module.path = guard(native.path)
-module.env = guard(native.env)
-module.json = guard(native.json)
-module.hash = guard(native.hash)
-module.os = guard(native.os)
-module.io = guard(native.io)
+do
+	local watch = guarded(native.watch, "fs.watch", 3)
+	module.fs.watch = function(...)
+		return handle(watch(...), "watch", { "stop", "active" })
+	end
+end
+module.path = guard(native.path, "path")
+module.env = guard(native.env, "env")
+module.json = guard(native.json, "json")
+module.hash = guard(native.hash, "hash")
+module.os = guard(native.os, "os")
+module.io = guard(native.io, "io")
 
 -- io.read_stdin(on_data[, on_end]) reads standard input as it arrives, without holding the app:
 -- `on_data(bytes)` is given each piece (up to 64 KiB, exactly as written: no line is cut, no end is
@@ -189,7 +312,8 @@ module.io = guard(native.io)
 -- other work goes on. One reading at a time.
 do
 	local start = guarded(native.read_stdin)
-	module.io.read_stdin = function(on_data, on_end)
+	module.io.read_stdin = function(on_data, on_end, ...)
+		limit("io.read_stdin", 2, ...)
 		if type(on_data) ~= "function" then
 			error("io.read_stdin takes a function that is given each piece of the input", 2)
 		end
@@ -228,8 +352,8 @@ do
 		}
 	end
 end
-module.text = guard(native.text)
-module.regex = guard(native.regex)
+module.text = guard(native.text, "text")
+module.regex = guard(native.regex, "regex")
 module.args = native.args
 module.name = native.name
 
@@ -237,31 +361,45 @@ module.name = native.name
 -- is src/assets/icon.png): from the directory the app is run from, inside the executable when it
 -- was built. fs.read(path) reads the machine's.
 module.app = {
-	read = function(path)
+	read = function(path, ...)
+		limit("app.read", 1, ...)
 		local source = native.app_read(path)
 		if source == nil then
-			error("app.read: " .. tostring(path) .. ": not in the app", 2)
+			error(failure_of("not-found", "app.read: " .. tostring(path) .. ": not in the app", { path = path }), 2)
 		end
 		return source
 	end,
-	exists = native.app_has,
-	list = guarded(native.app_list),
+	exists = guarded(native.app_has, "app.exists", 1),
+	list = guarded(native.app_list, "app.list", 1),
 }
 
 module.time = {
 	now = native.now,
 	monotonic = native.monotonic,
-	after = guarded(native.after),
-	every = guarded(native.every),
+	after = function(...)
+		local timer = guarded(native.after, "time.after", 2)(...)
+		return handle(timer, "timer", { "cancel", "stop", "active" })
+	end,
+	every = function(...)
+		local timer = guarded(native.every, "time.every", 2)(...)
+		return handle(timer, "timer", { "cancel", "stop", "active" })
+	end,
 	-- Waits, and the app goes on with other things meanwhile.
-	sleep = function(seconds)
+	sleep = function(seconds, ...)
+		limit("time.sleep", 1, ...)
 		suspend(function(done)
 			native.after(seconds, done)
 		end)
 	end,
 }
 
-local spawn = guarded(native.spawn)
+local spawn_raw = guarded(native.spawn, "process.spawn", 1)
+local function spawn(options)
+	local child = spawn_raw(options)
+	local object = handle(child, "child", { "kill", "alive" })
+	object.pid = child.pid
+	return object
+end
 
 module.process = {
 	spawn = spawn,
@@ -274,13 +412,17 @@ module.process = {
 	-- together, line ends included) ends the program that says more, and `overflowed` says it did;
 	-- what it said up to the limit is in `stdout` and `stderr`, and nothing after it is kept. The
 	-- program and everything it started (a shell's pipeline) are ended together.
-	run = function(options)
+	run = function(options, ...)
+		limit("process.run", 1, ...)
 		if type(options) ~= "table" then
 			error("process.run takes a table: { argv = {...} } or the argv itself", 2)
 		end
+		check_options("process.run", options)
 		local spec = {}
 		for key, value in pairs(options) do
-			spec[key] = value
+			if type(key) == "string" and key ~= "timeout" then
+				spec[key] = value
+			end
 		end
 		if spec.argv == nil then
 			spec.argv = options
@@ -349,14 +491,22 @@ module.process = {
 -- with the terminal the app's throughout (the page asks the app for where it was); `ended = "error"`
 -- says that was given up on: the failure came twice inside the minute, or the terminal did not bring
 -- the view back, and `message` is the failure.
-function module.serve(options)
+function module.serve(options, ...)
+	limit("serve", 1, ...)
 	if type(options) ~= "table" then
 		error("serve takes a table: { calls = {...}, topics = {...} }", 2)
 	end
-	local start = guarded(native.serve)
+	-- What is wrong with the options is told where `serve` was called, not where it waits.
+	local started, raised = true, nil
 	local outcome, failure = suspend(function(done)
-		start(options, done)
+		started, raised = pcall(native.serve, options, done)
+		if not started then
+			done()
+		end
 	end)
+	if not started then
+		error(translated(raised, "serve"), 2)
+	end
 	if failure then
 		error("serve: " .. tostring(failure), 2)
 	end
@@ -377,7 +527,7 @@ end
 -- own again: an app that has chosen something for the pipeline it is in writes it after this. Whether
 -- there was a view to close. Ask for it after the answer of the call that decided it has gone
 -- (`time.after(0, ...)`), or the page's own answer is lost with the view.
-module.close_view = guarded(native.close_view)
+module.close_view = guarded(native.close_view, "close_view", 0)
 
 -- host() is the terminal the app runs in, as it named itself in the handshake: { name =, version = },
 -- the name the product's in lower case ("bateri") to be compared as it is, the version the terminal's
@@ -389,7 +539,7 @@ module.close_view = guarded(native.close_view)
 -- you say, do not write it to the terminal). What a terminal can do is for its features to say, never
 -- its name; the name is for words and for work only that terminal does, which is not a message of
 -- pencere: run the terminal's own command and look that it is there.
-module.host = guarded(native.host)
+module.host = guarded(native.host, "host", 0)
 
 -- handoff{ "zsh", "-l" } (or { argv =, cwd =, env = }) gives the terminal to a program, and takes it
 -- back when it ends: the view is closed and the terminal given back, the program runs with it in the
@@ -397,7 +547,7 @@ module.host = guarded(native.host)
 -- `{ code =, signal = }`. Needs a terminal that can close a view for the program; with no view up the
 -- program runs all the same. As for close_view, ask for it after the answer of the call that decided
 -- it has gone (`time.after(0, ...)`), or the page's own answer is lost with the view.
-module.handoff = guarded(native.handoff)
+module.handoff = guarded(native.handoff, "handoff", 1)
 
 -- ---- files beside the view's bundle ------------------------------------------------------------
 
@@ -406,7 +556,7 @@ module.handoff = guarded(native.handoff)
 local function moved(start)
 	local result, failure = suspend(start)
 	if failure then
-		error(failure, 0)
+		error(failure_of(failure.code, failure.message), 0)
 	end
 	return result
 end
@@ -435,18 +585,24 @@ end
 --   the person chose in the Save panel, and returns its size once the terminal has saved it; its
 --   `progress` is told and cannot stop it (a save the view leaves unfinished is thrown away).
 module.files = {
-	attach = function(path)
+	attach = function(path, ...)
+		limit("files.attach", 1, ...)
 		return moved(function(done)
 			native.file_attach("path", path, done)
 		end)
 	end,
-	attach_data = function(bytes)
+	attach_data = function(bytes, ...)
+		limit("files.attach_data", 1, ...)
 		return moved(function(done)
 			native.file_attach("data", bytes, done)
 		end)
 	end,
-	detach = guarded(native.file_detach),
-	receive = function(handle, to, options)
+	detach = guarded(native.file_detach, "files.detach", 1),
+	receive = function(handle, to, options, ...)
+		limit("files.receive", 3, ...)
+		if options ~= nil then
+			check_options("files.receive", options)
+		end
 		return moved(function(done)
 			native.file_receive(
 				handle,
@@ -458,16 +614,24 @@ module.files = {
 			)
 		end)
 	end,
-	send = function(handle, from, options)
+	send = function(handle, from, options, ...)
+		limit("files.send", 3, ...)
+		if options ~= nil then
+			check_options("files.send", options)
+		end
 		return moved(function(done)
 			native.file_send(handle, from, options and options.progress, done)
 		end)
 	end,
-	safe_name = guarded(native.file_safe_name),
+	safe_name = guarded(native.file_safe_name, "files.safe_name", 1),
 }
 
 -- Ends the app now, with this status (0 unless told).
-function module.exit(code)
+function module.exit(code, ...)
+	limit("exit", 1, ...)
+	if code ~= nil and (type(code) ~= "number" or code % 1 ~= 0 or code < 0 or code > 255) then
+		error(failure_of("invalid", "exit: the status is a whole number from 0 to 255"), 2)
+	end
 	native.exit(code or 0)
 	-- Nothing after this runs: the loop has been told, and this task waits for ever.
 	suspend(function() end)
@@ -476,6 +640,15 @@ end
 -- ---- the start ----------------------------------------------------------------------------
 
 -- Runs the app's script.
+-- The module and its tables are frozen: a test replaces a part of the machine through the test
+-- runner, and not by writing into the library.
+for _, part in pairs(module) do
+	if type(part) == "table" then
+		table.freeze(part)
+	end
+end
+table.freeze(module)
+
 return function(main)
 	task(main, {
 		done = function()

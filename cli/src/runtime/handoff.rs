@@ -23,6 +23,7 @@ use super::core::Core;
 /// `handoff{ argv = {...}, cwd =, env = }` (or the argv itself): runs the program in the
 /// terminal. What it gives is how the program ended: `{ code =, signal = }`.
 pub fn handoff(core: &Rc<Core>, spec: Table) -> mlua::Result<Table> {
+    super::options::check("handoff", &spec)?;
     let argv: Vec<String> = match spec.get::<Option<Vec<String>>>("argv")? {
         Some(argv) => argv,
         None => spec
@@ -75,8 +76,7 @@ pub fn handoff(core: &Rc<Core>, spec: Table) -> mlua::Result<Table> {
             ));
         }
     };
-    let status =
-        ended.map_err(|why| super::fault(format!("handoff: {program}: {}", super::why(&why))))?;
+    let status = ended.map_err(|why| super::failure::machine("handoff", program, &why))?;
     let table = core.lua().create_table()?;
     table.set("code", status.code())?;
     table.set("signal", status.signal())?;

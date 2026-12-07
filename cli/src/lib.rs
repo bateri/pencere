@@ -118,9 +118,9 @@ targets: aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-musl x86
 /// The version of the command, which the runner of tests that is released with it says too.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The arguments the process was started with. One that is not text is read as text with the
-/// characters it has (the others are U+FFFD): a command line is not a reason for the process to
-/// fall before it has begun.
+/// The arguments of the command, as text: one that is not text has the characters it has (the others
+/// are U+FFFD), as a command line is not a reason for the process to fall before it has begun. An
+/// app is given its arguments as they are.
 fn arguments() -> Vec<String> {
     std::env::args_os()
         .skip(1)
@@ -131,7 +131,7 @@ fn arguments() -> Vec<String> {
 /// What the binary does: run the app inside it, or, with none, be the command.
 pub fn main() -> ExitCode {
     if let Some(payload) = payload::own() {
-        return app::run_built(payload, arguments());
+        return app::run_built(payload, std::env::args_os().skip(1).collect());
     }
     command(arguments())
 }

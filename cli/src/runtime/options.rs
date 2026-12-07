@@ -1,0 +1,89 @@
+//! The keys an options table may have.
+//!
+//! A key a function does not know is a mistake the person made (`serve{ titel = "x" }`), and it is
+//! told with the key in it; it is not left unread. The keys of each function are listed here, in one
+//! place, and the functions that read an options table ask `check` first.
+
+use mlua::{Table, Value};
+
+/// `serve`'s keys (`fallback` is read by the module, the rest by the runner).
+const SERVE: &[&str] = &[
+    "access", "assets", "calls", "fallback", "filter", "icon", "icons", "on_host", "page",
+    "program", "takes", "title", "topics", "tui", "views", "web",
+];
+/// What `process.spawn` reads.
+const SPAWN: &[&str] = &[
+    "argv",
+    "cwd",
+    "env",
+    "input",
+    "max_output",
+    "on_exit",
+    "on_stderr",
+    "on_stdout",
+    "raw",
+    "session",
+];
+/// What `process.run` reads: `spawn`'s and its own.
+const RUN: &[&str] = &[
+    "argv",
+    "cwd",
+    "env",
+    "input",
+    "max_output",
+    "on_exit",
+    "on_stderr",
+    "on_stdout",
+    "raw",
+    "session",
+    "timeout",
+];
+const HANDOFF: &[&str] = &["argv", "cwd", "env"];
+const WATCH: &[&str] = &["recursive"];
+const REGEX: &[&str] = &["ignore_case", "whole_word"];
+const REMOVE: &[&str] = &["recursive"];
+const RECEIVE: &[&str] = &["path", "progress", "size"];
+const SEND: &[&str] = &["progress"];
+
+/// The functions that take an options table, and the keys of each.
+pub const FUNCTIONS: &[(&str, &[&str])] = &[
+    ("serve", SERVE),
+    ("process.spawn", SPAWN),
+    ("process.run", RUN),
+    ("handoff", HANDOFF),
+    ("fs.watch", WATCH),
+    ("fs.remove", REMOVE),
+    ("regex.new", REGEX),
+    ("files.receive", RECEIVE),
+    ("files.send", SEND),
+];
+
+/// Fails, naming the key, when `table` has one that `what` does not read. A function whose table
+/// may be the argument list itself (`process.run{ "ls", "-l" }`) is given the places in it.
+pub fn check(what: &str, table: &Table) -> mlua::Result<()> {
+    let Some((_, keys)) = FUNCTIONS.iter().find(|(name, _)| *name == what) else {
+        return Err(super::fault(format!("{what}: has no list of options")));
+    };
+    let a_list_too = matches!(what, "process.run" | "handoff");
+    for pair in table.pairs::<Value, Value>() {
+        let (key, _) = pair?;
+        match key {
+            Value::String(name) => {
+                let name = name.to_string_lossy();
+                if !keys.contains(&&*name) {
+                    return Err(super::fault(format!(
+                        "{what}: `{name}` is not an option of it (they are {})",
+                        keys.join(", ")
+                    )));
+                }
+            }
+            Value::Integer(_) if a_list_too => {}
+            _ => {
+                return Err(super::fault(format!(
+                    "{what}: the options are named by text"
+                )));
+            }
+        }
+    }
+    Ok(())
+}

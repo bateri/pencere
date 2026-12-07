@@ -35,14 +35,26 @@ pub fn natives(lua: &Lua) -> mlua::Result<Table> {
     table.set(
         "new",
         lua.create_function(|_, (pattern, options): (String, Option<Table>)| {
+            if let Some(options) = &options {
+                super::options::check("regex.new", options)?;
+            }
             let flag = |name: &str| -> mlua::Result<bool> {
                 Ok(match &options {
                     Some(options) => options.get::<Option<bool>>(name)?.unwrap_or(false),
                     None => false,
                 })
             };
-            build(&pattern, flag("ignore_case")?, flag("whole_word")?)
-                .map_err(|why| super::fault(format!("regex.new: {why}")))
+            compile(&pattern, flag("ignore_case")?, flag("whole_word")?).map_err(|why| {
+                let failure = super::failure::Failure::new(
+                    "invalid",
+                    format!("regex.new: {}", readable(&why)),
+                );
+                match place(&why, &pattern) {
+                    Some(at) => failure.at(at),
+                    None => failure,
+                }
+                .raise()
+            })
         })?,
     )?;
 
@@ -61,14 +73,37 @@ struct Pattern {
     whole_word: bool,
 }
 
+#[cfg(test)]
 fn build(pattern: &str, ignore_case: bool, whole_word: bool) -> Result<Pattern, String> {
+    compile(pattern, ignore_case, whole_word).map_err(|why| readable(&why))
+}
+
+fn compile(pattern: &str, ignore_case: bool, whole_word: bool) -> Result<Pattern, regex::Error> {
     RegexBuilder::new(pattern)
         .case_insensitive(ignore_case)
         .size_limit(SIZE_LIMIT)
         .nest_limit(NEST_LIMIT)
         .build()
         .map(|re| Pattern { re, whole_word })
-        .map_err(|why| readable(&why))
+}
+
+/// Where in a pattern of one line the engine's message puts its mark: the byte, counted from 1.
+fn place(error: &regex::Error, pattern: &str) -> Option<usize> {
+    let regex::Error::Syntax(text) = error else {
+        return None;
+    };
+    let mut lines = text.lines();
+    let (_, shown, mark) = (lines.next()?, lines.next()?, lines.next()?);
+    // The pattern and the mark are shown under four spaces.
+    if shown.trim() != pattern {
+        return None;
+    }
+    let column = mark.find('^')?.checked_sub(4)?;
+    pattern
+        .char_indices()
+        .nth(column)
+        .map(|(offset, _)| offset + 1)
+        .or(Some(pattern.len() + 1))
 }
 
 /// What is wrong with a pattern, in a line: the engine's own message has the pattern and a mark

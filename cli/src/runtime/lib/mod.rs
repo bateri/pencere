@@ -15,6 +15,7 @@ mod os;
 mod path;
 mod time;
 
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -23,13 +24,10 @@ use mlua::{Function, Lua, Table, Value};
 use super::core::{Core, Exit};
 
 fn fail(what: &str, path: impl AsRef<Path>, why: &std::io::Error) -> mlua::Error {
-    super::fault(format!(
-        "{what}: {}: {}",
-        path.as_ref().display(),
-        super::why(why)
-    ))
+    super::failure::machine(what, path, why)
 }
 
+/// The table the prelude is given: the functions it builds the module from.
 pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     let native = lua.create_table()?;
     native.set("fs", fs::natives(lua, &core.world)?)?;
@@ -42,7 +40,11 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     crate::runtime::transfer::natives(lua, core, &native)?;
     native.set("text", crate::runtime::text::natives(lua)?)?;
     native.set("regex", crate::runtime::pattern::natives(lua)?)?;
-    native.set("args", core.args.clone())?;
+    let args = lua.create_table()?;
+    for arg in &core.args {
+        args.push(lua.create_string(arg.as_bytes())?)?;
+    }
+    native.set("args", args)?;
     native.set("name", core.name.as_str())?;
 
     // ---- the app's own files and the ones it requires --------------------------------
@@ -66,6 +68,12 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
             hold.files
                 .under(&directory)
                 .map_err(|why| fail("app.list", &directory, &why))
+        })?,
+    )?;
+    native.set(
+        "check_options",
+        lua.create_function(|_, (what, options): (String, Table)| {
+            crate::runtime::options::check(&what, &options)
         })?,
     )?;
     native.set(

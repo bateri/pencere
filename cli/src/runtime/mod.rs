@@ -4,8 +4,10 @@ mod convert;
 mod core;
 mod ending;
 mod events;
+mod failure;
 mod handoff;
 mod lib;
+mod options;
 mod pattern;
 mod process;
 mod serve;
@@ -15,6 +17,7 @@ mod transfer;
 mod watch;
 mod world;
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,7 +64,7 @@ pub struct Config {
     /// What the app calls itself: the name of the program the terminal shows.
     pub name: String,
     /// What the app is given as `args`.
-    pub args: Vec<String>,
+    pub args: Vec<OsString>,
     /// Where `print` and the errors go, instead of the terminal.
     pub log: Option<PathBuf>,
     /// The environment the app runs in, when it is not the process's: its variables, its directory,
@@ -75,11 +78,16 @@ pub struct Config {
 
 impl Config {
     /// An app that is the process: the terminal is its own and it has no modules but its own.
-    pub fn process(files: Files, name: String, args: Vec<String>, log: Option<PathBuf>) -> Self {
+    pub fn process<A: Into<OsString>>(
+        files: Files,
+        name: String,
+        args: Vec<A>,
+        log: Option<PathBuf>,
+    ) -> Self {
         Self {
             files,
             name,
-            args,
+            args: args.into_iter().map(Into::into).collect(),
             log,
             env: None,
             modules: Vec::new(),
