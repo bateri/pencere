@@ -7,6 +7,13 @@ app writes against it, and the tests of the runner check that it says what the r
 for name: a function the runner has and this file has not (or the other way round), a key of an
 options table, a method of a handle.
 
+Everything an app runs is a task: the script itself, each call of the view, each callback. A task
+that waits is suspended and the loop goes on with the others. A task is cancelled by `t:cancel()` (see
+`task`): `cancelled` is raised at the wait it is in and at every wait after, so a `pcall` that
+tolerates a failure cannot swallow it, and what the wait was for is let go of with it. When the
+script returns (or `exit` is called) what is pending is cancelled, the app waits for that to end
+(parts removed, programs gone), and then ends.
+
 What a type cannot say is said in the comment of the function:
 
   @yields   the function waits: the app goes on with other work meanwhile, and only the task that
@@ -76,6 +83,7 @@ local process = {}
 local time = {}
 local files = {}
 local app = {}
+local task = {}
 pencere.fs = fs
 pencere.path = path
 pencere.env = env
@@ -89,6 +97,140 @@ pencere.process = process
 pencere.time = time
 pencere.files = files
 pencere.app = app
+pencere.task = task
+
+-- ---- task ------------------------------------------------------------------------------------
+
+--- A piece of work that goes on while others do.
+export type Task = {
+	--- Whether it has ended.
+	done: boolean,
+	--- Waits until it has ended, and gives what it returned or raises what it raised. Any number of
+	--- tasks may wait for it. Cancelling the one that waits does not cancel it.
+	--- @yields
+	wait: (self: Task) -> ...any,
+	--- Cancels it: it is raised `cancelled` at the wait it is in, or at the next. With `wait = true`
+	--- this returns when it has ended (its clean-up done); otherwise at once.
+	cancel: (self: Task, options: TaskCancelOptions?) -> (),
+}
+
+export type TaskCancelOptions = {
+	--- Return when the task has ended. Default false.
+	wait: boolean?,
+}
+
+export type TaskAllOptions = {
+	--- At most this many at a time. Default: all at once.
+	limit: number?,
+}
+
+export type TaskSettleOptions = {
+	--- At most this many at a time. Default: all at once.
+	limit: number?,
+}
+
+--- What `task.event` gives.
+export type Event = {
+	--- Wakes every task that waits, with the values.
+	fire: (self: Event, ...any) -> (),
+	--- Waits until the event is fired and gives `true` and its values; with `seconds`, `false` where
+	--- they passed first (asked for, not a failure).
+	--- @yields
+	wait: (self: Event, seconds: number?) -> ...any,
+}
+
+export type TaskQueueOptions = {
+	--- How many run at once. Default 1.
+	concurrency: number?,
+}
+
+--- What `task.queue` gives: work that goes one after another (or `concurrency` at a time).
+export type Queue = {
+	--- Runs the function when its turn has come, first come first served, and gives what it gives or
+	--- raises what it raised. A task cancelled while it waits its turn leaves the queue.
+	--- @yields
+	run: (self: Queue, fn: (...any) -> ...any, ...any) -> ...any,
+	--- How many wait their turn, and how many have it.
+	size: (self: Queue) -> (number, number),
+}
+
+export type TaskBackoffOptions = {
+	--- The first wait, seconds. Default 1.
+	first: number?,
+	--- The longest wait. Default 30.
+	longest: number?,
+	--- What each wait is multiplied by to make the next. Default 2.
+	factor: number?,
+}
+
+--- What `task.backoff` gives: waits that grow.
+export type Backoff = {
+	--- Waits what this time is; the next is longer.
+	--- @yields
+	wait: (self: Backoff) -> (),
+	--- Makes the next wait the first.
+	reset: (self: Backoff) -> (),
+}
+
+--- Runs the function with its arguments as a task, until it first waits. A failure it ends with, that
+--- nobody waits for, is told in the log (a cancel is not).
+function task.spawn(fn: (...any) -> ...any, ...: any): Task
+	return nothing
+end
+
+--- Waits for all of them and gives what each returned (the first value). A list holds functions,
+--- which are run as tasks of the call's, or tasks. The first failure cancels the rest and is raised.
+--- Cancelling the one that waits cancels what the call started, and not the tasks it was given.
+--- @yields
+function task.all(list: { (() -> any) | Task }, options: TaskAllOptions?): { any }
+	return nothing
+end
+
+--- Waits for all of them and raises nothing: `{ true, ... }` for what returned and `{ false, failure }`
+--- for what failed. Cancelling the one that waits cancels what the call started.
+--- @yields
+function task.settle(list: { (() -> ...any) | Task }, options: TaskSettleOptions?): { { any } }
+	return nothing
+end
+
+--- Waits for the first to end and gives its place in the list and what it returned (or raises what
+--- it raised); the others are cancelled and waited for.
+--- @yields
+function task.race(list: { (() -> ...any) | Task }): (number, ...any)
+	return nothing
+end
+
+--- Runs the function as a task and waits for it, for the seconds at most; where they pass first it
+--- is cancelled, waited for, and `timeout` is raised. It ends only a function that waits.
+--- @yields
+--- @error Failure -- `timeout`
+function task.timeout(seconds: number, fn: (...any) -> ...any, ...: any): ...any
+	return nothing
+end
+
+--- Runs the function with no wait in it raising `cancelled`; if the task was cancelled meanwhile it is
+--- raised when this returns. For what must be finished: a write, a clean-up.
+function task.shield(fn: (...any) -> ...any, ...: any): ...any
+	return nothing
+end
+
+--- Whether the task has been cancelled: for a loop that does not wait.
+function task.cancelled(): boolean
+	return false
+end
+
+--- Something tasks wait on until another wakes them.
+function task.event(): Event
+	return nothing
+end
+
+function task.queue(options: TaskQueueOptions?): Queue
+	return nothing
+end
+
+function task.backoff(options: TaskBackoffOptions?): Backoff
+	return nothing
+end
 
 -- ---- the app ---------------------------------------------------------------------------------
 
@@ -98,7 +240,8 @@ pencere.name = ""
 --- The arguments the app was started with, as bytes.
 pencere.args = {} :: { string }
 
---- Ends the app now, with this status (0 unless told). It does not return.
+--- Ends the app with this status (0 unless told), once what is pending has been cancelled and has
+--- ended. It does not return.
 --- @error string -- the status is not a whole number from 0 to 255
 function pencere.exit(code: number?) end
 

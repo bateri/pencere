@@ -216,6 +216,15 @@ an argument too many, a wrong kind of argument) is an error in words that name t
 is not UTF-8 cannot go to the page or to `json.encode`: `text.to_wire(bytes)` makes it text and `text.from_wire(text)`
 makes the bytes of it again. The module and its tables cannot be written to.
 
+Everything an app runs is a task, and a function that waits (`process.run`, `time.sleep`, `serve`,
+`files.receive`) suspends only the task that calls it. `pencere.task` starts more of them and keeps their
+ends in order: `task.spawn(fn)` gives a task with `:wait()`, `:cancel()` and `.done`; `task.all`,
+`task.settle`, `task.race` and `task.timeout` wait for several; `task.event`, `task.queue` and `task.backoff`
+are what tasks wait on or are spaced by. A task that is cancelled has `cancelled` raised at the wait it is in
+and at every wait after, so a `pcall` cannot swallow it, and what it waited for is let go of with it (a program
+is ended, a part of a file is removed); `task.shield(fn)` runs what must be finished. When `app.lua` returns,
+or the app says `exit`, what is pending is cancelled and waited for, and then the app ends.
+
 ## The view: a page of the kit, a web page, or both
 
 ```lua

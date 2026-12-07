@@ -8,6 +8,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Added
 
+- **`pencere.task`**: `spawn`, `all`, `settle`, `race`, `timeout`, `shield`, `cancelled`, `event`, `queue` and `backoff`. A task that is cancelled has `cancelled` raised at the wait it is in and at every wait after, and what it waited for is let go of with it; when the script returns, what is pending is cancelled and waited for before the app ends.
 - **A reference of the library, `types/pencere.luau`**: every function, option, handle and failure code of `require("pencere")` as Luau types with the words for each; the tests check that it says what the runner gives.
 - **`page:restart()` and `page:restart_after_failure()` in `pencere test`.** The terminal starts the page again while its program runs on: the page opens anew and gets back what it left with its program.
 - **The Lua templates have `lib/kept.lua`.** The page leaves its state with the program and takes it back when the terminal starts the page again. Apps run by the Lua runner get the pair from the library.
@@ -45,6 +46,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 - **A failure of the machine is a table with a code.** `fs.read` of nothing raises `{ code = "not-found", message =, path = }` (`tostring` is the message), as `process.spawn`, `json.decode` (with `at`) and `regex.new` do; every function that raises one is told in the reference. An app's own is made with `pencere.failure(code, message[, fields])`.
 - **An option a function does not know, and an argument too many, are an error** that names the key or the function and the line: `serve{ titel = "x" }`. The module and its tables are frozen.
+- **`time.sleep`, `process.run`, `serve` and `files.receive` can be cancelled**: a program a cancelled task was running is sent `TERM` and then `KILL`, a view is closed, a file being received is given up and its part removed. `exit` ends the app after what is pending has ended, as returning from the script does. A pattern from `regex.new` is a table of methods (`pattern:find`).
 - **`fs.remove(path, { recursive = true })`** in place of `fs.remove(path, true)`.
 - **Paths, names, the environment and the arguments are bytes**: `fs.list` lists a name that is not text and `fs.read` reads it by that name. `text.to_wire` and `text.from_wire` carry such bytes through text.
 - **A timer, a watch and a child are tables**, and a timer and a watch have `:stop()` and `:active()` (`:cancel()` stays on a timer); `os.hostname()` and `os.username()` give nil where the system has none.

@@ -331,7 +331,7 @@ fn start_and_wait(core: &Rc<Core>, modules: Vec<Module>) -> Exit {
     while core.exit().is_none() {
         // Nothing is left that could wake the loop: the app waits for what will never come.
         if !core.is_waiting() {
-            core.end(Exit::Done(core.status.get()));
+            core.end(core.outcome());
             break;
         }
         core.turn(LONGEST_WAIT);
@@ -362,6 +362,9 @@ pub fn check(files: &std::collections::BTreeMap<String, Vec<u8>>) -> Result<(), 
     Ok(())
 }
 
+/// The parts of the library that are written in Lua.
+const EMBEDDED: &[(&str, &str)] = &[("task", include_str!("lua/task.lua"))];
+
 /// Loads the prelude and the app's script, and runs the script until it first waits.
 fn start(core: &Rc<Core>, modules: Vec<Module>) -> mlua::Result<()> {
     let lua = core.lua();
@@ -371,6 +374,12 @@ fn start(core: &Rc<Core>, modules: Vec<Module>) -> mlua::Result<()> {
         reserved.set(module.name, (module.load)(lua)?)?;
     }
     native.set("modules", reserved)?;
+    // The parts of the library that are written in Lua, by name: the prelude loads them as modules.
+    let embedded = lua.create_table()?;
+    for (name, source) in EMBEDDED {
+        embedded.set(*name, *source)?;
+    }
+    native.set("embedded", embedded)?;
     let begin: Function = lua
         .load(include_str!("prelude.lua"))
         .set_name("=prelude")

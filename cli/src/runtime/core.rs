@@ -223,6 +223,8 @@ pub struct Core {
     /// What a shell would call the app if it ended now: that of the last view, 128 and a signal
     /// number if a signal ended it.
     pub status: Cell<i32>,
+    /// What the app failed with, kept until the app is over (what is pending is ended first).
+    pub failure: RefCell<Option<String>>,
     lua: Lua,
 }
 
@@ -267,6 +269,7 @@ impl Core {
             task: RefCell::new(None),
             exit: RefCell::new(None),
             status: Cell::new(0),
+            failure: RefCell::new(None),
             lua,
         }
     }
@@ -308,6 +311,14 @@ impl Core {
 
     pub fn exit(&self) -> Option<Exit> {
         self.exit.borrow().clone()
+    }
+
+    /// How the app ends once it is over: with what it failed with, or with its status.
+    pub fn outcome(&self) -> Exit {
+        match self.failure.borrow().clone() {
+            Some(text) => Exit::Failed(text),
+            None => Exit::Done(self.status.get()),
+        }
     }
 
     // ---- running Lua -----------------------------------------------------------------

@@ -14,59 +14,142 @@ local module = {}
 
 -- ---- tasks --------------------------------------------------------------------------------
 
--- How each task ends, by coroutine: { done = function(result), fail = function(error) }.
+-- How each task ends, by coroutine: { done = function(...), fail = function(error, trace) }. A
+-- task whose handlers have `reports` tells the log of its failure itself, if nobody waits for it.
 local tasks = setmetatable({}, { __mode = "k" })
+-- What each task is, by coroutine: { cancelled = false, shield = 0, interrupt = function() }. A
+-- cancelled task has `{ code = "cancelled" }` raised at the wait it is in and at every wait after.
+local states = setmetatable({}, { __mode = "k" })
+-- The tasks that have not ended.
+local live = {}
+-- Called when a task ends, by whoever waits for that (the end of the app).
+local deaths = nil
+-- Set once the app is over and what is pending is being ended.
+local ending = false
+-- What a wait that was cancelled is resumed with.
+local CANCELLED = {}
+
+local failure_of
+
+local function raise_cancelled()
+	error(failure_of("cancelled", "cancelled"), 0)
+end
 
 local function resume(co, ...)
-	local ok, result = coroutine.resume(co, ...)
+	local results = table.pack(coroutine.resume(co, ...))
 	if coroutine.status(co) ~= "dead" then
 		return
 	end
 	local handlers = tasks[co]
 	tasks[co] = nil
-	if ok then
+	live[co] = nil
+	if results[1] then
 		if handlers and handlers.done then
-			handlers.done(result)
+			handlers.done(table.unpack(results, 2, results.n))
 		end
-		return
+	else
+		local result = results[2]
+		local trace = type(result) ~= "table" and debug.traceback(co, tostring(result)) or nil
+		if handlers and handlers.reports then
+			-- The handler tells the log, if nobody is waiting for the task.
+		elseif trace then
+			native.report(trace)
+		elseif not (handlers and handlers.fail) and result.code ~= "cancelled" then
+			-- Nobody is waiting for this task: an answer that nobody takes is told in the log, with the
+			-- code and the words it has.
+			native.report(tostring(result.code) .. (result.message and (": " .. tostring(result.message)) or ""))
+		end
+		if handlers and handlers.fail then
+			handlers.fail(result, trace)
+		end
 	end
-	-- A table is an answer the handler meant to give (`error({ code = "not-found" })`); anything
-	-- else is a fault, and the log has where it was.
-	if type(result) ~= "table" then
-		native.report(debug.traceback(co, tostring(result)))
-	elseif not (handlers and handlers.fail) and result.code ~= "cancelled" then
-		-- Nobody is waiting for this task: an answer that nobody takes is told in the log, with the
-		-- code and the words it has.
-		native.report(tostring(result.code) .. (result.message and (": " .. tostring(result.message)) or ""))
-	end
-	if handlers and handlers.fail then
-		handlers.fail(result)
+	if deaths then
+		local wake = deaths
+		deaths = nil
+		wake()
 	end
 end
 
--- Runs `fn(...)` as a task. Called by the runner, for everything it starts.
+-- Runs `fn(...)` as a task. Called by the runner, for everything it starts. Gives the coroutine and
+-- what is known of it.
 local function task(fn, handlers, ...)
 	local co = coroutine.create(fn)
 	tasks[co] = handlers
+	-- A task that begins while the app is being ended is cancelled before it waits for anything.
+	local state = { cancelled = ending, shield = 0 }
+	states[co] = state
+	live[co] = state
+	if handlers and handlers.begin then
+		handlers.begin(state)
+	end
 	resume(co, ...)
-	return co
+	return co, state
+end
+
+-- Cancels a task: it is raised `cancelled` at the wait it is in, if it is waiting and not shielded,
+-- and at the next wait otherwise.
+local function cancel(state)
+	state.cancelled = true
+	if state.shield == 0 and state.interrupt then
+		state.interrupt()
+	end
+end
+
+-- Runs `fn(...)` with no wait raising `cancelled`; if the task was cancelled meanwhile, it is
+-- raised when this returns.
+local function shield(fn, ...)
+	local state = states[coroutine.running()]
+	if not state then
+		return fn(...)
+	end
+	state.shield = state.shield + 1
+	local results = table.pack(pcall(fn, ...))
+	state.shield = state.shield - 1
+	if not results[1] then
+		error(results[2], 0)
+	end
+	if state.cancelled and state.shield == 0 then
+		raise_cancelled()
+	end
+	return table.unpack(results, 2, results.n)
 end
 
 -- Suspends the task that calls this until the function it is given (`done`) is called, from
 -- wherever; returns what `done` was called with. `register` is called at once.
-local function suspend(register)
+--
+-- If the task is cancelled while it waits, `release(settled)` is called, in the task and shielded,
+-- and then `cancelled` is raised. `release` lets go of what the wait was for: a timer is stopped, a
+-- program is asked to end, and `settled()` waits until `done` has been called, for what must be
+-- finished before the task goes on (a part of a file removed, the program gone). Without a `release`
+-- the wait is left, and what `done` is called with later is dropped.
+local function suspend(register, release)
 	if not coroutine.isyieldable() then
 		error("this waits for something, so it runs in the app, in a call of the view or in a callback", 3)
 	end
 	local co = coroutine.running()
-	local waiting, used, early = false, false, nil
+	local state = states[co]
+	if state and state.cancelled and state.shield == 0 then
+		raise_cancelled()
+	end
+	local waiting, finished, interrupted = false, false, false
+	local early, after = nil, nil
 	register(function(...)
-		if used then
+		if finished then
 			return
 		end
-		used = true
+		finished = true
 		if waiting then
+			waiting = false
+			if state then
+				state.interrupt = nil
+			end
 			resume(co, ...)
+		elseif interrupted then
+			if after then
+				local wake = after
+				after = nil
+				wake()
+			end
 		else
 			early = table.pack(...)
 		end
@@ -75,7 +158,76 @@ local function suspend(register)
 		return table.unpack(early, 1, early.n)
 	end
 	waiting = true
-	return coroutine.yield()
+	if state then
+		state.interrupt = function()
+			if not waiting then
+				return
+			end
+			waiting = false
+			interrupted = true
+			state.interrupt = nil
+			resume(co, CANCELLED)
+		end
+	end
+	local result = table.pack(coroutine.yield())
+	if interrupted then
+		if release then
+			state.shield = state.shield + 1
+			local ok, err = pcall(release, function()
+				if not finished then
+					suspend(function(wake)
+						after = wake
+					end)
+				end
+			end)
+			state.shield = state.shield - 1
+			if not ok then
+				native.report("a wait that was cancelled could not be let go of: " .. tostring(err))
+			end
+		end
+		raise_cancelled()
+	end
+	return table.unpack(result, 1, result.n)
+end
+
+-- The app is over (its script ended, or it said `exit`): what is pending is cancelled, the app waits
+-- for that to end (parts removed, programs gone), and then `final` ends it.
+local function end_app(final)
+	if ending then
+		return
+	end
+	task(function()
+		-- (Set here, and not before the task is made, which would be born cancelled.)
+		ending = true
+		local me = coroutine.running()
+		while true do
+			local pending = {}
+			for co, state in pairs(live) do
+				if co ~= me then
+					pending[#pending + 1] = state
+				end
+			end
+			if #pending == 0 then
+				break
+			end
+			for _, state in ipairs(pending) do
+				cancel(state)
+			end
+			local remaining = 0
+			for co in pairs(live) do
+				if co ~= me then
+					remaining = remaining + 1
+				end
+			end
+			if remaining == 0 then
+				break
+			end
+			suspend(function(done)
+				deaths = done
+			end)
+		end
+		final()
+	end)
 end
 
 native.set_task(task)
@@ -152,7 +304,7 @@ local failure_meta = {
 	end,
 }
 
-local function failure_of(code, message, fields)
+function failure_of(code, message, fields)
 	local failure = { code = code, message = message }
 	if fields then
 		for key, value in pairs(fields) do
@@ -236,10 +388,10 @@ local function guarded(fn, name, max)
 end
 
 -- Fails, where the function was called from, when the options have a key the function does not read.
-local function check_options(name, options)
+local function check_options(name, options, level)
 	local ok, err = pcall(native.check_options, name, options)
 	if not ok then
-		error(translated(err, name), 3)
+		error(translated(err, name), level or 3)
 	end
 end
 
@@ -272,14 +424,20 @@ local function guard(functions, prefix)
 end
 
 -- A handle the runner gives, whose methods are the runner's: the app gets a table of methods that
--- are guarded as the functions are, so that nothing of the interpreter's own errors comes out.
+-- are guarded as the functions are, so that nothing of the interpreter's own errors comes out. (A
+-- method of the list takes no argument, or the number its entry says: `{ "find", 2 }`.)
 local function handle(raw, name, methods)
 	local object = {}
 	for _, method in ipairs(methods) do
-		local full = name .. ":" .. method
-		local call = guarded(raw[method], full)
-		object[method] = function(_, ...)
-			limit(full, 1, ...)
+		-- A method is its name, or its name and how many arguments it takes (none by default).
+		local method_name, most = method, 0
+		if type(method) == "table" then
+			method_name, most = method[1], method[2]
+		end
+		local full = name .. ":" .. method_name
+		local call = guarded(raw[method_name], full)
+		object[method_name] = function(_, ...)
+			limit(full, most, ...)
 			return call(raw, ...)
 		end
 	end
@@ -338,8 +496,17 @@ do
 				if over then
 					return
 				end
+				local mine
 				suspend(function(done)
+					mine = done
 					waiting[#waiting + 1] = done
+				end, function()
+					for index, done in ipairs(waiting) do
+						if done == mine then
+							table.remove(waiting, index)
+							break
+						end
+					end
 				end)
 			end,
 		}
@@ -347,6 +514,12 @@ do
 end
 module.text = guard(native.text, "text")
 module.regex = guard(native.regex, "regex")
+do
+	local new = module.regex.new
+	module.regex.new = function(...)
+		return handle(new(...), "pattern", { { "find", 2 } })
+	end
+end
 module.args = native.args
 module.name = native.name
 
@@ -378,8 +551,11 @@ module.time = {
 	-- Waits, and the app goes on with other things meanwhile.
 	sleep = function(seconds, ...)
 		limit("time.sleep", 1, ...)
+		local timer
 		suspend(function(done)
-			native.after(seconds, done)
+			timer = guarded(native.after, "time.sleep")(seconds, done)
+		end, function()
+			timer:cancel()
 		end)
 	end,
 }
@@ -387,7 +563,7 @@ module.time = {
 local spawn_raw = guarded(native.spawn, "process.spawn", 1)
 local function spawn(options)
 	local child = spawn_raw(options)
-	local object = handle(child, "child", { "kill", "alive" })
+	local object = handle(child, "child", { { "kill", 1 }, "alive" })
 	object.pid = child.pid
 	return object
 end
@@ -414,6 +590,15 @@ module.process = {
 		local out, err = {}, {}
 		local timer, timed_out = nil, false
 		local child, overflowed = nil, false
+		-- The time it may take is checked before the program is started.
+		if options.timeout ~= nil then
+			timer = guarded(native.after, "process.run")(options.timeout, function()
+				timed_out = true
+				if child then
+					child:kill("KILL")
+				end
+			end)
+		end
 		local function collect(into, forward)
 			return function(line)
 				into[#into + 1] = line
@@ -432,13 +617,26 @@ module.process = {
 				end
 				done(code, signal)
 			end
-			child = spawn(spec)
-			-- `timeout` (seconds) ends it if it takes longer.
-			if options.timeout then
-				timer = native.after(options.timeout, function()
-					timed_out = true
+			local started, made = pcall(spawn, spec)
+			if not started then
+				if timer then
+					timer:cancel()
+				end
+				error(made, 0)
+			end
+			child = made
+		end, function(settled)
+			-- Cancelled: the program is asked to end, and made to a moment later.
+			if timer then
+				timer:cancel()
+			end
+			if child then
+				child:kill("TERM")
+				local kill = native.after(0.4, function()
 					child:kill("KILL")
 				end)
+				settled()
+				kill:cancel()
 			end
 		end)
 		if timer then
@@ -471,6 +669,10 @@ function module.serve(options, ...)
 		if not started then
 			done()
 		end
+	end, function(settled)
+		-- Cancelled: the view is closed, and what it says is waited for.
+		native.close_view()
+		settled()
 	end)
 	if not started then
 		error(translated(raised, "serve"), 2)
@@ -502,8 +704,8 @@ module.handoff = guarded(native.handoff, "handoff", 1)
 
 -- Waits for a file being moved with the view, and the app goes on with other things meanwhile; a
 -- failure is raised as `{ code =, message = }`, which a call of the view answers the view with.
-local function moved(start)
-	local result, failure = suspend(start)
+local function moved(start, release)
+	local result, failure = suspend(start, release)
 	if failure then
 		error(failure_of(failure.code, failure.message), 0)
 	end
@@ -532,15 +734,21 @@ module.files = {
 		if options ~= nil then
 			check_options("files.receive", options)
 		end
+		-- Cancelling gives the file up at the next piece, as a `progress` answering `false` does.
+		local told, given_up = options and options.progress, false
+		local function progress(bytes)
+			if given_up then
+				return false
+			end
+			if told then
+				return told(bytes)
+			end
+		end
 		return moved(function(done)
-			native.file_receive(
-				handle,
-				to,
-				options and options.progress,
-				options and options.path,
-				options and options.size,
-				done
-			)
+			native.file_receive(handle, to, progress, options and options.path, options and options.size, done)
+		end, function(settled)
+			given_up = true
+			settled()
 		end)
 	end,
 	send = function(handle, from, options, ...)
@@ -555,16 +763,42 @@ module.files = {
 	safe_name = guarded(native.file_safe_name, "files.safe_name", 1),
 }
 
--- Ends the app now, with this status (0 unless told).
+-- Ends the app, with this status (0 unless told), once what is pending has been ended.
 function module.exit(code, ...)
 	limit("exit", 1, ...)
 	if code ~= nil and (type(code) ~= "number" or code % 1 ~= 0 or code < 0 or code > 255) then
 		error(failure_of("invalid", "exit: the status is a whole number from 0 to 255"), 2)
 	end
-	native.exit(code or 0)
-	-- Nothing after this runs: the loop has been told, and this task waits for ever.
+	native.set_status(code or 0)
+	end_app(native.finish)
+	-- Nothing after this runs: this task waits, and is cancelled with the others.
 	suspend(function() end)
 end
+
+-- ---- the parts written in Lua ---------------------------------------------------------------
+
+-- What they are given of the runner.
+local internal = {
+	native = native,
+	suspend = suspend,
+	shield = shield,
+	cancel = cancel,
+	spawn = task,
+	cancelled = function()
+		local state = states[coroutine.running()]
+		return state ~= nil and state.cancelled
+	end,
+	state = function()
+		return states[coroutine.running()]
+	end,
+	guarded = guarded,
+	failure = failure_of,
+	limit = limit,
+	check_options = check_options,
+	sleep = module.time.sleep,
+}
+
+module.task = native.load(native.embedded.task, "task.lua")(internal)
 
 -- ---- the start ----------------------------------------------------------------------------
 
@@ -581,13 +815,18 @@ table.freeze(module)
 return function(main)
 	task(main, {
 		done = function()
-			native.finish()
+			end_app(native.finish)
 		end,
 		fail = function(err)
+			if ending then
+				-- It was cancelled with the others: the app is over already, and ends as it said.
+				return
+			end
 			if type(err) == "table" then
 				err = tostring(err.code) .. (err.message and (": " .. tostring(err.message)) or "")
 			end
 			native.fail(tostring(err))
+			end_app(native.finish)
 		end,
 	})
 end

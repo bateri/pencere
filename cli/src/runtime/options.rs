@@ -47,6 +47,11 @@ const SEND: &[&str] = &["progress"];
 
 /// The functions that take an options table, and the keys of each.
 pub const FUNCTIONS: &[(&str, &[&str])] = &[
+    ("task.all", &["limit"]),
+    ("task.settle", &["limit"]),
+    ("task.cancel", &["wait"]),
+    ("task.queue", &["concurrency"]),
+    ("task.backoff", &["first", "longest", "factor"]),
     ("serve", SERVE),
     ("process.spawn", SPAWN),
     ("process.run", RUN),

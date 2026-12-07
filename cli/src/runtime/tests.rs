@@ -1292,6 +1292,11 @@ const REFERENCE: &str = include_str!("../../types/pencere.luau");
 
 /// The handles the runner makes as tables, each with the code that makes one.
 const TABLE_HANDLES: &[(&str, &str)] = &[
+    ("Task", "pencere.task.spawn(function() end)"),
+    ("Event", "pencere.task.event()"),
+    ("Queue", "pencere.task.queue()"),
+    ("Backoff", "pencere.task.backoff()"),
+    ("Pattern", r#"pencere.regex.new("a")"#),
     ("Timer", "pencere.time.after(60, function() end)"),
     (
         "Watch",
@@ -1304,7 +1309,6 @@ const TABLE_HANDLES: &[(&str, &str)] = &[
 /// The handles that are the interpreter's own (they cannot be listed from Lua), with the type that
 /// registers their methods and the source it is in.
 const NATIVE_HANDLES: &[(&str, &str, &str)] = &[
-    ("Pattern", "Pattern", include_str!("pattern.rs")),
     ("Call", "CallHandle", include_str!("serve.rs")),
     (
         "Subscription",
@@ -1773,7 +1777,7 @@ fn a_mistake_of_the_one_who_calls_is_words_that_name_the_function_and_the_line()
     ]) {
         assert!(line.starts_with(words), "{line} should start with {words}");
     }
-    assert!(lines[5].contains("takes at most 1 argument"), "{printed}");
+    assert!(lines[5].contains("takes at most 0 arguments"), "{printed}");
     assert!(lines[6].contains("readonly"), "{printed}");
     assert_eq!(lines[7], "true\ttrue\tfalse");
 }
@@ -1836,4 +1840,219 @@ fn what_a_handler_raises_of_the_library_is_the_answer_the_view_gets_with_its_cod
     let answer = super::serve::view_error(&raised);
     assert_eq!(answer.code(), "not-found");
     assert_eq!(answer.message(), Some("fs.read: /yok: gone"));
+}
+
+// ---- tasks: waiting, ending, and what an end must not cut -----------------------------------------
+
+#[test]
+fn a_cancel_a_task_tolerated_is_raised_again_at_the_next_wait() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local task, time = pencere.task, pencere.time
+        local t = task.spawn(function()
+            local ok, err = pcall(time.sleep, 60)
+            print("first", ok, type(err) == "table" and err.code)
+            local again, why = pcall(time.sleep, 0)
+            print("second", again, type(why) == "table" and why.code, task.cancelled())
+            time.sleep(0)
+            print("never")
+        end)
+        t:cancel({ wait = true })
+        print("done", t.done, pcall(t.wait, t))
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert!(
+        printed.starts_with(
+            "first\tfalse\tcancelled\nsecond\tfalse\tcancelled\ttrue\ndone\ttrue\tfalse\t"
+        ),
+        "{printed}"
+    );
+    assert!(!printed.contains("never"), "{printed}");
+}
+
+#[test]
+fn what_is_shielded_is_finished_and_the_cancel_is_raised_when_it_returns() {
+    let dir = std::env::temp_dir().join(format!("pencere-shield-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local task, time, fs = pencere.task, pencere.time, pencere.fs
+        local t = task.spawn(function()
+            time.sleep(60)
+        end)
+        local saver = task.spawn(function()
+            local ok, err = pcall(task.shield, function()
+                time.sleep(0.05)
+                fs.write("{dir}/saved", "whole")
+                print("shield sees", task.cancelled())
+            end)
+            print("after", ok, type(err) == "table" and err.code)
+        end)
+        saver:cancel({{ wait = true }})
+        print(fs.read("{dir}/saved"))
+        t:cancel({{ wait = true }})
+    "#,
+        dir = dir.display()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "shield sees\ttrue\nafter\tfalse\tcancelled\nwhole\n"
+    );
+}
+
+#[test]
+fn a_program_that_a_task_runs_ends_with_the_task_that_times_out_or_is_cancelled() {
+    let dir = std::env::temp_dir().join(format!("pencere-ends-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local task, process, fs = pencere.task, pencere.process, pencere.fs
+        local function alive(file)
+            local pid = fs.read(file):gsub("%s+", "")
+            return process.run({{ "kill", "-0", pid }}).ok
+        end
+        local started = pencere.time.monotonic()
+        local ok, err = pcall(task.timeout, 0.2, function()
+            process.run({{ "sh", "-c", "echo $$ > {dir}/a; exec sleep 30" }})
+        end)
+        print("timeout", ok, type(err) == "table" and err.code, alive("{dir}/a"))
+        -- A program that ignores the first signal is ended by the second.
+        local t = task.spawn(function()
+            process.run({{ "sh", "-c", "trap '' TERM; echo $$ > {dir}/b; while true; do sleep 1; done" }})
+        end)
+        pencere.time.sleep(0.2)
+        t:cancel({{ wait = true }})
+        print("cancel", t.done, alive("{dir}/b"), pencere.time.monotonic() - started < 5)
+    "#,
+        dir = dir.display()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "timeout\tfalse\ttimeout\tfalse\ncancel\ttrue\tfalse\ttrue\n"
+    );
+}
+
+#[test]
+fn the_first_failure_of_a_group_cancels_the_rest_and_a_waiter_that_is_cancelled_leaves_the_task_it_waited_for()
+ {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local task, time = pencere.task, pencere.time
+        local ended = {}
+        local function slow(name)
+            return function()
+                local ok = pcall(time.sleep, 60)
+                ended[#ended + 1] = name
+                time.sleep(0)
+            end
+        end
+        local ok, err = pcall(task.all, {
+            slow("one"),
+            function() time.sleep(0.05) error({ code = "boom", message = "it broke" }) end,
+            slow("two"),
+        })
+        print("all", ok, err.code, table.concat(ended, ","))
+        local results = task.settle({ function() return 1, 2 end, function() error({ code = "no" }) end })
+        print("settle", results[1][1], results[1][2], results[1][3], results[2][1], results[2][2].code)
+        print("race", task.race({ function() time.sleep(60) end, function() time.sleep(0.01) return "quick" end }))
+        -- A task that waits for another and is cancelled does not cancel the one it waited for.
+        local worker = task.spawn(function() time.sleep(0.2) return "worked" end)
+        local waiter = task.spawn(function() return worker:wait() end)
+        time.sleep(0.02)
+        waiter:cancel({ wait = true })
+        print("waiter", waiter.done, worker.done, worker:wait())
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "all\tfalse\tboom\tone,two\nsettle\ttrue\t1\t2\tfalse\tno\nrace\t2\tquick\nwaiter\ttrue\tfalse\tworked\n"
+    );
+}
+
+#[test]
+fn what_is_pending_when_the_script_ends_is_cancelled_and_cleaned_up_before_the_app_ends() {
+    let dir = std::env::temp_dir().join(format!("pencere-end-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local task, time, fs = pencere.task, pencere.time, pencere.fs
+        task.spawn(function()
+            fs.write("{dir}/part", "half")
+            local ok = pcall(time.sleep, 60)
+            task.shield(function()
+                fs.remove("{dir}/part")
+                time.sleep(0.05)
+                print("cleaned up", ok)
+            end)
+        end)
+        local child = task.spawn(function()
+            pencere.process.run({{ "sh", "-c", "echo $$ > {dir}/pid; exec sleep 30" }})
+        end)
+        time.sleep(0.2)
+        print("script ends")
+    "#,
+        dir = dir.display()
+    ));
+    let part = dir.join("part").exists();
+    let pid = std::fs::read_to_string(dir.join("pid")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "script ends\ncleaned up\tfalse\n");
+    assert!(!part, "the part file was left");
+    let gone = std::process::Command::new("kill")
+        .args(["-0", pid.trim()])
+        .status()
+        .map(|status| !status.success())
+        .unwrap_or(false);
+    assert!(gone, "the program the task ran was left");
+}
+
+#[test]
+fn an_event_a_queue_and_a_backoff_wake_wait_and_space_what_waits_on_them() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local task, time = pencere.task, pencere.time
+        local event = task.event()
+        local woken = {}
+        local a = task.spawn(function() woken[#woken + 1] = tostring((event:wait())) end)
+        local b = task.spawn(function() local fired, x, y = event:wait() woken[#woken + 1] = tostring(fired) .. x .. y end)
+        event:fire("x", "y")
+        print("event", table.concat(woken, ","), event:wait(0.01))
+        local queue = task.queue()
+        local order = {}
+        local function job(name)
+            return task.spawn(function()
+                queue:run(function() order[#order + 1] = name .. "+" time.sleep(0.02) order[#order + 1] = name .. "-" end)
+            end)
+        end
+        local one, two, three = job("1"), job("2"), job("3")
+        print("size", queue:size())
+        two:cancel({ wait = true })
+        one:wait()
+        three:wait()
+        print("queue", table.concat(order, " "), queue:size())
+        local backoff = task.backoff({ first = 0.01, longest = 0.02, factor = 2 })
+        local began = time.monotonic()
+        backoff:wait()
+        backoff:wait()
+        backoff:wait()
+        local took = time.monotonic() - began
+        backoff:reset()
+        print("backoff", took > 0.045 and took < 0.5)
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "event\ttrue,truexy\tfalse\nsize\t2\t1\nqueue\t1+ 1- 3+ 3-\t0\t0\nbackoff\ttrue\n"
+    );
 }

@@ -21,7 +21,7 @@ use std::rc::Rc;
 
 use mlua::{Function, Lua, Table, Value};
 
-use super::core::{Core, Exit};
+use super::core::Core;
 
 fn fail(what: &str, path: impl AsRef<Path>, why: &std::io::Error) -> mlua::Error {
     super::failure::machine(what, path, why)
@@ -120,23 +120,25 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     native.set(
         "finish",
         lua.create_function(move |_, ()| {
-            hold.end(Exit::Done(hold.status.get()));
+            hold.end(hold.outcome());
             Ok(())
         })?,
     )?;
+    // The status the app ends with (`exit(code)`); it ends when what is pending has ended.
     let hold = Rc::clone(core);
     native.set(
-        "exit",
-        lua.create_function(move |_, code: Option<i32>| {
-            hold.end(Exit::Done(code.unwrap_or(0)));
+        "set_status",
+        lua.create_function(move |_, code: i32| {
+            hold.status.set(code);
             Ok(())
         })?,
     )?;
+    // What the app failed with; the first is kept, and the app ends with it after `finish`.
     let hold = Rc::clone(core);
     native.set(
         "fail",
         lua.create_function(move |_, text: String| {
-            hold.end(Exit::Failed(text));
+            hold.failure.borrow_mut().get_or_insert(text);
             Ok(())
         })?,
     )?;
