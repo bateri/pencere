@@ -3975,7 +3975,6 @@ fn what_is_asked_of_the_machine_wrongly_is_the_mistake_of_the_one_who_asks() {
     );
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn the_machine_is_read_as_snapshots_that_add_up_and_the_lists_wait_while_the_app_goes_on() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bound");
@@ -3998,7 +3997,8 @@ fn the_machine_is_read_as_snapshots_that_add_up_and_the_lists_wait_while_the_app
         print(#before.cores == info.logical, after.at > before.at, sum(after) > sum(before))
 
         local memory = sys.memory()
-        print(memory.total > 0, memory.app + memory.cached + memory.free == memory.total, memory.wired == nil)
+        local parts = memory.app + memory.cached + memory.free + (memory.wired or 0) + (memory.compressed or 0)
+        print(memory.total > 0, parts == memory.total, (memory.wired == nil) == (os.platform == "linux"))
         print(sys.load().one >= 0, #sys.network() >= 1, type(sys.disks()), #sys.volumes() >= 1)
 
         local ticks = 0
@@ -4014,6 +4014,11 @@ fn the_machine_is_read_as_snapshots_that_add_up_and_the_lists_wait_while_the_app
         print(short.pid == own, short.start == mine.start, short.name == mine.name, short.argv == nil)
         local detail = sys.process(own, {{ detail = true }})
         print(#detail.argv >= 1, detail.open_files > 0, #detail.env >= 1, detail.exe ~= nil)
+        -- What names a process for as long as the machine is up (its number and when it started) is what a
+        -- signal is checked against: the same process, and not one that took the number after it.
+        local signal = pencere.process.signal
+        print(signal(own, "cont", {{ started = short.start }}), signal(own, "cont", {{ started = short.start + 100 }}))
+        print(type(pencere.process.priority(own)))
 
         local found
         for _, socket in sys.listening({{ protocol = "tcp", uid = os.uid() }}) do
@@ -4037,6 +4042,8 @@ fn the_machine_is_read_as_snapshots_that_add_up_and_the_lists_wait_while_the_app
             "true\ttrue\ttrue\ttrue",
             "true\ttrue\ttrue\ttrue",
             "true\ttrue\ttrue\ttrue",
+            "true\tfalse",
+            "number",
             "true\ttrue\t127.0.0.1\t4",
             "nil",
         ],

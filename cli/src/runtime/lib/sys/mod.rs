@@ -11,6 +11,8 @@
 //! tree of files made for them), and the kernel's calls on macOS.
 
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -47,6 +49,12 @@ impl From<u64> for Val {
 impl From<u32> for Val {
     fn from(number: u32) -> Self {
         Self::Num(f64::from(number))
+    }
+}
+
+impl From<i64> for Val {
+    fn from(number: i64) -> Self {
+        Self::Num(number as f64)
     }
 }
 
@@ -219,11 +227,16 @@ fn machine() -> &'static dyn Machine {
     ROOT.get_or_init(linux::Root::real)
 }
 
-/// What is not yet read on this system.
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+fn machine() -> &'static dyn Machine {
+    &macos::Mac
+}
+
+/// What is not read on a system that has no reader.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 struct Unread;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 impl Unread {
     fn fault<T>() -> Result<T, Fault> {
         Err(Fault::Unsupported(
@@ -232,7 +245,7 @@ impl Unread {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 impl Machine for Unread {
     fn info(&self) -> Result<Val, Fault> {
         Self::fault()
@@ -269,7 +282,7 @@ impl Machine for Unread {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn machine() -> &'static dyn Machine {
     &Unread
 }
