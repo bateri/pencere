@@ -3922,6 +3922,129 @@ fn what_is_asked_of_one_database_runs_in_order_and_a_statement_is_ended_where_it
 }
 
 #[test]
+fn what_is_asked_of_the_machine_wrongly_is_the_mistake_of_the_one_who_asks() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local sys = pencere.sys
+        local function failed(fn, ...)
+            local ok, err = pcall(fn, ...)
+            return tostring(err)
+        end
+        print(failed(sys.cpu, 1))
+        print(failed(sys.process, 0))
+        print(failed(sys.process, 1, { detail = 1 }))
+        print(failed(sys.process, 1, { argv = true }))
+        print(failed(sys.processes, { argv = "yes" }))
+        print(failed(sys.listening, { protocol = "icmp" }))
+        print(failed(sys.listening, { uid = -1 }))
+        local ok, gone = pcall(sys.process, 2147483647)
+        print(tostring(gone))
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 8, "{printed}");
+    assert!(
+        lines[0].contains("sys.cpu: takes at most 0 arguments"),
+        "{printed}"
+    );
+    assert!(
+        lines[1].contains("sys.process: the first argument is the number of a process"),
+        "{printed}"
+    );
+    assert!(
+        lines[2].contains("sys.process: detail is true or false"),
+        "{printed}"
+    );
+    assert!(lines[3].contains("`argv` is not an option"), "{printed}");
+    assert!(
+        lines[4].contains("sys.processes: argv is true or false"),
+        "{printed}"
+    );
+    assert!(
+        lines[5].contains("protocol is \"tcp\" or \"udp\""),
+        "{printed}"
+    );
+    assert!(
+        lines[6].contains("uid is a whole number from 0"),
+        "{printed}"
+    );
+    // On a system that does not give the reading, this is a failure; where it does, there is no such process.
+    assert!(
+        lines[7] == "nil" || lines[7].contains("not given on this system"),
+        "{printed}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_machine_is_read_as_snapshots_that_add_up_and_the_lists_wait_while_the_app_goes_on() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bound");
+    let port = listener.local_addr().expect("an address").port();
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local sys, time, os = pencere.sys, pencere.time, pencere.os
+        local own = {pid}
+        local info = sys.info()
+        print(info.logical >= 1, info.physical >= 1, info.os_name ~= "", info.memory > 0, info.boot_time > 0)
+
+        local function sum(cpu)
+            local t = cpu.total
+            return t.user + t.system + t.idle + t.other
+        end
+        local before = sys.cpu()
+        time.sleep(0.05)
+        local after = sys.cpu()
+        print(#before.cores == info.logical, after.at > before.at, sum(after) > sum(before))
+
+        local memory = sys.memory()
+        print(memory.total > 0, memory.app + memory.cached + memory.free == memory.total, memory.wired == nil)
+        print(sys.load().one >= 0, #sys.network() >= 1, type(sys.disks()), #sys.volumes() >= 1)
+
+        local ticks = 0
+        local timer = time.every(0.001, function() ticks = ticks + 1 end)
+        local list = sys.processes({{ argv = true }})
+        timer:stop()
+        local mine
+        for _, process in list do
+            if process.pid == own then mine = process end
+        end
+        print(mine ~= nil, mine.memory > 0, #mine.argv >= 1, mine.uid == os.uid())
+        local short = sys.process(own)
+        print(short.pid == own, short.start == mine.start, short.name == mine.name, short.argv == nil)
+        local detail = sys.process(own, {{ detail = true }})
+        print(#detail.argv >= 1, detail.open_files > 0, #detail.env >= 1, detail.exe ~= nil)
+
+        local found
+        for _, socket in sys.listening({{ protocol = "tcp", uid = os.uid() }}) do
+            if socket.port == {port} then found = socket end
+        end
+        print(found ~= nil, found.pid == own, found.address, found.family)
+        print(sys.process(2147483647))
+        "#,
+        pid = std::process::id(),
+        port = port,
+    ));
+    drop(listener);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed.lines().collect::<Vec<_>>(),
+        [
+            "true\ttrue\ttrue\ttrue\ttrue",
+            "true\ttrue\ttrue",
+            "true\ttrue\ttrue",
+            "true\ttrue\ttable\ttrue",
+            "true\ttrue\ttrue\ttrue",
+            "true\ttrue\ttrue\ttrue",
+            "true\ttrue\ttrue\ttrue",
+            "true\ttrue\t127.0.0.1\t4",
+            "nil",
+        ],
+        "{printed}"
+    );
+}
+
+#[test]
 fn a_digest_is_what_the_known_vectors_say_and_a_file_is_hashed_while_the_app_goes_on() {
     let dir = directory("hash");
     // 48 MiB of zeros, made without writing them.

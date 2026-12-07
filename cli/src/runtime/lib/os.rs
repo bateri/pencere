@@ -80,13 +80,13 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
     Ok(table)
 }
 
-fn sysconf(name: libc::c_int) -> i64 {
+pub(super) fn sysconf(name: libc::c_int) -> i64 {
     // SAFETY: asks the system for a constant.
     (unsafe { libc::sysconf(name) }).max(0)
 }
 
 /// The name the records of users give `uid`.
-fn name_of(uid: u32) -> Option<Vec<u8>> {
+pub(super) fn name_of(uid: u32) -> Option<Vec<u8>> {
     let mut size = 1024;
     loop {
         let mut buffer = vec![0 as libc::c_char; size];

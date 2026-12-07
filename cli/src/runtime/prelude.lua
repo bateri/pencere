@@ -629,6 +629,30 @@ do
 		end,
 	}
 end
+-- sys: the readings that are a handful of calls are made at once; the lists that read a great many files
+-- (the processes, the disks, the mounts, the sockets) wait. sys.process is quick for who a process is and waits
+-- for its detail (the environment and the descriptors have no bound).
+do
+	local detail = waiting("sys.process", 2, native.sys.process_detail, 3)
+	local short = guarded(native.sys.process, "sys.process", 2, 3)
+	module.sys = {
+		info = guarded(native.sys.info, "sys.info", 0),
+		cpu = guarded(native.sys.cpu, "sys.cpu", 0),
+		memory = guarded(native.sys.memory, "sys.memory", 0),
+		load = guarded(native.sys.load, "sys.load", 0),
+		network = guarded(native.sys.network, "sys.network", 0),
+		disks = waiting("sys.disks", 0, native.sys.disks),
+		volumes = waiting("sys.volumes", 0, native.sys.volumes),
+		processes = waiting("sys.processes", 1, native.sys.processes),
+		listening = waiting("sys.listening", 1, native.sys.listening),
+		process = function(pid, options)
+			if type(options) == "table" and options.detail == true then
+				return detail(pid, options)
+			end
+			return short(pid, options)
+		end,
+	}
+end
 module.base64 = guard(native.base64, "base64")
 module.hex = guard(native.hex, "hex")
 module.random = guard(native.random, "random")

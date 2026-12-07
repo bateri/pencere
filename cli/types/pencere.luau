@@ -88,6 +88,7 @@ local gzip = {}
 local image = {}
 local pdf = {}
 local sqlite = {}
+local sys = {}
 local url = {}
 local io = {}
 local text = {}
@@ -111,6 +112,7 @@ pencere.gzip = gzip
 pencere.image = image
 pencere.pdf = pdf
 pencere.sqlite = sqlite
+pencere.sys = sys
 pencere.url = url
 pencere.io = io
 pencere.text = text
@@ -1713,6 +1715,227 @@ export type Db = {
 --- @yields
 --- @error Failure -- `not-found` (no file and `create = false`), `denied`, `database` (not a database, a directory, no room), `cancelled`
 function sqlite.open(path: string, options: SqliteOpenOptions?): Db
+	return nothing
+end
+
+-- ---- sys -------------------------------------------------------------------------------------
+
+-- What the machine is doing, as numbers that only add up: every function is a snapshot, a reading that is a
+-- rate (the share of a core that was busy, the bytes a second) is the difference of two snapshots over the
+-- seconds between them, and the caller takes it. So any number of tasks can read at any interval, and none
+-- shortens the interval of another. A field the system does not give to this user is `nil`. Sizes are bytes,
+-- times are seconds (CPU time too, with fractions). There is no GPU and no temperature.
+
+export type SysInfo = {
+	--- `"macOS 26.4.1"`, `"Ubuntu 24.04.1 LTS"`.
+	os_name: string,
+	--- The kernel's release: `"25.4.0"`, `"6.8.0-45-generic"`.
+	kernel: string,
+	--- The processor's brand text.
+	cpu: string,
+	logical: number,
+	physical: number,
+	--- Bytes of physical memory.
+	memory: number?,
+	--- Seconds since 1970 the machine started.
+	boot_time: number,
+}
+
+--- What a processor (or all of them) has done since boot, in CPU-seconds.
+export type SysCpuTimes = {
+	user: number,
+	system: number,
+	idle: number,
+	--- Linux: nice, waiting for input and output, interrupts and stolen time; macOS: nice.
+	other: number,
+	--- In a core's entry only: MHz; `nil` where the system does not tell (macOS on Apple silicon, most virtual machines).
+	frequency: number?,
+}
+
+export type SysCpu = {
+	--- `time.monotonic()` when it was read.
+	at: number,
+	total: SysCpuTimes,
+	cores: { SysCpuTimes },
+}
+
+export type SysMemory = {
+	total: number,
+	--- As the system counts them: `total - available`, and what a program can have without making another give it up.
+	used: number,
+	available: number,
+	--- What programs hold. macOS: anonymous pages less the purgeable ones; Linux: `total - free - cached`.
+	app: number,
+	--- File pages that can be dropped. macOS: file-backed and purgeable; Linux: `Cached + Buffers + SReclaimable - Shmem`.
+	cached: number,
+	--- macOS only.
+	wired: number?,
+	--- macOS only.
+	compressed: number?,
+	--- macOS: what is left of the total after the rest; Linux: `MemFree`. `app + cached + free + wired + compressed == total`.
+	free: number,
+	swap_total: number,
+	swap_used: number,
+	--- 0 to 100: macOS `100 - kern.memorystatus_level`, Linux the "some avg10" of the pressure stall information
+	--- (`nil` on a kernel without it). They are not the same measure.
+	pressure: number?,
+}
+
+export type SysLoad = {
+	one: number,
+	five: number,
+	fifteen: number,
+}
+
+--- A network interface's bytes since it came up.
+export type SysInterface = {
+	name: string,
+	received: number,
+	sent: number,
+}
+
+--- A disk's bytes since boot: a whole disk (`"disk0"`, `"nvme0n1"`), not a partition or what is stacked on others.
+export type SysDisk = {
+	name: string,
+	read: number,
+	written: number,
+}
+
+export type SysVolume = {
+	device: string,
+	mount: string,
+	fs: string,
+	--- `nil` where the system does not say (a mount that does not answer).
+	total: number?,
+	available: number?,
+}
+
+export type SysProcessesOptions = {
+	--- Give `argv` for each process. Default false.
+	argv: boolean?,
+}
+
+--- Who a process is. `(pid, start)` names it for as long as the machine is up.
+export type SysProcessId = {
+	pid: number,
+	ppid: number,
+	--- Whole seconds since 1970 it started.
+	start: number,
+	--- The kernel's short name.
+	name: string,
+	uid: number,
+	euid: number,
+}
+
+export type SysProcess = SysProcessId & {
+	--- The real user's name; `nil` where there is none.
+	user: string?,
+	--- One letter: `R` running, `S` sleeping, `D` waiting on a disk, `T` stopped, `Z` a zombie, `I` idle, `X` dead.
+	state: string,
+	nice: number,
+	--- `nil` for another user's process on macOS without more rights.
+	threads: number?,
+	--- User and system CPU-seconds so far; `nil` as `threads`.
+	cpu_time: number?,
+	--- Resident and virtual bytes; `nil` as `threads`.
+	memory: number?,
+	virtual: number?,
+	--- Disk bytes so far; `nil` where the system refuses (Linux: another user's process; macOS: as `threads`).
+	read: number?,
+	written: number?,
+	--- Only with `argv = true`; `{}` where refused or empty (a thread of the kernel).
+	argv: { string }?,
+}
+
+export type SysProcessOptions = {
+	--- Also give what it runs with: waits. Default false.
+	detail: boolean?,
+}
+
+export type SysEnvEntry = {
+	name: string,
+	value: string,
+}
+
+export type SysProcessDetail = SysProcessId & {
+	argv: { string },
+	--- `nil` where the system refuses.
+	exe: string?,
+	cwd: string?,
+	--- In the system's order.
+	env: { SysEnvEntry }?,
+	--- How many.
+	open_files: number?,
+}
+
+export type SysListeningOptions = {
+	protocol: ("tcp" | "udp")?,
+	--- Only the sockets of the processes whose effective user is this.
+	uid: number?,
+}
+
+export type SysSocket = {
+	--- `"tcp"` (listening) or `"udp"` (bound, not connected).
+	protocol: string,
+	family: number,
+	--- `"0.0.0.0"` and `"::"` for every address.
+	address: string,
+	port: number,
+	--- `nil` where the holder is not this user's to see (Linux); on macOS such sockets are not listed at all.
+	pid: number?,
+}
+
+--- What the machine is; read once.
+--- @error Failure -- `unsupported`
+function sys.info(): SysInfo
+	return nothing
+end
+
+--- The processors' times since boot.
+function sys.cpu(): SysCpu
+	return nothing
+end
+
+function sys.memory(): SysMemory
+	return nothing
+end
+
+function sys.load(): SysLoad
+	return nothing
+end
+
+--- Every interface, none left out.
+function sys.network(): { SysInterface }
+	return nothing
+end
+
+--- @yields
+function sys.disks(): { SysDisk }
+	return nothing
+end
+
+--- Every mount; the caller filters. Waits: a mount that is gone blocks the system's own answer.
+--- @yields
+function sys.volumes(): { SysVolume }
+	return nothing
+end
+
+--- Every process this user can see.
+--- @yields
+function sys.processes(options: SysProcessesOptions?): { SysProcess }
+	return nothing
+end
+
+--- Who a process is, at once; `nil` where there is no such process. With `detail = true` it also gives what it
+--- runs with, and waits.
+--- @yields -- only with `detail`
+function sys.process(pid: number, options: SysProcessOptions?): (SysProcessId | SysProcessDetail)?
+	return nothing
+end
+
+--- The sockets that wait for a connection (`tcp`) or are bound and not connected (`udp`).
+--- @yields
+function sys.listening(options: SysListeningOptions?): { SysSocket }
 	return nothing
 end
 
