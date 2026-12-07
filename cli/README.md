@@ -533,8 +533,12 @@ end)
   that looks at the name.
 - **The program's own clock and programs.** The time of a Lua program is the test's: it begins at
   `now` (seconds since 1970; the machine's by default) and goes on with `page:advance`; while the page
-  waits for the program to answer a call, the program's time goes on a hundred times as fast, so that
-  a handler that sleeps or has a timeout is answered in a test's time. `programs = { docker =
+  waits for the program to answer a call, the program's time goes on to its next timer for as long as
+  nothing but timers could bring the answer, so that a handler that sleeps or has a timeout is
+  answered in a test's time, and a timer the answer does not wait for does not fall due on the way.
+  While the handler waits for a program the app started, a transfer or work on a thread (a file, the
+  network, a worker) the time stands, and the page's patience is what ends a wait that is too long; a
+  sleep that was taken on leaves the program's time ahead of the page's. `programs = { docker =
 function(argv, input) return { stdout = "…", code = 0 } end }` answers for the programs the
   program starts: a function is a fake `docker`, a name it does not give is started as it is. What the
   program does with the files of the page (`files.receive`, `files.send`) is not played, and fails with

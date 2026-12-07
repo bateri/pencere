@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -150,6 +150,8 @@ fn tail(log: &Path) -> String {
 pub struct Time {
     base: f64,
     moved: Arc<AtomicU64>,
+    /// Whether the page waits for an answer of the program now: its loop may take the clock on then.
+    waiting: Arc<AtomicBool>,
 }
 
 impl Time {
@@ -158,6 +160,7 @@ impl Time {
         Self {
             base,
             moved: Arc::default(),
+            waiting: Arc::default(),
         }
     }
 
@@ -191,25 +194,22 @@ impl Time {
         }
     }
 
-    /// Takes the program's clock `seconds` on.
-    pub fn forward(&self, seconds: f64) {
-        let mut seen = self.moved.load(Ordering::SeqCst);
-        loop {
-            let next = (f64::from_bits(seen) + seconds).to_bits();
-            match self
-                .moved
-                .compare_exchange(seen, next, Ordering::SeqCst, Ordering::SeqCst)
-            {
-                Ok(_) => return,
-                Err(now) => seen = now,
-            }
-        }
+    /// Says whether the page waits for an answer of the program: while it does, the program's loop may take
+    /// its clock on to the next timer, if what the answer waits for is nothing but timers
+    /// (`Clock::answering`).
+    pub fn page_waits(&self, waits: bool) {
+        self.waiting.store(waits, Ordering::SeqCst);
     }
 
-    /// A clock the test moves.
-    pub fn clock(&self) -> Clock {
-        let time = self.clone();
-        Clock::new(move || time.now())
+    /// The clock of the program of a page: the test moves it (`page:advance`), and the program's loop takes
+    /// it on to what an answer it owes the page waits for, while the page waits for that answer.
+    pub fn answering(&self) -> Clock {
+        let (read, set, waiting) = (self.clone(), self.clone(), self.clone());
+        Clock::answering(
+            move || read.now(),
+            move |to| set.set(to - set.base),
+            move || waiting.waiting.load(Ordering::SeqCst),
+        )
     }
 
     /// A clock the program's loop takes on to what it waits for: a program run to its end.

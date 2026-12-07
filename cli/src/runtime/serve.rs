@@ -695,6 +695,9 @@ fn on_call(core: &Core, lua: &Lua, event: CallEvent) {
     }
     // The handler answers once, by `done` or `fail`, whichever comes first.
     let reply = Rc::new(RefCell::new(Some(event.reply)));
+    // The loop of a page's test knows by this that an answer is owed (`Core::owes_the_view`).
+    let owed = Owed::new(event.call.clone());
+    core.owing.borrow_mut().push(owed.clone());
     let built = (|| -> mlua::Result<(Table, Vec<Value>)> {
         let params = from_json(lua, &event.params)?;
         let with_nulls = nulls_of(lua, &event.params)?;
@@ -703,16 +706,20 @@ fn on_call(core: &Core, lua: &Lua, event: CallEvent) {
             core: core.rc(),
         })?;
         let answer = Rc::clone(&reply);
+        let settled = owed.clone();
         let done = lua.create_function(move |lua, value: Value| {
             let result =
                 to_json(lua, &value).map_err(|why| ViewError::with_message("internal", why));
+            settled.answered.set(true);
             if let Some(answer) = answer.borrow_mut().take() {
                 answer.send(result);
             }
             Ok(())
         })?;
         let answer = Rc::clone(&reply);
+        let settled = owed.clone();
         let fail = lua.create_function(move |_, error: Value| {
+            settled.answered.set(true);
             if let Some(answer) = answer.borrow_mut().take() {
                 answer.send::<serde_json::Value>(Err(view_error(&error)));
             }
@@ -726,12 +733,30 @@ fn on_call(core: &Core, lua: &Lua, event: CallEvent) {
     match built {
         Ok((handlers, args)) => core.run_task(handler, Value::Table(handlers), args),
         Err(why) => {
+            owed.answered.set(true);
             if let Some(answer) = reply.borrow_mut().take() {
                 answer.send::<serde_json::Value>(Err(ViewError::with_message(
                     "internal",
                     why.to_string(),
                 )));
             }
+        }
+    }
+}
+
+/// A call of the view a handler has taken, until it is answered: a test's clock is taken on to the
+/// timers while the page waits for such a call and nothing else is pending.
+#[derive(Clone)]
+pub struct Owed {
+    pub call: Call,
+    pub answered: Rc<std::cell::Cell<bool>>,
+}
+
+impl Owed {
+    fn new(call: Call) -> Self {
+        Self {
+            call,
+            answered: Rc::new(std::cell::Cell::new(false)),
         }
     }
 }

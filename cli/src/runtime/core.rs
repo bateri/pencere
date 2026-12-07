@@ -275,6 +275,8 @@ pub struct Core {
     pub transfers: RefCell<super::transfer::Transfers>,
     /// The jobs that run off the loop, by number.
     pub jobs: RefCell<super::work::Jobs>,
+    /// The calls of the view that handlers have taken and not answered.
+    pub owing: RefCell<Vec<super::serve::Owed>>,
     /// The workers the app made, for its end to stop those that are still held.
     pub workers: RefCell<Vec<std::rc::Weak<super::worker::Pool>>>,
     /// What a handler asked to be called when the view gives its call up, by the number of the hook.
@@ -333,6 +335,7 @@ impl Core {
             signals: RefCell::new(Vec::new()),
             transfers: RefCell::new(HashMap::new()),
             jobs: RefCell::new(HashMap::new()),
+            owing: RefCell::new(Vec::new()),
             workers: RefCell::new(Vec::new()),
             call_cancels: RefCell::new(HashMap::new()),
             task: RefCell::new(None),
@@ -522,6 +525,26 @@ impl Core {
             && self.serve.borrow().is_none()
     }
 
+    /// Whether the loop of an app a page's test looks at may take its clock on: the page waits for an
+    /// answer, a call of the view is owed one that the view still wants, and what could bring it is
+    /// nothing but timers (no program, no transfer, no work on a thread: a watch or the standard input
+    /// are not waited for, they say nothing the answer needs).
+    fn may_take_the_clock_on(&self, page_waits: bool) -> bool {
+        page_waits
+            && self.children.borrow().is_empty()
+            && self.transfers.borrow().is_empty()
+            && self.jobs.borrow().is_empty()
+            && self.owes_the_view()
+    }
+
+    /// Whether a call of the view has not been answered, and the view has not given it up. (What is
+    /// answered, given up or dropped is forgotten here.)
+    fn owes_the_view(&self) -> bool {
+        let mut owed = self.owing.borrow_mut();
+        owed.retain(|call| !call.answered.get() && !call.call.is_cancelled());
+        !owed.is_empty()
+    }
+
     /// Whether anything is left that could wake the loop.
     pub fn is_waiting(&self) -> bool {
         !self.timers.borrow().is_empty()
@@ -602,8 +625,13 @@ impl Core {
         // program has nothing to wait for but its timers, the clock is taken on to the first of them.
         if self.world.has_clock() {
             timeout = timeout.min(Duration::from_millis(10));
+            let may = match self.world.page_waits() {
+                // A page's test: only while the page waits for an answer the app owes.
+                Some(waits) => self.may_take_the_clock_on(waits),
+                None => self.only_timers_are_pending(),
+            };
             if self.world.can_jump()
-                && self.only_timers_are_pending()
+                && may
                 && let Some(due) = self.next_timer()
             {
                 self.world.jump_to(due);

@@ -1415,10 +1415,14 @@ end
 -- answers its call with that failure. The app's own program is run with the variables of `env` and
 -- nothing of the test process's, and reads the time the test moves (`page:advance`), from `now`
 -- (seconds since 1970, the machine's by default); while the page waits for the program to answer a
--- call, the program's time goes on a hundred times as fast as the machine's, so that a handler that
--- sleeps or has a timeout is answered in a test's time. `programs` answers for the programs it
--- starts, as in `test.run`. What the program does with the page's files (`files.receive`,
--- `files.send`) is not played here: it fails with "no view that has files runs", and a `calls`
+-- call, the program's time goes on to the next of its timers for as long as nothing but timers could
+-- bring the answer, so that a handler that sleeps or has a timeout is answered in a test's time, and a
+-- timer the answer does not wait for does not fall due on the way. While the handler waits for a program
+-- the app started, a transfer or work on a thread (a file, the network, a worker) the time stands and
+-- that is waited for as long as it takes, and the page's patience is what ends the wait. A sleep that
+-- was taken on leaves the program's time ahead of the page's: `page:advance` moves it again once the
+-- page's time has caught up. `programs` answers for the programs it starts, as in `test.run`. What the
+-- program does with the page's files (`files.receive`, `files.send`) is not played here: it fails with "no view that has files runs", and a `calls`
 -- handler stands in for it.
 function M.open(options)
 	options = options or {}

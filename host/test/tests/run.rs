@@ -2412,6 +2412,145 @@ end)
 
 #[test]
 #[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn the_clock_of_the_program_goes_on_for_an_answer_that_waits_for_nothing_but_timers() {
+    let app = App::template("page-answering");
+    let _ = std::fs::remove_file(app.dir.join("test/page_test.lua"));
+    let _ = std::fs::remove_file(app.dir.join("src/program/app.luau"));
+    // A file that is read when someone writes it: the handler that reads it waits on a thread, in real
+    // time, for as long as it takes.
+    let slow = app.dir.join("slow.pipe");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&slow)
+            .status()
+            .expect("mkfifo")
+            .success()
+    );
+    let writing = slow.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let _ = std::fs::write(writing, "hi");
+    });
+    app.write(
+        "src/program/app.lua",
+        &r#"local pencere = require("@pencere")
+local ticks = 0
+pencere.time.every(1, function()
+	ticks = ticks + 1
+	print("tick " .. ticks)
+end)
+pencere.time.after(60, function() print("late") end)
+pencere.serve {
+	calls = {
+		nap = function()
+			local began = pencere.time.now()
+			pencere.time.sleep(30)
+			return { message = "napped " .. math.floor(pencere.time.now() - began + 0.5) }
+		end,
+		read = function()
+			local text = pencere.fs.read("src/program/app.lua")
+			print("answered at tick " .. ticks)
+			return { message = "read " .. #text .. " bytes" }
+		end,
+		slow = function()
+			return { message = "slow " .. pencere.fs.read("{{slow}}") }
+		end,
+	},
+	topics = {
+		clock = function(_, sub)
+			sub:push({ now = 0 })
+		end,
+	},
+}
+"#
+        .replace("{{slow}}", &slow.display().to_string()),
+    );
+    app.write(
+        "src/view/page.lua",
+        r#"local b = pencere
+local ui = b.Ui.new()
+local shown = "Nothing yet"
+
+local function ask(method)
+	b.call(method, nil, function(result)
+		shown = result.message
+		return true
+	end)
+end
+
+local function button(id, label)
+	return b.div():press(id):px(10):py(6):child(b.text(label))
+end
+
+return {
+	render = function()
+		return b.div():size_full():gap(8)
+			:child(b.text(shown))
+			:child(button("nap", "Nap"))
+			:child(button("read", "Read"))
+			:child(button("slow", "Slow"))
+	end,
+	handle = function(event)
+		if event.type == "press" then
+			ui:press(b.layout, event)
+		elseif event.type == "release" then
+			local id = ui:release(b.layout, event)
+			if id then
+				ask(id)
+				return true
+			end
+		end
+	end,
+}
+"#,
+    );
+    app.write(
+        "test/answering_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("a handler that sleeps is answered in the test's time", function()
+	local page = test.open()
+	page:get_by_text("Nap"):click()
+	expect(page):to_say("napped 30")
+end)
+
+test("a handler that waits for a file does not bring the timers the answer does not wait for", function()
+	local page = test.open()
+	page:get_by_text("Slow"):click()
+	expect(page):to_say("slow hi")
+	expect(page:log()).never:to_contain("late")
+	expect(page:log()).never:to_contain("tick")
+	page:advance(60)
+	page:wait_for(function()
+		return page:log():find("late", 1, true) ~= nil
+	end)
+end)
+
+test("the ticks around a call that reads a file are the same each time", function()
+	local page = test.open()
+	page:get_by_text("Read"):click()
+	expect(page):to_say("read")
+	expect(page:log()):to_contain("answered at tick 0")
+	page:advance(1)
+	page:wait_for(function()
+		return page:log():find("tick 1", 1, true) ~= nil
+	end)
+	-- What was going to happen has: the program's loop and the page are given a moment more.
+	for _ = 1, 20 do
+		page:advance(0)
+	end
+	expect(page:log()).never:to_contain("tick 2")
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("1..3"), "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
 fn the_calls_of_a_page_are_served_by_the_lane_and_the_cancel_rules_the_terminal_applies() {
     let app = App::template("lane-cancel");
     let _ = std::fs::remove_file(app.dir.join("test/page_test.lua"));

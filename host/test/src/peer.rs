@@ -55,9 +55,6 @@ pub struct Pumped {
 /// How long the test waits for the program before it answers the programs it started again.
 const SLICE: Duration = Duration::from_millis(5);
 
-/// How much faster than the machine's the program's time goes while the page waits for it.
-const FAST: f64 = 100.0;
-
 impl Pumped {
     pub fn new(program: InProcess, answers: Option<Answers>, time: Time) -> Self {
         Self {
@@ -74,31 +71,37 @@ impl Pumped {
         }
     }
 
+    /// Says whether the page waits for an answer of the program: the program's loop takes its clock on
+    /// then, and only then (see `Clock::answering`).
+    fn page_waits(&self, waits: bool) {
+        if let Some(time) = &self.time {
+            time.page_waits(waits);
+        }
+    }
+
     /// Waits for the program to say something or end its view, answering the programs it starts
     /// meanwhile: a program that waits for the test's answer does not say anything till it has it.
-    /// While the program owes the page an answer, its time goes on at [`FAST`] times the
-    /// machine's: a handler that sleeps or has a timeout is answered in a test's time, not in a
-    /// minute's.
+    /// While the program owes the page an answer, its clock is taken on to what the answer waits
+    /// for, if that is nothing but its timers: a handler that sleeps or has a timeout is answered in
+    /// a test's time, not in a minute's.
     fn wait_pumping(&mut self, within: Duration) {
         let deadline = Instant::now() + within;
         loop {
             self.pump();
             if !self.stash.is_empty() || self.program.closed().is_some() {
-                return;
+                break;
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return;
+                break;
             }
-            let slice = left.min(SLICE);
-            let began = Instant::now();
-            self.program.wait(slice);
-            if let (Some(time), true) = (&self.time, self.program.busy()) {
-                time.forward(began.elapsed().as_secs_f64() * FAST);
-            }
+            let owed = self.program.busy();
+            self.page_waits(owed);
+            self.program.wait(left.min(SLICE));
             let said = self.program.said();
             self.stash.extend(said);
         }
+        self.page_waits(false);
     }
 }
 

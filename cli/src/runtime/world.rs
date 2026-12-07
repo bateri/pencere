@@ -21,6 +21,10 @@ pub struct Clock {
     /// Where the app's own loop may take the clock on: with nothing to wait for but its timers, it
     /// takes the clock to the first of them (the time of a program run to its end by a test).
     jump: Option<Arc<dyn Fn(f64) + Send + Sync>>,
+    /// For the clock of a page's test: whether the page is waiting for an answer of the app. The loop
+    /// takes the clock on only then, and only while the app owes the view an answer (see
+    /// [`Clock::answering`]).
+    waiting: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 impl Clock {
@@ -29,6 +33,7 @@ impl Clock {
         Self {
             now: Arc::new(now),
             jump: None,
+            waiting: None,
         }
     }
 
@@ -40,6 +45,24 @@ impl Clock {
         Self {
             now: Arc::new(now),
             jump: Some(Arc::new(jump)),
+            waiting: None,
+        }
+    }
+
+    /// The clock of an app that shows a page a test looks at: the loop takes it on to its first timer
+    /// when `waiting()` says the page waits for an answer, the app owes the view one (a call a handler
+    /// has not answered, that the view has not given up), and nothing else could bring the answer: no
+    /// program it started, no transfer, no work on a thread. A handler that sleeps is answered in a
+    /// test's time, and a timer the answer does not wait for does not fall due on the way.
+    pub fn answering(
+        now: impl Fn() -> f64 + Send + Sync + 'static,
+        jump: impl Fn(f64) + Send + Sync + 'static,
+        waiting: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            now: Arc::new(now),
+            jump: Some(Arc::new(jump)),
+            waiting: Some(Arc::new(waiting)),
         }
     }
 
@@ -196,6 +219,13 @@ impl World {
     /// Whether the loop may take the clock on to the next timer when it has nothing else to wait for.
     pub fn can_jump(&self) -> bool {
         self.clock().is_some_and(|clock| clock.jump.is_some())
+    }
+
+    /// For the clock of a page's test: whether the page waits for an answer of the app now. None for
+    /// any other clock.
+    pub fn page_waits(&self) -> Option<bool> {
+        self.clock()
+            .and_then(|clock| clock.waiting.as_ref().map(|waiting| waiting()))
     }
 
     /// Takes the clock to `to`, a moment of the timers' (see [`World::instant_now`]).

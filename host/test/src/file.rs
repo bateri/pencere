@@ -997,7 +997,7 @@ fn open(lua: &Lua, session: &Shared, options: &Table) -> mlua::Result<Handle> {
                 cwd: cwd.clone(),
                 log: file.clone(),
                 host: spec.host.clone(),
-                clock: time.clock(),
+                clock: time.answering(),
                 programs,
             },
             spec.patience.min(Duration::from_secs(30)),
