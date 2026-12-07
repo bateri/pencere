@@ -32,6 +32,8 @@ use crate::files::Files;
 /// the terminal is under the view while it is up; otherwise the app's output.
 pub struct Log {
     file: RefCell<Option<std::fs::File>>,
+    /// A worker's: what it says goes to the loop of the app, which says it where its own words go.
+    forward: Option<Events>,
     /// Where the words go, where there is no file, instead of the standard error: a test's.
     sink: Option<super::world::Sink>,
 }
@@ -44,8 +46,18 @@ impl Log {
         };
         Ok(Self {
             file: RefCell::new(file),
+            forward: None,
             sink: None,
         })
+    }
+
+    /// The log of a worker: every word goes to the loop of the app.
+    pub fn forwarding(to: Events) -> Self {
+        Self {
+            file: RefCell::new(None),
+            forward: Some(to),
+            sink: None,
+        }
     }
 
     /// The same, with the words that have no file going to `sink` and not to the standard error.
@@ -56,6 +68,10 @@ impl Log {
     }
 
     fn say(&self, text: &str) {
+        if let Some(to) = &self.forward {
+            to.send(Event::Said(text.to_owned()));
+            return;
+        }
         match self.file.borrow_mut().as_mut() {
             Some(file) => {
                 let _ = writeln!(file, "{text}");
@@ -259,6 +275,8 @@ pub struct Core {
     pub transfers: RefCell<super::transfer::Transfers>,
     /// The jobs that run off the loop, by number.
     pub jobs: RefCell<super::work::Jobs>,
+    /// The workers the app made, for its end to stop those that are still held.
+    pub workers: RefCell<Vec<std::rc::Weak<super::worker::Pool>>>,
     /// What a handler asked to be called when the view gives its call up, by the number of the hook.
     pub call_cancels: RefCell<HashMap<u64, Function>>,
     /// The `task` function of the prelude.
@@ -315,6 +333,7 @@ impl Core {
             signals: RefCell::new(Vec::new()),
             transfers: RefCell::new(HashMap::new()),
             jobs: RefCell::new(HashMap::new()),
+            workers: RefCell::new(Vec::new()),
             call_cancels: RefCell::new(HashMap::new()),
             task: RefCell::new(None),
             exit: RefCell::new(None),
@@ -926,6 +945,11 @@ impl Core {
     /// module is made of hold this loop, and this loop holds the Lua state they are in; `pencere
     /// dev` runs an app many times in one process, and each run must be gone when the next begins.
     pub fn clear(&self) {
+        // The workers are stopped, and the programs they started are given a moment to end.
+        let workers = std::mem::take(&mut *self.workers.borrow_mut());
+        for pool in workers.iter().filter_map(std::rc::Weak::upgrade) {
+            pool.end_with_app(&self.events, Duration::from_millis(1500));
+        }
         let globals = self.lua.globals();
         for name in ["print", "warn", "require"] {
             let _ = globals.raw_set(name, Value::Nil);

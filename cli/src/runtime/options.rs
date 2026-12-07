@@ -131,6 +131,8 @@ pub const FUNCTIONS: &[(&str, &[&str])] = &[
         "ws.connect",
         &["ca_file", "headers", "protocols", "timeout"],
     ),
+    ("worker.start", &["count"]),
+    ("worker.call", &["progress"]),
     ("sys.processes", &["argv"]),
     ("sys.process", &["detail"]),
     ("sys.listening", &["protocol", "uid"]),

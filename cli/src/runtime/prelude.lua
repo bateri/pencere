@@ -1524,6 +1524,46 @@ internal.translated = translated
 module.schema, internal.normalize, internal.verify = native.load(native.embedded.schema, "schema.lua")(internal)
 prepare_serve = native.load(native.embedded.calls, "calls.lua")(internal)
 
+-- worker.start loads the app's module in `count` interpreters, each on a thread of its own, and waits until
+-- they have loaded it; the worker's `call` waits for the answer, and `stop` ends the threads.
+do
+	local start = guarded(native.worker.start, "worker.start", 2, 3)
+	module.worker = {
+		start = function(...)
+			local raw = start(...)
+			waiting("worker.start", 0, function(done)
+				return raw:opening(done)
+			end, 3)()
+			local worker = handle(raw, "worker", { "stop" })
+			local call = waiting("worker:call", 3, function(done, name, params, options)
+				local progress = nil
+				if options ~= nil then
+					if type(options) ~= "table" then
+						error("worker:call: the third argument is a table of options", 0)
+					end
+					native.check_options("worker.call", options)
+					progress = options.progress
+				end
+				return raw:calling(done, name, params, progress)
+			end, 3)
+			worker.call = function(_, ...)
+				return call(...)
+			end
+			return worker
+		end,
+	}
+end
+
+-- A worker has the library but for what only the app has: its view, its files, the terminal it is in, its
+-- signals and its standard input.
+if native.in_worker then
+	module.serve, module.files, module.handoff, module.close_view, module.host = nil, nil, nil, nil, nil
+	module.io.read, module.io.read_line, module.io.read_stdin = nil, nil, nil
+	-- A signal comes to the app: the one place that is told of it.
+	module.process.on_signal = nil
+	native.in_worker.install(native.load(native.embedded.worker, "worker.lua")(internal))
+end
+
 -- ---- the start ----------------------------------------------------------------------------
 
 -- Runs the app's script.

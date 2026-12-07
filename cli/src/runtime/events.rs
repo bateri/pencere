@@ -75,6 +75,11 @@ pub enum Event {
     },
     /// The view gave up a call whose handler asked to hear of it.
     CallCancelled(u64),
+    /// What a worker's `print` said, for the log the app's own `print` goes to.
+    Said(String),
+    /// Something another thread asks of this loop (a worker is handed a call): run on the loop's thread,
+    /// where Lua is.
+    Run(Box<dyn FnOnce(&super::core::Core) + Send>),
 }
 
 /// A pipe a thread writes a byte into to wake the loop that polls the other end.

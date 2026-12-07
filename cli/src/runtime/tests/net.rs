@@ -335,6 +335,18 @@ fn https_holds_with_the_certificate_the_file_names_and_not_without_it() {
         true,
         Arc::new(|_, stream| respond(stream, 200, &[], b"secure")),
     );
+    // A plain address that sends the call on to the secure one: the secure hop is checked as any is.
+    let hop = serve(
+        false,
+        Arc::new(move |_, stream| {
+            respond(
+                stream,
+                302,
+                &[("location", &format!("https://localhost:{port}/"))],
+                b"",
+            );
+        }),
+    );
     let (exit, printed) = run(&format!(
         r#"
         local pencere = require("pencere")
@@ -348,6 +360,9 @@ fn https_holds_with_the_certificate_the_file_names_and_not_without_it() {
         print(ok2, err2.code)
         local ok3, err3 = pcall(http.request, {{ url = url, ca_file = "{dir}/missing.pem" }})
         print(ok3, err3.code)
+        print(http.request({{ url = "http://127.0.0.1:{hop}/", ca_file = "{ca}" }}).body)
+        local ok4, err4 = pcall(http.request, {{ url = "http://127.0.0.1:{hop}/" }})
+        print(ok4, err4.code)
         "#,
         ca = ca.display(),
         empty = empty.display(),
@@ -361,7 +376,9 @@ fn https_holds_with_the_certificate_the_file_names_and_not_without_it() {
             "200\tsecure",
             "false\ttls",
             "false\ttls",
-            "false\tnot-found"
+            "false\tnot-found",
+            "secure",
+            "false\ttls"
         ],
         "{printed}"
     );

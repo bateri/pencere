@@ -53,6 +53,7 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     native.set("sys", sys::natives(lua, core)?)?;
     native.set("net", net::natives(lua, core)?)?;
     native.set("ws", ws::natives(lua, core)?)?;
+    native.set("worker", super::worker::natives(lua, core)?)?;
     native.set("os", os::natives(lua, &core.world)?)?;
     native.set("io", io::natives(lua, core)?)?;
     crate::runtime::transfer::natives(lua, core, &native)?;

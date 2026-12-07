@@ -86,6 +86,22 @@ enum Incoming {
     Binary(Vec<u8>),
 }
 
+/// A message taken from the queue that is not yet in the hands of the app: if the reply that carries it is
+/// dropped, the message goes back to the front of the queue.
+struct Held {
+    message: Option<Incoming>,
+    shared: Arc<Shared>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Some(message) = self.message.take() {
+            self.shared.inbox().messages.push_front(message);
+            self.shared.arrived.notify_all();
+        }
+    }
+}
+
 /// What the app hands to the thread that owns the connection.
 enum Outgoing {
     Message(Message),
@@ -171,6 +187,8 @@ fn own(mut socket: WebSocket<Stream>, shared: &Shared, mut wake: UnixStream) {
     let mut peer_closed = false;
     let mut waiting_for_the_closing: Option<Instant> = None;
     let ended = 'life: loop {
+        // Whether the connection took less than it was given: the thread waits for it to be writable.
+        let mut stalled = false;
         // What the app has handed over goes into the connection.
         loop {
             let item = shared
@@ -197,6 +215,7 @@ fn own(mut socket: WebSocket<Stream>, shared: &Shared, mut wake: UnixStream) {
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .push_front(Outgoing::Message(*message));
+                    stalled = true;
                     break;
                 }
                 Err(error) if would_block(&error) => {}
@@ -278,8 +297,8 @@ fn own(mut socket: WebSocket<Stream>, shared: &Shared, mut wake: UnixStream) {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .is_empty();
-        if nothing_to_send {
-            wait_for(fd, wake_fd, pending, within);
+        if nothing_to_send || stalled {
+            wait_for(fd, wake_fd, pending || stalled, within);
         }
         let mut drained = [0u8; 64];
         while wake.read(&mut drained).is_ok_and(|got| got > 0) {}
@@ -509,8 +528,12 @@ impl UserData for Socket {
                 )));
             };
             let cell = Arc::clone(&this.shared);
-            Ok(work::start(&this.core, done, None, move |_| {
+            Ok(work::start(&this.core, done, None, move |cancel| {
                 let (socket, protocol) = dial(&call)?;
+                // A connection made after the call was given up is let go, and not left with no one to own it.
+                if let Some(why) = cancel.why() {
+                    return Err(Failure::new(why, format!("{what}: it was given up")));
+                }
                 let (wake_write, wake_read) = UnixStream::pair()
                     .map_err(|why| Failure::new("io", format!("{what}: {why}")))?;
                 wake_write
@@ -633,15 +656,21 @@ impl UserData for Socket {
                                 inbox.messages.push_front(message);
                                 continue;
                             }
+                            // A reply that is dropped (the wait ran out as it was ready) gives the message back.
+                            let mut held = Held {
+                                message: Some(message),
+                                shared: Arc::clone(&shared),
+                            };
                             let reply: Reply = Box::new(move |lua| {
                                 let table = lua.create_table()?;
-                                match message {
-                                    Incoming::Text(text) => {
-                                        table.set("text", lua.create_string(text.as_bytes())?)?
+                                match held.message.take() {
+                                    Some(Incoming::Text(text)) => {
+                                        table.set("text", lua.create_string(text.as_bytes())?)?;
                                     }
-                                    Incoming::Binary(bytes) => {
-                                        table.set("binary", lua.create_string(&bytes)?)?
+                                    Some(Incoming::Binary(bytes)) => {
+                                        table.set("binary", lua.create_string(&bytes)?)?;
                                     }
+                                    None => {}
                                 }
                                 Ok(MultiValue::from_iter([Value::Table(table)]))
                             });

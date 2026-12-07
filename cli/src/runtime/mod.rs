@@ -17,6 +17,7 @@ mod text;
 mod transfer;
 mod watch;
 mod work;
+mod worker;
 mod world;
 
 use std::ffi::OsString;
@@ -370,12 +371,29 @@ const EMBEDDED: &[(&str, &str)] = &[
     ("task", include_str!("lua/task.lua")),
     ("schema", include_str!("lua/schema.lua")),
     ("calls", include_str!("lua/calls.lua")),
+    ("worker", include_str!("lua/worker.lua")),
 ];
 
 /// Loads the prelude and the app's script, and runs the script until it first waits.
 fn start(core: &Rc<Core>, modules: Vec<Module>) -> mlua::Result<()> {
     let lua = core.lua();
     let native = lib::natives(lua, core)?;
+    let begin = prepare(core, native, modules)?;
+    let entry = core.files.entry().unwrap_or("app.lua");
+    let script = core
+        .files
+        .read(entry)
+        .map_err(|why| mlua::Error::runtime(format!("{entry} cannot be read: {why}")))?;
+    let main = lua
+        .load(script)
+        .set_name(format!("@{entry}"))
+        .into_function()?;
+    begin.call::<()>(main)
+}
+
+/// Loads the prelude over `native`: gives the function that runs the main of the app, or of a worker.
+fn prepare(core: &Rc<Core>, native: mlua::Table, modules: Vec<Module>) -> mlua::Result<Function> {
+    let lua = core.lua();
     let reserved = lua.create_table()?;
     for module in modules {
         reserved.set(module.name, (module.load)(lua)?)?;
@@ -387,20 +405,9 @@ fn start(core: &Rc<Core>, modules: Vec<Module>) -> mlua::Result<()> {
         embedded.set(*name, *source)?;
     }
     native.set("embedded", embedded)?;
-    let begin: Function = lua
-        .load(include_str!("prelude.lua"))
+    lua.load(include_str!("prelude.lua"))
         .set_name("=prelude")
-        .call(native)?;
-    let entry = core.files.entry().unwrap_or("app.lua");
-    let script = core
-        .files
-        .read(entry)
-        .map_err(|why| mlua::Error::runtime(format!("{entry} cannot be read: {why}")))?;
-    let main = lua
-        .load(script)
-        .set_name(format!("@{entry}"))
-        .into_function()?;
-    begin.call::<()>(main)
+        .call(native)
 }
 
 /// The app is over: if a view is up, its thread is waited for (a `Closed`/`NoView` it has already

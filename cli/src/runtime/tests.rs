@@ -1301,6 +1301,7 @@ const TABLE_HANDLES: &[(&str, &str)] = &[
     ("Db", r#"pencere.sqlite.open(":memory:")"#),
     // `{ws}` is the port of a server that is there to be connected to.
     ("Socket", r#"pencere.ws.connect("ws://127.0.0.1:{ws}/")"#),
+    ("Worker", r#"pencere.worker.start("echo")"#),
     (
         "Doc",
         r#"pencere.pdf.open({ data = "%PDF-1.0\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/MediaBox[0 0 3 3]/Parent 2 0 R>>endobj\ntrailer<</Root 1 0 R>>" })"#,
@@ -1471,7 +1472,11 @@ fn drift(reference: &str) -> Vec<String> {
         })
         .collect();
     let script = walk_script(&handles);
-    let (exit, printed) = run_files(&[("app.lua", &script), ("reference.lua", reference)]);
+    let (exit, printed) = run_files(&[
+        ("app.lua", &script),
+        ("reference.lua", reference),
+        ("echo.lua", "return {}"),
+    ]);
     assert_eq!(exit, Exit::Done(0), "{printed}");
     let side = |label: &str| -> Vec<&str> {
         printed
@@ -2159,6 +2164,7 @@ fn an_event_a_queue_and_a_backoff_wake_wait_and_space_what_waits_on_them() {
 // ---- calls and topics: a view played by the test --------------------------------------------------
 
 mod net;
+mod worker;
 mod ws;
 
 mod talk {

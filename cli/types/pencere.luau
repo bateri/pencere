@@ -96,6 +96,7 @@ local sys = {}
 local http = {}
 local net = {}
 local ws = {}
+local worker = {}
 local url = {}
 local io = {}
 local text = {}
@@ -123,6 +124,7 @@ pencere.sys = sys
 pencere.http = http
 pencere.net = net
 pencere.ws = ws
+pencere.worker = worker
 pencere.url = url
 pencere.io = io
 pencere.text = text
@@ -2064,6 +2066,65 @@ export type Socket = {
 --- @yields
 --- @error Failure -- `no-host`, `refused` (also a server that answers the opening with anything but a web socket), `tls`, `timeout`, `invalid`, `cancelled`
 function ws.connect(url: string, options: WsConnectOptions?): Socket
+	return nothing
+end
+
+-- ---- worker ------------------------------------------------------------------------------------
+
+export type WorkerStartOptions = {
+	--- How many interpreters, each on a thread of its own, to make of the module: default 1 (most 64). A call
+	--- goes to the one that has the fewest calls on it, so with 2 two calls run at the same time.
+	count: number?,
+}
+
+export type WorkerCallOptions = {
+	--- Called, on the app's loop, with the latest of what the function told with `job:progress` (the ones it
+	--- told in between are not heard). It answers `false` to give the call up: the call raises `stopped`.
+	progress: ((value: any) -> boolean?)?,
+}
+
+--- What a function of a worker's module is given with its params. (A worker is made in the module; this is
+--- made by the runner for each call.)
+export type Job = {
+	--- Whether the app has given the call up (the task that waited for it was cancelled, or its `progress`
+	--- answered `false`): a function that loops reads it, and ends. A function that has read it as `true` ends itself;
+	--- one that has not is ended where it runs, at its next call or turn of a loop, when it is given up (one that
+	--- catches that and goes on is ended again, and again). Work a call does in a coroutine of its own is not ended
+	--- this way: it reads `job.cancelled`.
+	cancelled: boolean,
+	--- Tells the app how far the call has got; the value is copied. It does not wait for the app.
+	progress: (job: Job, value: any) -> (),
+}
+
+--- A worker: the app's module, loaded once in an interpreter of its own that runs on a thread of its own. What the
+--- module holds stays between calls; nothing else is shared with the app.
+export type Worker = {
+	--- Runs the function `name` of the module with `(params, job)` and waits for what it gives back. In the worker it
+	--- runs as a task, started in the order of the calls, so while it waits the worker's other calls run (a call that
+	--- computes holds the thread it is on). `params` and the result cross as copies: a text is bytes, a table is
+	--- made again, and a function, a handle or a table that holds itself cannot cross (`invalid` is raised where it
+	--- is). A failure of the function crosses with its code (an error that is not a failure is `internal`); the task
+	--- that waits being cancelled ends the call in the worker, where it waits or where it computes, and the worker
+	--- and what it holds stay.
+	--- @yields
+	--- @error Failure -- the function's own, `not-found` (the module has no such function), `invalid` (a value that cannot cross), `cancelled`, `stopped`, `closed` (the worker has been stopped)
+	call: (self: Worker, name: string, params: any?, options: WorkerCallOptions?) -> any,
+	--- Ends the threads, at once and without waiting for what they compute: the calls that were not answered raise
+	--- `closed`. A worker that is not held any more is stopped as well, and so is every one at the end of the app.
+	stop: (self: Worker) -> (),
+}
+
+--- Loads the module `module` of the app (as `require(module)` finds it: a table of functions) in `count`
+--- interpreters on threads of their own, and waits until each has loaded it. A worker shares no memory with the
+--- app: only copies cross. In it the library is there (its `require` finds the app's other modules, `io.write`
+--- and `print` go where the app's go, the programs it starts are ended with it) but for `serve`, `files`,
+--- `handoff`, `close_view`, `host`, `process.on_signal` (a signal comes to the app) and the reading of the
+--- standard input. At the end of the app the threads are stopped, and given a moment (a second and a half at
+--- most) to end the programs they started; a call that computes is ended where it runs, and is not waited for after
+--- that.
+--- @yields
+--- @error Failure -- `not-found` (the module), `invalid` (it is not a table), `internal` (it failed to load), `cancelled`
+function worker.start(module: string, options: WorkerStartOptions?): Worker
 	return nothing
 end
 

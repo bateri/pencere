@@ -16,6 +16,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// The directory of a view's pictures and fonts, in the bundle the view comes in.
 pub const ASSETS: &str = "assets";
@@ -45,7 +46,7 @@ const ASSETS_DIR: &str = "src/assets";
 const MAX_TOTAL: u64 = 96 * 1024 * 1024;
 
 /// A directory the app is written in, and where its parts are in it.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Dir {
     /// Where the top of the packed app is.
     top: PathBuf,
@@ -94,12 +95,12 @@ impl Dir {
 }
 
 /// Where the files are.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Source {
     /// Read from the directory each time: the app being written, which changes under the runner.
     Dir(Dir),
     /// In the executable.
-    Packed(BTreeMap<String, Vec<u8>>),
+    Packed(Arc<BTreeMap<String, Vec<u8>>>),
 }
 
 /// The files of an app, by their path from its directory, separated by `/`.
@@ -190,8 +191,18 @@ impl Files {
     /// Files that are already read.
     pub fn packed(files: BTreeMap<String, Vec<u8>>) -> Self {
         Self {
-            source: Source::Packed(files),
+            source: Source::Packed(Arc::new(files)),
             version: None,
+        }
+    }
+
+    /// Another reader of the same files, for a thread of its own (a worker): the files that are packed are
+    /// shared, those of a directory are read from it as they are asked for.
+    #[must_use]
+    pub fn share(&self) -> Self {
+        Self {
+            source: self.source.clone(),
+            version: self.version.clone(),
         }
     }
 
@@ -332,7 +343,7 @@ impl Files {
                 version: Some(version.clone()).filter(|version| !version.is_empty()),
             },
             Self {
-                source: Source::Packed(files),
+                source: Source::Packed(Arc::new(files)),
                 version: Some(version).filter(|version| !version.is_empty()),
             },
         ))

@@ -52,7 +52,7 @@ pub const CODES: &[&str] = &[
 
 /// A failure of the library: what is raised, before it is a table.
 pub struct Failure {
-    code: &'static str,
+    code: std::borrow::Cow<'static, str>,
     message: String,
     path: Option<Vec<u8>>,
     errno: Option<i32>,
@@ -64,7 +64,20 @@ impl Failure {
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         debug_assert!(CODES.contains(&code), "{code} is not a code of the library");
         Self {
-            code,
+            code: std::borrow::Cow::Borrowed(code),
+            message: message.into(),
+            path: None,
+            errno: None,
+            at: None,
+            kind: None,
+        }
+    }
+
+    /// A failure whose code is not the library's: one an app made (`pencere.failure("quota", ...)`) that a
+    /// worker's function raised, carried to the app that called it.
+    pub fn carried(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: std::borrow::Cow::Owned(code.into()),
             message: message.into(),
             path: None,
             errno: None,

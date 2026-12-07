@@ -425,12 +425,19 @@ fn run(call: Call, cancel: &Cancel) -> Result<Reply, Failure> {
         .user_agent(format!("pencere/{}", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Some(Duration::from_secs(CONNECT)))
         .timeout_global(call.timeout);
-    if secure {
+    if call.unix.is_none() {
+        // Always set: an `http://` address may redirect to an `https://` one, and a call that has no provider
+        // and no roots of its own does not fail, it panics. Where the roots cannot be had, only a call that
+        // is `https` from the start says so; one that is redirected to `https` has none and fails on it.
         let certificates: Vec<ureq::tls::Certificate<'static>> =
-            roots(what, call.ca_file.as_deref())?
-                .iter()
-                .map(|der| ureq::tls::Certificate::from_der(der.as_ref()).to_owned())
-                .collect();
+            match roots(what, call.ca_file.as_deref()) {
+                Ok(found) => found
+                    .iter()
+                    .map(|der| ureq::tls::Certificate::from_der(der.as_ref()).to_owned())
+                    .collect(),
+                Err(failure) if secure => return Err(failure),
+                Err(_) => Vec::new(),
+            };
         config = config.tls_config(
             ureq::tls::TlsConfig::builder()
                 .provider(ureq::tls::TlsProvider::Rustls)

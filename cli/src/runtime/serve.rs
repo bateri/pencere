@@ -604,6 +604,8 @@ pub fn handle(core: &Core, event: Event) {
                 core.callback(hook, Vec::new());
             }
         }
+        Event::Said(text) => core.log.print(&text),
+        Event::Run(run) => run(core),
     }
 }
 

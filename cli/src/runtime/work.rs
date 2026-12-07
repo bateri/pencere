@@ -233,7 +233,9 @@ pub fn start_with(
     let spawned = std::thread::Builder::new()
         .name("pencere-work".into())
         .spawn(move || {
-            let ended = job(&flag);
+            // A job that panics ends as a failure: the task that waits for it must not wait for ever.
+            let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&flag)))
+                .unwrap_or_else(|_| Err(Failure::new("internal", "the work failed unexpectedly")));
             events.send(Event::Work { id, ended });
         });
     if spawned.is_err() {
@@ -246,6 +248,12 @@ pub fn start_with(
         });
     }
     id
+}
+
+/// A job that is done by someone else, who tells how it ended (`Event::Work` with the number) and how far
+/// it has got (the flag): a worker's call. Gives the number and the flag.
+pub fn external(core: &Core, done: Function, hooks: Hooks) -> (u64, Cancel) {
+    register(core, done, hooks)
 }
 
 fn register(core: &Core, done: Function, hooks: Hooks) -> (u64, Cancel) {

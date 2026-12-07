@@ -161,6 +161,17 @@ impl World {
         }
     }
 
+    /// The environment the app was given, for a worker to be given the same: with a clock that reads what the
+    /// app's does but does not move it (it is the app's loop that takes a test's clock on to the next timer, and
+    /// a worker that waits must not).
+    pub fn env_for_worker(&self) -> Option<Env> {
+        let mut env = self.env.clone()?;
+        if let Some(clock) = env.clock.take() {
+            env.clock = Some(Clock::new(move || clock.read()));
+        }
+        Some(env)
+    }
+
     fn clock(&self) -> Option<&Clock> {
         self.env.as_ref().and_then(|env| env.clock.as_ref())
     }
