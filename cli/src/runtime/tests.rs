@@ -5,7 +5,7 @@
 #![allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{Config, Exit, Runner};
 use crate::files::Files;
@@ -2501,11 +2501,20 @@ fn a_push_to_a_terminal_that_is_behind_waits_and_the_app_goes_on_meanwhile() {
     app.say(&serde_json::json!({ "subscribe": { "id": 1, "topic": "flood" } }));
     // The terminal reads nothing for a while: the room of the pushes fills and they wait.
     std::thread::sleep(Duration::from_millis(400));
+    // It then reads until the last push has come, however long that takes the app on a busy machine.
     let mut last = 0;
-    while let Some(message) = app.next_within(Duration::from_millis(500)) {
-        if let Some(n) = message["push"]["value"]["n"].as_u64() {
-            assert_eq!(n, last + 1, "in order");
-            last = n;
+    let until = Instant::now() + Duration::from_secs(30);
+    while last < 400 && Instant::now() < until {
+        match app.conversation.receive(Duration::from_secs(5)) {
+            Some(pencere::Said::Message(text)) => {
+                let message: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+                if let Some(n) = message["push"]["value"]["n"].as_u64() {
+                    assert_eq!(n, last + 1, "in order");
+                    last = n;
+                }
+            }
+            Some(other) => panic!("the app said {other:?} before the last push, at {last}"),
+            None => {}
         }
     }
     assert_eq!(last, 400);
@@ -2531,8 +2540,23 @@ fn a_latest_push_does_not_wait_and_replaces_the_value_that_waits() {
         "#,
     );
     app.say(&serde_json::json!({ "subscribe": { "id": 1, "topic": "position" } }));
+    // It reads until the last value has come, however long that takes the app on a busy machine.
     let mut seen = Vec::new();
-    while let Some(message) = app.next_within(Duration::from_millis(500)) {
+    let until = Instant::now() + Duration::from_secs(30);
+    while seen.last() != Some(&1000) && Instant::now() < until {
+        match app.conversation.receive(Duration::from_secs(5)) {
+            Some(pencere::Said::Message(text)) => {
+                let message: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+                if let Some(n) = message["push"]["value"]["n"].as_u64() {
+                    seen.push(n);
+                }
+            }
+            Some(other) => panic!("the app said {other:?} before the last value, at {seen:?}"),
+            None => {}
+        }
+    }
+    // Nothing after the last one: a slow app that has not said it yet is not looked for for long.
+    while let Some(message) = app.next_within(Duration::from_millis(300)) {
         if let Some(n) = message["push"]["value"]["n"].as_u64() {
             seen.push(n);
         }
