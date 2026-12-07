@@ -534,6 +534,7 @@ export const PAGES = [
     words: "The Lua reference",
     area: "apps",
     group: "The program",
+    holds: true,
     reads: ["cli/types/program.luau"],
   },
   {

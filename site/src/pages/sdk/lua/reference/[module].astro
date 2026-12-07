@@ -1,0 +1,169 @@
+---
+// A module of the Lua library on a page of its own: what it has by name first, then each function,
+// value and type as cli/types/program.luau says it where it is defined (src/lib/reference.js). The
+// page writes nothing of a function itself.
+import Kit from "../../../../layouts/Kit.astro";
+import LuaEntry from "../../../../components/LuaEntry.astro";
+import LuaType from "../../../../components/LuaType.astro";
+import { modulePath, modules } from "../../../../lib/reference.js";
+
+export function getStaticPaths() {
+  return modules().modules.map((module, index) => ({ params: { module: module.name }, props: { index } }));
+}
+
+const { index } = Astro.props;
+const { modules: all, home } = modules();
+const module = all[index];
+const before = all[index - 1];
+const after = all[index + 1];
+const here = module.name;
+// What a name is without the module before it: the page already says which module it is.
+const short = (name: string) => name.slice(name.indexOf(".") + 1);
+const count = (many: number, one: string) => `${many} ${one}${many === 1 ? "" : "s"}`;
+const has = [
+  module.functions.length && count(module.functions.length, "function"),
+  module.values.length && count(module.values.length, "value"),
+  module.types.length && count(module.types.length, "type"),
+].filter(Boolean);
+const description = `The ${here} module of the library a pencere app written in Lua has: ${has.join(", ")}, each with what it takes, whether it waits and what it raises.`;
+---
+<Kit title={`${here}: the Lua reference`} description={description} path={modulePath(here)}>
+  <header>
+    <p class="crumbs"><a href="/sdk/lua/reference">The Lua reference</a></p>
+    <h1><code>{here}</code></h1>
+    <p class="has">{has.join(" · ")}</p>
+  </header>
+
+  <nav class="index" aria-label={`What ${here} has`}>
+    {
+      module.functions.length + module.values.length > 0 && (
+        <ul>
+          {module.functions.map((fn) => (
+            <li>
+              <a class="index__go" href={`#${fn.name}`}>{short(fn.name)}</a>
+            </li>
+          ))}
+          {module.values.map((value) => (
+            <li>
+              <a class="index__go" href={`#${value.name}`}>{short(value.name)}</a>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+    {
+      module.types.length > 0 && (
+        <ul class="index__types">
+          {module.types.map((type) => (
+            <li>
+              <a class="index__go" href={`#${type.name}`}>{type.name}</a>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+  </nav>
+
+  {
+    module.functions.length > 0 && (
+      <section>
+        <h2 id="functions">Functions</h2>
+        {module.functions.map((fn) => (
+          <LuaEntry id={fn.name} name={fn.name} code={fn.signature} entry={fn} home={home} here={here} />
+        ))}
+      </section>
+    )
+  }
+  {
+    module.values.length > 0 && (
+      <section>
+        <h2 id="values">Values</h2>
+        {module.values.map((value) => (
+          <LuaEntry id={value.name} name={value.name} code={`${value.name}: ${value.type}`} entry={value} home={home} here={here} />
+        ))}
+      </section>
+    )
+  }
+  {
+    module.types.length > 0 && (
+      <section>
+        <h2 id="types">Types</h2>
+        {module.types.map((type) => <LuaType type={type} home={home} here={here} />)}
+      </section>
+    )
+  }
+
+  <nav class="around" aria-label="The modules beside this one">
+    {before ? <a href={`/${modulePath(before.name)}`}><span>Before</span><code>{before.name}</code></a> : <span />}
+    {after ? <a class="around__after" href={`/${modulePath(after.name)}`}><span>After</span><code>{after.name}</code></a> : <span />}
+  </nav>
+</Kit>
+
+<style>
+  .has {
+    margin: 14px 0 0;
+    color: var(--muted);
+    font-size: 15px;
+  }
+  .index {
+    margin: 30px 0 8px;
+    padding: 16px 18px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  .index ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .index a {
+    font: 13.5px/1.9 var(--mono);
+    color: var(--soft);
+  }
+  .index a:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-color: var(--underline);
+  }
+  .index__types {
+    margin-top: 10px !important;
+    padding-top: 10px !important;
+    border-top: 1px solid var(--line);
+  }
+  .index__types a {
+    color: var(--muted);
+  }
+  section h2 {
+    margin: 52px 0 14px;
+    scroll-margin-top: 84px;
+  }
+  .around {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-top: 56px;
+    padding-top: 22px;
+    border-top: 1px solid var(--line);
+  }
+  .around a {
+    display: grid;
+    gap: 2px;
+    color: var(--ink);
+  }
+  .around span {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .around code {
+    padding: 0;
+    background: none;
+    font: 500 15px/1.5 var(--mono);
+  }
+  .around__after {
+    text-align: right;
+  }
+</style>

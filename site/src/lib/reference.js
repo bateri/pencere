@@ -12,6 +12,20 @@ export const FILE = "cli/types/program.luau";
 const PART = /^-- ---- (.+?) -+$/;
 const FUNCTION = /^function ([A-Za-z_][\w.:]*\(.*)$/;
 const TYPE = /^(?:export )?type (\w+) = ?(.*)$/;
+// A value a module has that is not a function (`os.platform = ""`, `json.null = (0 :: any) :: Null`).
+const VALUE = /^([a-z_]+(?:\.[a-z_]\w*)+) = (.*)$/;
+// A module given its place in the library (`pencere.fs = fs`): not a value of its own.
+const PLACED = /^pencere\.(\w+) = \1$/;
+
+/** The type a value is declared with: what it is cast to, or the kind of what stands there. */
+function typeOfValue(written) {
+  const cast = written.lastIndexOf(":: ");
+  if (cast >= 0) return written.slice(cast + 3).trim();
+  if (/^"/.test(written)) return "string";
+  if (/^-?\d/.test(written)) return "number";
+  if (/^(true|false)$/.test(written)) return "boolean";
+  return "any";
+}
 
 /** The words a comment says (`--- …` lines) as a function's or a type's: the text, whether it waits or holds the app, what it raises. */
 function described(lines) {
@@ -103,13 +117,13 @@ export function reference() {
   if (start < 0 || end < start)
     throw new Error(`${FILE}: it does not open with the comment that says what it is.`);
   const intro = introduction(lines.slice(start + 1, end));
-  const parts = [{ name: "The module", functions: [], types: [] }];
+  const parts = [{ name: "The module", functions: [], values: [], types: [] }];
   let docs = [];
   for (let at = end + 1; at < lines.length; at++) {
     const line = lines[at];
     const part = PART.exec(line);
     if (part) {
-      parts.push({ name: part[1], functions: [], types: [] });
+      parts.push({ name: part[1], functions: [], values: [], types: [] });
       docs = [];
       continue;
     }
@@ -120,14 +134,30 @@ export function reference() {
     const current = parts[parts.length - 1];
     const fn = FUNCTION.exec(line);
     if (fn) {
-      current.functions.push({ signature: fn[1], ...described(docs) });
+      // A function that gives nothing is written whole on its line: its `end` is not of its call.
+      current.functions.push({
+        signature: fn[1].replace(/\s+end$/, ""),
+        line: at,
+        ...described(docs),
+      });
+      docs = [];
+      continue;
+    }
+    const value = VALUE.exec(line);
+    if (value && !PLACED.test(line)) {
+      current.values.push({
+        name: value[1],
+        type: typeOfValue(value[2]),
+        line: at,
+        ...described(docs),
+      });
       docs = [];
       continue;
     }
     const type = TYPE.exec(line);
     if (type) {
       const [, name, rest] = type;
-      const item = { name, ...described(docs) };
+      const item = { name, line: at, ...described(docs) };
       if (rest.endsWith("{")) {
         const body = [];
         while (at + 1 < lines.length && lines[at + 1] !== "}") body.push(lines[++at]);
@@ -163,7 +193,9 @@ export function reference() {
   }
   const codes =
     parts.flatMap((part) => part.types).find((type) => type.name === "Code")?.values ?? [];
-  const populated = parts.filter((part) => part.functions.length || part.types.length);
+  const populated = parts.filter(
+    (part) => part.functions.length || part.values.length || part.types.length,
+  );
   if (!populated.some((part) => part.functions.length))
     throw new Error(`${FILE}: no function is described.`);
   return { intro, codes: codes.map((code) => code.replace(/^"|"$/g, "")), parts: populated };
@@ -196,4 +228,166 @@ function introduction(lines) {
     }
   }
   return { lead: text[0] ?? "", rest: text.slice(1), tags };
+}
+
+/** What a type says in the terms of other types: its fields' types, what it is another name for, its values. */
+const written = (type) =>
+  type.kind === "record"
+    ? `${type.head ?? ""} ${type.fields.map((field) => field.type).join(" ")}`
+    : type.kind === "alias"
+      ? type.alias
+      : type.values.join(" ");
+
+const names = (text, name) => new RegExp(`\\b${name}\\b`).test(text);
+
+/**
+ * The library by its modules, as an app names them (`fs`, `time`; what the module itself has is
+ * `pencere`): [{ name, functions, values, types }], in the order the file first names each. A type is
+ * with the module whose function or value is the first to take or give it, or, where none does, with
+ * the module of the type that holds it; one nothing names is with the function that follows it in its
+ * part of the file (or, where none does, the one before it).
+ * `home` says for each type the module it is with.
+ */
+export function modules() {
+  const { parts } = reference();
+  const order = [];
+  const by = new Map();
+  const of = (name) => {
+    if (!by.has(name)) {
+      by.set(name, { name, functions: [], values: [], types: [] });
+      order.push(name);
+    }
+    return by.get(name);
+  };
+  of("pencere");
+  const moduleOf = (dotted) => dotted.slice(0, dotted.indexOf("."));
+  const said = []; // every function and value, with its module and what it says in types
+  const types = [];
+  for (const part of parts) {
+    for (const fn of part.functions) {
+      const name = fn.signature.slice(0, fn.signature.indexOf("("));
+      const module = moduleOf(name);
+      of(module).functions.push({ ...fn, name });
+      said.push({ module, part: part.name, line: fn.line, text: fn.signature });
+    }
+    for (const value of part.values) {
+      const module = moduleOf(value.name);
+      of(module).values.push(value);
+      said.push({ module, part: part.name, line: value.line, text: value.type });
+    }
+    types.push(...part.types.map((type) => ({ ...type, part: part.name })));
+  }
+  said.sort((a, b) => a.line - b.line);
+  const home = new Map();
+  for (const type of types) {
+    const first = said.find((entry) => names(entry.text, type.name));
+    if (first) home.set(type.name, first.module);
+  }
+  for (let found = true; found;) {
+    found = false;
+    for (const type of types) {
+      if (home.has(type.name)) continue;
+      const holder = types.find(
+        (other) => home.has(other.name) && names(written(other), type.name),
+      );
+      if (holder) {
+        home.set(type.name, home.get(holder.name));
+        found = true;
+      }
+    }
+  }
+  for (const type of types) {
+    if (!home.has(type.name)) {
+      const near = said.filter((entry) => entry.part === type.part);
+      const beside =
+        near.find((entry) => entry.line > type.line) ??
+        near.filter((entry) => entry.line < type.line).pop();
+      home.set(type.name, beside?.module ?? "pencere");
+    }
+    of(home.get(type.name)).types.push(type);
+  }
+  for (const module of by.values()) {
+    module.functions.sort((a, b) => a.line - b.line);
+    module.values.sort((a, b) => a.line - b.line);
+    module.types.sort((a, b) => a.line - b.line);
+  }
+  return { modules: order.map((name) => by.get(name)), home };
+}
+
+/** Where the list of a call's arguments ends: the place of the bracket that closes the one at `open`. */
+function closing(text, open) {
+  let depth = 0;
+  for (let at = open; at < text.length; at++) {
+    const c = text[at];
+    if (c === "(" || c === "{" || c === "[") depth += 1;
+    else if (c === ")" || c === "}" || c === "]") {
+      depth -= 1;
+      if (depth === 0) return at;
+    }
+  }
+  return -1;
+}
+
+/** The arguments between two brackets, cut at the commas that are not inside another bracket. */
+function cut(list) {
+  const pieces = [];
+  let depth = 0;
+  let from = 0;
+  for (let at = 0; at < list.length; at++) {
+    const c = list[at];
+    if (c === "(" || c === "{" || c === "[") depth += 1;
+    else if (c === ")" || c === "}" || c === "]") depth -= 1;
+    else if (c === "," && depth === 0) {
+      pieces.push(list.slice(from, at).trim());
+      from = at + 1;
+    }
+  }
+  const last = list.slice(from).trim();
+  if (last) pieces.push(last);
+  return pieces;
+}
+
+/** A signature as it is read: on one line where it is short, an argument a line where it is not. */
+export function laid(signature, width = 72) {
+  if (signature.length <= width) return signature;
+  const open = signature.indexOf("(");
+  const close = open < 0 ? -1 : closing(signature, open);
+  if (close < 0) return signature;
+  const pieces = cut(signature.slice(open + 1, close));
+  if (pieces.length < 2) return signature;
+  return `${signature.slice(0, open + 1)}\n${pieces.map((piece) => `  ${piece}`).join(",\n")}\n${signature.slice(close)}`;
+}
+
+/**
+ * A field of a handle that is a function, as it is called: `wait: (self: Task) -> ...any` of `Task`
+ * is `task:wait(): ...any`. Nothing where the field is not a function that takes the handle.
+ */
+export function method(owner, field) {
+  if (!field.type.startsWith("(")) return null;
+  const close = closing(field.type, 0);
+  const arrow = close < 0 ? null : /^\s*->\s*(.*)$/.exec(field.type.slice(close + 1));
+  if (!arrow) return null;
+  const taken = cut(field.type.slice(1, close));
+  if (!/^self\b/.test(taken[0] ?? "")) return null;
+  const gives = arrow[1].trim();
+  const handle = owner[0].toLowerCase() + owner.slice(1);
+  return `${handle}:${field.name}(${taken.slice(1).join(", ")})${gives && gives !== "()" ? `: ${gives}` : ""}`;
+}
+
+/** The address of a module's page. */
+export const modulePath = (name) => `sdk/lua/reference/${name}`;
+
+const escaped = (text) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * A signature or a type as HTML, each type of the library a link to where it is described: on this
+ * page (`here`, a module's name) by its name alone, on another module's by that page.
+ */
+export function linked(text, home, here) {
+  return escaped(text).replace(/\b[A-Z]\w*\b/g, (name) => {
+    const module = home.get(name);
+    if (!module) return name;
+    return `<a href="${module === here ? "" : `/${modulePath(module)}`}#${name}">${name}</a>`;
+  });
 }

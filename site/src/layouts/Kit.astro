@@ -5,6 +5,7 @@ import ModuleList from "../components/ModuleList.astro";
 import SidePlace from "../components/SidePlace.astro";
 import catalog from "../data/catalog.json";
 import { elementPath } from "../docs.js";
+import { modulePath, modules as luaModules } from "../lib/reference.js";
 
 interface Props {
   title: string;
@@ -24,6 +25,8 @@ const components = path === "kit/components" || path.startsWith("kit/components/
 const elements = path === "kit/elements" || path.startsWith("kit/elements/");
 // The library's modules open under Library on its overview (a module's own page is the document's: src/layouts/Doc.astro).
 const modules = path === "kit/library";
+// The modules of the Lua library open under The Lua reference, on its overview and on each module's page.
+const reference = path === "sdk/lua/reference" || path.startsWith("sdk/lua/reference/");
 ---
 <Base title={title} description={description} path={path} apps>
   <div class="wrap kit">
@@ -51,6 +54,19 @@ const modules = path === "kit/library";
             ))
         }
         {modules && <ModuleList path={path} />}
+        {
+          reference && (
+            <ul>
+              {luaModules().modules.map((module) => (
+                <li>
+                  <a href={`/${modulePath(module.name)}`} aria-current={current(modulePath(module.name))}>
+                    {module.name}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )
+        }
         {
           elements && (
             <ul>

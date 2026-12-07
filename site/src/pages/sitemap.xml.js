@@ -1,7 +1,9 @@
 // The pages of the site, for a search engine: the home page, the pages of the site's map
-// (src/docs.js) and a page for each element and each component of the catalogue. Nothing is listed here.
+// (src/docs.js), a page for each element and each component of the catalogue, and one for each module
+// of the Lua library. Nothing is listed here.
 import { PAGES, elementPath } from "../docs.js";
 import catalog from "../data/catalog.json";
+import { modulePath, modules } from "../lib/reference.js";
 
 export const GET = ({ site }) => {
   const paths = [
@@ -10,6 +12,7 @@ export const GET = ({ site }) => {
       ...PAGES.map((page) => page.path),
       ...catalog.elements.map((element) => elementPath(element.name)),
       ...catalog.components.map((component) => `kit/components/${component.name}`),
+      ...modules().modules.map((module) => modulePath(module.name)),
     ]),
   ];
   const urls = paths

@@ -5,7 +5,7 @@
 // where the page's links go (src/lib/documents.js), to the Markdown of the page where there is one.
 import { PAGES, elementPath } from "../docs.js";
 import catalog from "../data/catalog.json";
-import { FILE as REFERENCE, reference } from "./reference.js";
+import { FILE as REFERENCE, modules, reference } from "./reference.js";
 import { API, testApi } from "./testapi.js";
 import { REPO } from "./code.js";
 import { linker } from "./documents.js";
@@ -241,7 +241,9 @@ export const CATALOGUE = [
     description:
       "Every function, option, handle and failure code of the library a pencere app written in Lua has, with whether it waits and what it raises.",
     markdown: () => {
-      const { intro, parts } = reference();
+      const { intro } = reference();
+      // By the modules an app names, as the pages are: a module's functions, its values, its types.
+      const parts = modules().modules;
       const raises = (errors) =>
         errors
           .map((error) => ` Raises \`${error.kind}\`${error.says ? `: ${error.says}` : ""}.`)
@@ -258,6 +260,12 @@ export const CATALOGUE = [
           "",
           ...part.functions.map((fn) =>
             `- \`${fn.signature}\`${fn.says ? `: ${fn.says}` : ":"}${marks(fn)}${raises(fn.errors)}`.replace(
+              /\s+/g,
+              " ",
+            ),
+          ),
+          ...part.values.map((value) =>
+            `- \`${value.name}: ${value.type}\`${value.says ? `: ${value.says}` : ""}`.replace(
               /\s+/g,
               " ",
             ),

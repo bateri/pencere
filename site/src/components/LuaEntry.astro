@@ -1,0 +1,163 @@
+---
+// One thing a module of the Lua library has, as the reference says it (src/lib/reference.js): a
+// function, a method of a handle or a value. Its name leads the entry and is its address; the call is
+// set as code, an argument a line where it is long, with each type a link to where it is described.
+import { laid, linked } from "../lib/reference.js";
+import { inline } from "../lib/repo.js";
+
+interface Entry {
+  says: string;
+  yields?: boolean;
+  blocks?: boolean;
+  params?: { name: string; says: string }[];
+  returns?: { type: string; says: string }[];
+  errors?: { kind: string; says: string }[];
+}
+interface Props {
+  id: string;
+  name: string;
+  /** The call, or the value with its type: what is set as code under the name. */
+  code?: string;
+  entry: Entry;
+  home: Map<string, string>;
+  here: string;
+}
+const { id, name, code, entry, home, here } = Astro.props;
+const { params = [], returns = [], errors = [] } = entry;
+---
+<div class="entry" id={id}>
+  <h3 class="entry__name">
+    <a href={`#${id}`}><code>{name}</code></a>
+    {entry.yields && <span class="entry__mark">waits</span>}
+    {entry.blocks && <span class="entry__mark">holds the app</span>}
+  </h3>
+  {code && <pre class="entry__code"><code set:html={linked(laid(code), home, here)} /></pre>}
+  {entry.says && <p set:html={inline(entry.says)} />}
+  {
+    (params.length > 0 || returns.length > 0) && (
+      <dl class="entry__said">
+        {params.map((param) => (
+          <div>
+            <dt><code>{param.name}</code></dt>
+            <dd set:html={inline(param.says)} />
+          </div>
+        ))}
+        {returns.map((given) => (
+          <div>
+            <dt>Returns <code set:html={linked(given.type, home, here)} /></dt>
+            <dd set:html={inline(given.says)} />
+          </div>
+        ))}
+      </dl>
+    )
+  }
+  {
+    errors.map((error) => (
+      <p class="entry__raises">
+        <span>Raises</span> <code set:html={linked(error.kind, home, here)} />
+        {error.says && <span set:html={inline(error.says)} />}
+      </p>
+    ))
+  }
+</div>
+
+<style>
+  .entry {
+    padding: 26px 0 24px;
+    border-top: 1px solid var(--line);
+    scroll-margin-top: 84px;
+  }
+  .entry__name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 10px;
+    margin: 0 0 10px;
+    font-size: 1rem;
+    font-weight: 500;
+    letter-spacing: 0;
+  }
+  .entry__name a {
+    color: var(--ink);
+  }
+  .entry__name code {
+    padding: 0;
+    background: none;
+    font: 560 15.5px/1.4 var(--mono);
+  }
+  .entry__mark {
+    padding: 1px 7px 2px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1.5;
+    color: var(--soft);
+  }
+  .entry__code {
+    margin: 0 0 12px;
+    padding: 11px 14px;
+    border-radius: 8px;
+    background: var(--wash);
+    overflow-x: auto;
+  }
+  .entry__code code {
+    padding: 0;
+    background: none;
+    font: 13px/1.6 var(--mono);
+    color: var(--soft);
+    white-space: pre;
+  }
+  .entry__code :global(a) {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--underline);
+    text-underline-offset: 3px;
+  }
+  .entry p {
+    margin: 0 0 8px;
+    max-width: 44rem;
+    color: var(--soft);
+    font-size: 15.5px;
+    line-height: 1.6;
+    text-wrap: pretty;
+  }
+  .entry :global(p code),
+  .entry :global(dd code) {
+    font-size: 0.88em;
+  }
+  .entry__said {
+    margin: 10px 0 8px;
+    max-width: 44rem;
+  }
+  .entry__said > div {
+    display: grid;
+    grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr);
+    gap: 2px 18px;
+    padding: 5px 0;
+  }
+  .entry__said dt {
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .entry__said dd {
+    margin: 0;
+    color: var(--soft);
+    font-size: 14.5px;
+    line-height: 1.55;
+  }
+  .entry__raises {
+    font-size: 14.5px !important;
+  }
+  .entry__raises > span:first-child {
+    color: var(--muted);
+  }
+  .entry__raises :global(a) {
+    color: inherit;
+  }
+  @media (max-width: 640px) {
+    .entry__said > div {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

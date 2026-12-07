@@ -1,0 +1,205 @@
+---
+// A type of the Lua library, as the reference says it (src/lib/reference.js): a table of options with
+// its keys, what a function gives with its fields, a handle with what is called on it, or one of a few
+// values. Its name is its address; the signatures that name it lead here.
+import { laid, linked, method } from "../lib/reference.js";
+import { inline } from "../lib/repo.js";
+
+interface Field {
+  name: string;
+  type: string;
+  says: string;
+  yields?: boolean;
+  blocks?: boolean;
+  errors: { kind: string; says: string }[];
+}
+interface Props {
+  type: {
+    name: string;
+    says: string;
+    kind: "record" | "union" | "alias";
+    fields?: Field[];
+    values?: string[];
+    alias?: string;
+  };
+  home: Map<string, string>;
+  here: string;
+}
+const { type, home, here } = Astro.props;
+const fields = (type.fields ?? []).map((field) => {
+  const call = method(type.name, field);
+  return { ...field, call, code: call ?? `${field.name}: ${field.type}` };
+});
+// What kind of thing it is, in a word: a handle is called on, options are given, the rest is read.
+const what =
+  type.kind === "union"
+    ? "one of"
+    : type.kind === "alias"
+      ? "type"
+      : fields.some((field) => field.call)
+        ? "handle"
+        : type.name.endsWith("Options") || type.name.endsWith("Spec")
+          ? "options"
+          : "table";
+---
+<div class="type" id={type.name}>
+  <h3 class="type__name">
+    <a href={`#${type.name}`}><code>{type.name}</code></a>
+    <span class="type__what">{what}</span>
+  </h3>
+  {type.says && <p set:html={inline(type.says)} />}
+  {type.kind === "alias" && <pre class="type__code"><code set:html={linked(type.alias ?? "", home, here)} /></pre>}
+  {
+    type.kind === "union" && (
+      <p class="type__values">{(type.values ?? []).map((value) => <code>{value}</code>)}</p>
+    )
+  }
+  {
+    fields.length > 0 && (
+      <dl class="type__fields">
+        {fields.map((field) => (
+          <div class:list={{ wide: field.code.length > 34 }} id={`${type.name}.${field.name}`}>
+            <dt>
+              <code set:html={linked(laid(field.code, 64), home, here)} />
+              {field.yields && <span class="type__mark">waits</span>}
+              {field.blocks && <span class="type__mark">holds the app</span>}
+            </dt>
+            <dd>
+              {field.says && <span set:html={inline(field.says)} />}
+              {field.errors.map((error) => (
+                <p>
+                  <span class="type__raises">Raises</span> <code set:html={linked(error.kind, home, here)} />
+                  {error.says && <span set:html={inline(error.says)} />}
+                </p>
+              ))}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    )
+  }
+</div>
+
+<style>
+  .type {
+    padding: 26px 0 22px;
+    border-top: 1px solid var(--line);
+    scroll-margin-top: 84px;
+  }
+  .type__name {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin: 0 0 10px;
+    font-size: 1rem;
+    letter-spacing: 0;
+  }
+  .type__name a {
+    color: var(--ink);
+  }
+  .type__name code {
+    padding: 0;
+    background: none;
+    font: 560 15.5px/1.4 var(--mono);
+  }
+  .type__what {
+    font-size: 12.5px;
+    font-weight: 450;
+    color: var(--muted);
+  }
+  .type > p {
+    margin: 0 0 10px;
+    max-width: 44rem;
+    color: var(--soft);
+    font-size: 15.5px;
+    line-height: 1.6;
+    text-wrap: pretty;
+  }
+  .type__code {
+    margin: 0 0 10px;
+    padding: 11px 14px;
+    border-radius: 8px;
+    background: var(--wash);
+    overflow-x: auto;
+  }
+  .type__code code {
+    padding: 0;
+    background: none;
+    font: 13px/1.6 var(--mono);
+    color: var(--soft);
+    white-space: pre-wrap;
+  }
+  .type__values {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+  .type__values code {
+    white-space: nowrap;
+    font-size: 13px;
+  }
+  .type__fields {
+    margin: 4px 0 0;
+  }
+  .type__fields > div {
+    display: grid;
+    grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
+    gap: 4px 24px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+    scroll-margin-top: 84px;
+  }
+  .type__fields > div:first-child {
+    border-top: 0;
+  }
+  .type__fields > div.wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .type__fields dt code {
+    padding: 0;
+    background: none;
+    font: 13px/1.6 var(--mono);
+    color: var(--ink);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .type__fields dt :global(a) {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--underline);
+    text-underline-offset: 3px;
+  }
+  .type__mark {
+    margin-left: 8px;
+    padding: 1px 7px 2px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    font-size: 11.5px;
+    color: var(--soft);
+    white-space: nowrap;
+  }
+  .type__fields dd {
+    margin: 0;
+    max-width: 44rem;
+    color: var(--soft);
+    font-size: 14.5px;
+    line-height: 1.55;
+  }
+  .type__fields dd :global(code) {
+    font-size: 0.88em;
+  }
+  .type__fields dd p {
+    margin: 4px 0 0;
+  }
+  .type__raises {
+    color: var(--muted);
+  }
+  .type__fields dd :global(a) {
+    color: inherit;
+  }
+  @media (max-width: 760px) {
+    .type__fields > div {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>
