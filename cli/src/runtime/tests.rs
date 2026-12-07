@@ -1285,75 +1285,316 @@ fn the_requests_of_the_view_reach_the_loop_in_the_order_the_view_made_them() {
     assert_eq!(order, expected);
 }
 
-/// What `require("pencere")` gives, as `name<TAB>kind` lines, and the methods of the handles it
-/// hands out as `handle:method<TAB>method` lines (a handle's methods cannot be listed from Lua).
-const EXPORTS: &str = include_str!("../../tests/exports.txt");
+// ---- the reference says what the runner gives --------------------------------------------------
 
-#[test]
-fn the_module_gives_the_names_the_list_has() {
-    let (handles, names): (Vec<&str>, Vec<&str>) =
-        EXPORTS.lines().partition(|line| line.contains(':'));
-    let probes: String = handles
-        .iter()
-        .filter_map(|line| line.split('\t').next()?.split_once(':'))
-        .map(|(handle, method)| format!("probe({handle:?}, {method:?})\n"))
-        .collect();
-    let (exit, printed) = run(&format!(
+/// The reference of the library, as the tests read it.
+const REFERENCE: &str = include_str!("../../types/pencere.luau");
+
+/// The handles the runner makes as tables, each with the code that makes one.
+const TABLE_HANDLES: &[(&str, &str)] = &[
+    ("Timer", "pencere.time.after(60, function() end)"),
+    (
+        "Watch",
+        "pencere.fs.watch(pencere.os.tmpdir(), function() end)",
+    ),
+    ("Child", r#"pencere.process.spawn({ argv = { "true" } })"#),
+    ("Reading", "pencere.io.read_stdin(function() end)"),
+];
+
+/// The handles that are the interpreter's own (they cannot be listed from Lua), with the type that
+/// registers their methods and the source it is in.
+const NATIVE_HANDLES: &[(&str, &str, &str)] = &[
+    ("Pattern", "Pattern", include_str!("pattern.rs")),
+    ("Call", "CallHandle", include_str!("serve.rs")),
+    (
+        "Subscription",
+        "SubscriptionHandle",
+        include_str!("serve.rs"),
+    ),
+];
+
+/// The names of the module and of each table in it, each with what it is, and the names of what
+/// each handle has: run on the module of the runner and on the reference, which is a module too.
+fn walk_script(handles: &str) -> String {
+    format!(
         r#"
         local pencere = require("pencere")
-        local lines = {{}}
-        for name, value in pairs(pencere) do
-            lines[#lines + 1] = name .. "\t" .. typeof(value)
-            if type(value) == "table" and name ~= "args" then
-                for member, inner in pairs(value) do
-                    lines[#lines + 1] = name .. "." .. member .. "\t" .. typeof(inner)
+        local reference = require("reference")
+        local function kind(value)
+            local what = type(value)
+            return (what == "function" or what == "table") and what or "value"
+        end
+        local function walk(label, module)
+            local lines = {{}}
+            for name, value in pairs(module) do
+                lines[#lines + 1] = name .. " " .. kind(value)
+                if type(value) == "table" and name ~= "args" then
+                    for member, inner in pairs(value) do
+                        lines[#lines + 1] = name .. "." .. member .. " " .. kind(inner)
+                    end
                 end
             end
+            table.sort(lines)
+            for _, line in ipairs(lines) do print(label .. ":" .. line) end
         end
-        table.sort(lines)
-        print(table.concat(lines, "\n"))
-        local handles = {{
-            timer = pencere.time.after(60, function() end),
-            watch = pencere.fs.watch(pencere.os.tmpdir(), function() end),
-            child = pencere.process.spawn({{ argv = {{ "true" }} }}),
-        }}
-        local function probe(handle, method)
-            local ok = pcall(function() return handles[handle][method] end)
-            if not ok then print("missing " .. handle .. ":" .. method) end
+        walk("given", pencere)
+        walk("said", reference)
+        local handles = {{ {handles} }}
+        local names = {{}}
+        for name in pairs(handles) do names[#names + 1] = name end
+        table.sort(names)
+        for _, name in ipairs(names) do
+            local object = handles[name]()
+            local keys = {{}}
+            for key in pairs(object) do keys[#keys + 1] = key end
+            table.sort(keys)
+            print("handle:" .. name .. " " .. table.concat(keys, " "))
+            if object.stop then object:stop() end
         end
-        {probes}
-        handles.timer:cancel()
-        handles.watch:stop()
     "#
-    ));
-    assert_eq!(exit, Exit::Done(0));
-    let given: Vec<&str> = printed
+    )
+}
+
+/// The types the reference exports with the names that begin a line of their braces (a field or a
+/// method, one to a line), and whether the line is a method of the handle.
+fn types_of(reference: &str) -> BTreeMap<String, Vec<(String, bool)>> {
+    let braces = |line: &str| line.matches('{').count() as i64 - line.matches('}').count() as i64;
+    let mut types = BTreeMap::new();
+    let mut open: Option<(String, i64)> = None;
+    for line in reference.lines() {
+        let line = line.trim();
+        if line.starts_with("--") {
+            continue;
+        }
+        match &mut open {
+            None => {
+                let Some((name, body)) = line
+                    .strip_prefix("export type ")
+                    .and_then(|rest| rest.split_once(" = "))
+                else {
+                    continue;
+                };
+                if braces(body) > 0 {
+                    types.insert(name.to_owned(), Vec::new());
+                    open = Some((name.to_owned(), braces(body)));
+                }
+            }
+            Some((name, depth)) => {
+                if *depth == 1
+                    && let Some((key, _)) = line.split_once(':')
+                    && !key.is_empty()
+                    && key.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+                    && let Some(fields) = types.get_mut(name)
+                {
+                    fields.push((key.to_owned(), line.contains("(self: ")));
+                }
+                *depth += braces(line);
+                if *depth <= 0 {
+                    open = None;
+                }
+            }
+        }
+    }
+    types
+}
+
+/// The strings of the union `export type Code = | "a" | "b"`.
+fn codes_of(reference: &str) -> Vec<String> {
+    reference
         .lines()
-        .filter(|line| !line.starts_with("missing "))
-        .collect();
-    let missing: Vec<&str> = printed
-        .lines()
-        .filter(|line| line.starts_with("missing "))
-        .collect();
-    // The first name on which the runner and the list part.
-    let at = given
+        .skip_while(|line| line.trim() != "export type Code =")
+        .skip(1)
+        .take_while(|line| line.trim_start().starts_with('|'))
+        .filter_map(|line| line.split('"').nth(1))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The names a type of the interpreter's gives its handles: the fields and methods it registers.
+fn registered(source: &str, owner: &str) -> Vec<String> {
+    let start = source
+        .find(&format!("impl UserData for {owner} {{"))
+        .expect("the handle registers its names");
+    let body = &source[start..];
+    let body = &body[..body.find("\n}\n").unwrap_or(body.len())];
+    let mut names: Vec<String> = ["add_field_method_get(", "add_method(", "add_method_mut("]
         .iter()
-        .zip(&names)
-        .position(|(given, listed)| given != listed);
-    assert_eq!(
-        at.map(|at| (given[at], names[at])),
-        None,
-        "the module's names and the list differ here (given, listed)"
-    );
-    assert_eq!(
-        given.len(),
-        names.len(),
-        "the module and the list have as many names"
-    );
+        .flat_map(|call| body.split(call).skip(1))
+        .filter_map(|rest| rest.trim_start().strip_prefix('"')?.split('"').next())
+        .map(str::to_owned)
+        .collect();
+    names.sort();
+    names
+}
+
+/// `process.run` is `ProcessRunOptions` in the reference.
+fn options_type(function: &str) -> String {
+    let mut name = String::new();
+    for part in function.split('.') {
+        name.extend(part.chars().take(1).flat_map(char::to_uppercase));
+        name.extend(part.chars().skip(1));
+    }
+    name + "Options"
+}
+
+/// What the reference and the runner say differently, each as a line that starts with the name.
+fn drift(reference: &str) -> Vec<String> {
+    let handles: String = TABLE_HANDLES
+        .iter()
+        .map(|(name, make)| format!("{name} = function() return {make} end,"))
+        .collect();
+    let script = walk_script(&handles);
+    let (exit, printed) = run_files(&[("app.lua", &script), ("reference.lua", reference)]);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let side = |label: &str| -> Vec<&str> {
+        printed
+            .lines()
+            .filter_map(|line| line.strip_prefix(label)?.strip_prefix(':'))
+            .collect()
+    };
+    let mut drift = Vec::new();
+    let (given, said) = (side("given"), side("said"));
+    let describe = |line: &str| {
+        let (name, kind) = line.split_once(' ').unwrap_or((line, ""));
+        format!("{name} ({kind})")
+    };
+    for line in &given {
+        if !said.contains(line) {
+            drift.push(format!(
+                "{}: the runner gives it and the reference does not",
+                describe(line)
+            ));
+        }
+    }
+    for line in &said {
+        if !given.contains(line) {
+            drift.push(format!(
+                "{}: the reference has it and the runner does not give it",
+                describe(line)
+            ));
+        }
+    }
+
+    let types = types_of(reference);
+    let said_of = |name: &str| -> Option<Vec<String>> {
+        let mut names: Vec<String> = types
+            .get(name)?
+            .iter()
+            .map(|(key, _)| key.clone())
+            .collect();
+        names.sort();
+        Some(names)
+    };
+    let mut compare = |name: &str, given: Vec<String>, what: &str| {
+        let Some(said) = said_of(name) else {
+            drift.push(format!("{name}: the reference has no type of that name"));
+            return;
+        };
+        for key in given.iter().filter(|key| !said.contains(key)) {
+            drift.push(format!(
+                "{name}.{key}: the runner {what} it and the reference does not say it"
+            ));
+        }
+        for key in said.iter().filter(|key| !given.contains(key)) {
+            drift.push(format!(
+                "{name}.{key}: the reference says it and the runner does not {what} it"
+            ));
+        }
+    };
+    for (function, keys) in super::options::FUNCTIONS {
+        let given = keys.iter().map(|key| (*key).to_owned()).collect();
+        compare(&options_type(function), given, "reads");
+    }
+    for line in printed
+        .lines()
+        .filter_map(|line| line.strip_prefix("handle:"))
+    {
+        let mut names = line.split(' ');
+        let name = names.next().unwrap_or_default();
+        compare(name, names.map(str::to_owned).collect(), "gives");
+    }
+    for (name, owner, source) in NATIVE_HANDLES {
+        compare(name, registered(source, owner), "gives");
+    }
+
+    let made: Vec<&str> = TABLE_HANDLES
+        .iter()
+        .map(|(name, _)| *name)
+        .chain(NATIVE_HANDLES.iter().map(|(name, _, _)| *name))
+        .collect();
+    for (name, fields) in &types {
+        if fields.iter().any(|(_, method)| *method) && !made.contains(&name.as_str()) {
+            drift.push(format!(
+                "{name}: a handle the reference says that the tests do not make"
+            ));
+        }
+    }
+    let codes = codes_of(reference);
+    for code in super::failure::CODES
+        .iter()
+        .filter(|code| !codes.iter().any(|c| c == *code))
+    {
+        drift.push(format!(
+            "{code}: a code of the runner the reference does not list"
+        ));
+    }
+    for code in codes
+        .iter()
+        .filter(|code| !super::failure::CODES.contains(&code.as_str()))
+    {
+        drift.push(format!(
+            "{code}: a code the reference lists and the runner does not have"
+        ));
+    }
+    drift
+}
+
+#[test]
+fn the_reference_says_what_the_runner_gives() {
+    let drift = drift(REFERENCE);
     assert!(
-        missing.is_empty(),
-        "handle methods the list has and the module has not: {missing:?}"
+        drift.is_empty(),
+        "the reference and the runner differ:\n{}",
+        drift.join("\n")
     );
+}
+
+#[test]
+fn a_name_the_reference_or_the_runner_has_alone_fails_by_the_name() {
+    let changed = REFERENCE
+        // A function the runner has and the reference has not, and one the other way round.
+        .replace("function fs.read(", "function fs.read_removed(")
+        .replace(
+            "\nreturn pencere\n",
+            "\nfunction fs.invented() end\nreturn pencere\n",
+        )
+        // A key of an options table, each way.
+        .replacen(
+            "export type FsRemoveOptions = {",
+            "export type FsRemoveOptions = {\n\tinvented: boolean?,",
+            1,
+        )
+        .replacen("\trecursive: boolean?,", "\trecurse: boolean?,", 1)
+        // A method of a handle.
+        .replacen("\tactive: (self: Timer)", "\tactiv: (self: Timer)", 1);
+    assert_ne!(changed, REFERENCE);
+    let drift = drift(&changed);
+    for name in [
+        "fs.read (function): the runner gives it",
+        "fs.read_removed (function): the reference has it",
+        "fs.invented (function): the reference has it",
+        "FsRemoveOptions.invented: the reference says it",
+        "FsRemoveOptions.recurse: the reference says it",
+        "FsRemoveOptions.recursive: the runner reads it",
+        "Timer.activ: the reference says it",
+        "Timer.active: the runner gives it",
+    ] {
+        assert!(
+            drift.iter().any(|line| line.starts_with(name)),
+            "{name} is not in {drift:#?}"
+        );
+    }
+    assert_eq!(drift.len(), 8, "{drift:#?}");
 }
 
 // ---- what is wrong in the runner's own corners ---------------------------------------------

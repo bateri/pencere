@@ -287,10 +287,7 @@ local function handle(raw, name, methods)
 end
 
 module.fs = guard(native.fs, "fs")
--- fs.watch(directory, function(changes) end[, { recursive = true }]) calls the function with the
--- list of files that changed under the directory, `{ path =, kind =, dir = }` each (kind is
--- "created", "modified", "removed", "renamed" or "other"), and gives a handle with `:stop()`.
--- The system tells; nothing is polled.
+-- fs.watch gives a table with `:stop()` and `:active()`; the system tells, nothing is polled.
 do
 	local watch = guarded(native.watch, "fs.watch", 3)
 	module.fs.watch = function(...)
@@ -304,12 +301,8 @@ module.hash = guard(native.hash, "hash")
 module.os = guard(native.os, "os")
 module.io = guard(native.io, "io")
 
--- io.read_stdin(on_data[, on_end]) reads standard input as it arrives, without holding the app:
--- `on_data(bytes)` is given each piece (up to 64 KiB, exactly as written: no line is cut, no end is
--- taken off) in order, and `on_end()` once, when the input ends. It gives a reading with `:stop()`
--- (no more is read, `on_end` is not called, and what writes the input is told it has no reader),
--- `:active()` and `:wait()`, which waits until the input has ended or was stopped while the app's
--- other work goes on. One reading at a time.
+-- io.read_stdin gives a reading with `:stop()`, `:active()` and `:wait()`; `wait` suspends until the input
+-- has ended or the reading was stopped.
 do
 	local start = guarded(native.read_stdin)
 	module.io.read_stdin = function(on_data, on_end, ...)
@@ -357,9 +350,7 @@ module.regex = guard(native.regex, "regex")
 module.args = native.args
 module.name = native.name
 
--- app.read(path) reads a file the app came with, by its path in the packed app ("assets/icon.png"
--- is src/assets/icon.png): from the directory the app is run from, inside the executable when it
--- was built. fs.read(path) reads the machine's.
+-- app.read gives a file the app came with, by its path in the packed app.
 module.app = {
 	read = function(path, ...)
 		limit("app.read", 1, ...)
@@ -403,15 +394,8 @@ end
 
 module.process = {
 	spawn = spawn,
-	-- run{ argv = {...} } (or run{"docker", "ps"}) waits for the program to end, and gives what it
-	-- said: { code =, signal =, ok =, timed_out =, overflowed =, stdout =, stderr = } as text;
-	-- `timeout` (seconds) ends it if it takes longer. Lines are also given to
-	-- `on_stdout` and `on_stderr` while it runs, if the options have them. `raw = true` is for
-	-- output that is not text (names ended by NUL): `stdout` and `stderr` are then the bytes as the
-	-- program wrote them, no line ends taken out or put in. `max_output` (bytes, both streams
-	-- together, line ends included) ends the program that says more, and `overflowed` says it did;
-	-- what it said up to the limit is in `stdout` and `stderr`, and nothing after it is kept. The
-	-- program and everything it started (a shell's pipeline) are ended together.
+	-- run waits for the program: it is `spawn`ed with its lines gathered, and `timeout` ends it (and what it
+	-- started) with KILL.
 	run = function(options, ...)
 		limit("process.run", 1, ...)
 		if type(options) ~= "table" then
@@ -473,24 +457,8 @@ module.process = {
 	end,
 }
 
--- serve{ page =, web =, views =, assets =, access =, title =, program =, icon =, icons =, calls =,
--- topics =, tui =, on_host =, fallback = } shows the view and waits until it is over. Told no `page`, `web` or `views`
--- it shows what the app has in view/ (page.lua, index.html). What it gives says how:
---   { shown = true, ended = "user" | "view" | "program" | "error" | "signal" | "terminal",
---     signal =, code =, message =, status = }
---   { shown = false, reason = "no-tty" | "no-host" | "no-common-version" | "no-common-view" |
---     "refused" | "failed" | "timeout" | "interrupted", code =, message =, status = }
--- A terminal that has no view to show is not an error. Where the app has a page and the runner has a
--- terminal in it (the default kind of runner), the page is drawn as pictures in the terminal the app
--- was started in where that speaks the Kitty graphics protocol, and `serve` gives how that ended
--- (`shown = true`); `tui = false` keeps it from that. Where the page cannot be drawn so (no terminal
--- at all, a terminal with no Kitty graphics or a multiplexer, no page, a runner with no terminal in
--- it, or `tui = false`) `fallback(outcome)` runs, once the terminal is the shell's again, and is
--- where the app shows its text.
--- A page that fails (an error, a trap, a limit it went past) is shown again from the start, once in a minute, without a word and
--- with the terminal the app's throughout (the page asks the app for where it was); `ended = "error"`
--- says that was given up on: the failure came twice inside the minute, or the terminal did not bring
--- the view back, and `message` is the failure.
+-- serve shows the view and waits until it is over. Where the page cannot be drawn in the terminal the app was
+-- started in, `fallback(outcome)` runs once the terminal is the shell's again.
 function module.serve(options, ...)
 	limit("serve", 1, ...)
 	if type(options) ~= "table" then
@@ -521,32 +489,13 @@ function module.serve(options, ...)
 	return outcome
 end
 
--- close_view() ends the view the app is showing from the app's side, as the app's end does: the terminal
--- takes the view down and gives the pane back, and the `serve` that showed it returns (`ended` is
--- "program", or "signal" from a terminal that cannot be asked to). The app goes on, with the pane its
--- own again: an app that has chosen something for the pipeline it is in writes it after this. Whether
--- there was a view to close. Ask for it after the answer of the call that decided it has gone
--- (`time.after(0, ...)`), or the page's own answer is lost with the view.
+-- close_view ends the view from the app's side; `serve` then returns.
 module.close_view = guarded(native.close_view, "close_view", 0)
 
--- host() is the terminal the app runs in, as it named itself in the handshake: { name =, version = },
--- the name the product's in lower case ("bateri") to be compared as it is, the version the terminal's
--- own text to be compared for equality only. It is nil where the terminal named none, where no pencere
--- terminal answered (the runner draws the view itself) and while no view is being served, and it
--- changes when a terminal that starts the view again is another one (it was updated; another computer
--- took the pane): ask when you need it. `serve{ on_host = fn }` calls fn(host) on the app's loop when
--- the terminal is first known and each time another one is (the view may be open by then: log what
--- you say, do not write it to the terminal). What a terminal can do is for its features to say, never
--- its name; the name is for words and for work only that terminal does, which is not a message of
--- pencere: run the terminal's own command and look that it is there.
+-- host is the terminal the app runs in, as it named itself in the handshake; nil where it named none.
 module.host = guarded(native.host, "host", 0)
 
--- handoff{ "zsh", "-l" } (or { argv =, cwd =, env = }) gives the terminal to a program, and takes it
--- back when it ends: the view is closed and the terminal given back, the program runs with it in the
--- foreground, as a shell runs a command, and then the same `serve` shows its view again. Gives
--- `{ code =, signal = }`. Needs a terminal that can close a view for the program; with no view up the
--- program runs all the same. As for close_view, ask for it after the answer of the call that decided
--- it has gone (`time.after(0, ...)`), or the page's own answer is lost with the view.
+-- handoff gives the terminal to a program and takes it back when it ends.
 module.handoff = guarded(native.handoff, "handoff", 1)
 
 -- ---- files beside the view's bundle ------------------------------------------------------------
@@ -561,29 +510,9 @@ local function moved(start)
 	return result
 end
 
--- files: what a view of `lua` (a terminal that has files beside the bundle) moves with its app.
--- Each waits, as process.run does, and so runs in the app, in a call of the view or in a callback,
--- once the view is up: before the terminal took the view's open they fail with `unsupported`.
--- A failure is `{ code =, message = }`: the
--- terminal's code (`limit`, `gone`, `order`, …), `ended` when the view ended first, `io` when a file
--- of this machine could not be read or written.
---
---   files.attach(path) and files.attach_data(bytes) give the view a file to draw, read once, and
---   return the name it draws it by ("sha256:..."), once the terminal holds it; a file the view has
---   already, or the terminal still holds, is not sent again. A view shown again needs them again.
---   files.detach(name) lets one go.
---   files.receive(handle, to, { progress = function(bytes), path =, size = }) receives the file the
---   person gave the view (the `handle` its page passed on) into `to`, and returns its size. It is
---   written beside `to` as ".<name>.pencere-part" and given its name at the end; `progress`
---   returning false gives it up, and a part that is not finished is deleted. Make `to` of
---   files.safe_name(name): the name the person gave, with nothing a path could be made of. Where the
---   terminal handed the page the file's `path` (a program on the person's machine) and the page
---   passes it on with the `size`, the file is copied from there and no byte of it crosses the
---   terminal; a path that cannot be read, or a file that is no longer that size, is received by
---   the handle.
---   files.send(handle, from, { progress = function(bytes) }) writes the file `from` to the place
---   the person chose in the Save panel, and returns its size once the terminal has saved it; its
---   `progress` is told and cannot stop it (a save the view leaves unfinished is thrown away).
+-- files: what a view of `lua` (a terminal that has files beside the bundle) moves with its app. Each
+-- waits, and fails as `{ code =, message = }`: the terminal's code, `ended` when the view ended first,
+-- `io` when a file of this machine could not be read or written.
 module.files = {
 	attach = function(path, ...)
 		limit("files.attach", 1, ...)

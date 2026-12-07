@@ -8,6 +8,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Added
 
+- **A reference of the library, `types/pencere.luau`**: every function, option, handle and failure code of `require("pencere")` as Luau types with the words for each; the tests check that it says what the runner gives.
 - **`page:restart()` and `page:restart_after_failure()` in `pencere test`.** The terminal starts the page again while its program runs on: the page opens anew and gets back what it left with its program.
 - **The Lua templates have `lib/kept.lua`.** The page leaves its state with the program and takes it back when the terminal starts the page again. Apps run by the Lua runner get the pair from the library.
 - **`pencere host`**: says which terminal this is, `<name> <version>` as the terminal's pencere host named itself, and nothing is shown in the pane; where there is no pencere host in the terminal it says so on the standard error and ends with the status 1 (2 where the question itself failed). It asks the terminal of the person, so `$(pencere host)` finds it.

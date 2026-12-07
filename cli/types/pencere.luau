@@ -1,0 +1,790 @@
+--!nonstrict
+--[[
+The library an app of the `pencere` runner has: `local pencere = require("pencere")`.
+
+This file is the reference. It is Luau, so an editor that reads it can complete and check what an
+app writes against it, and the tests of the runner check that it says what the runner gives, name
+for name: a function the runner has and this file has not (or the other way round), a key of an
+options table, a method of a handle.
+
+What a type cannot say is said in the comment of the function:
+
+  @yields   the function waits: the app goes on with other work meanwhile, and only the task that
+            called it is held. A function with no mark answers at once, or (`@blocks`) holds the
+            whole app until it answers.
+  @error    the failure it raises, and the codes it raises it with.
+  @param    what an argument is, where its name and type do not say it.
+
+A failure of the machine is raised as a table `Failure` (below), whose `tostring` is the message;
+the codes are a closed list, `Code`. A mistake of the one who calls (an option a function does not
+read, an argument too many, a wrong kind of argument) is raised as a text that names the function
+and the line, and is not a `Failure`. Paths, names, the environment and the arguments are bytes: a
+name that is not UTF-8 is listed, read and written as it is, and `text.to_wire` carries it where
+only text can go. Sizes are bytes, times are seconds, a time of day is seconds since 1970. The
+module and its tables cannot be written to.
+]]
+
+--- What went wrong on the machine, as the code of what it was.
+export type Code =
+	| "not-found"
+	| "exists"
+	| "denied"
+	| "not-a-directory"
+	| "is-a-directory"
+	| "not-empty"
+	| "cross-device"
+	| "inside"
+	| "space"
+	| "busy"
+	| "io"
+	| "timeout"
+	| "cancelled"
+	| "stopped"
+	| "too-large"
+	| "invalid"
+	| "unsupported"
+	| "broken-pipe"
+	| "ended"
+	| "bad-params"
+	| "internal"
+
+--- What is raised where a function fails on the machine. `tostring` of it is `message`.
+export type Failure = {
+	code: Code,
+	message: string,
+	--- What the failure was about, as the bytes it is.
+	path: string?,
+	--- What the system said, where it said a number.
+	errno: number?,
+	--- The byte of a text at which it could not be read (`json.decode`, `regex.new`).
+	at: number?,
+}
+
+local nothing: any = nil
+
+local pencere = {}
+local fs = {}
+local path = {}
+local env = {}
+local os = {}
+local json = {}
+local hash = {}
+local io = {}
+local text = {}
+local regex = {}
+local process = {}
+local time = {}
+local files = {}
+local app = {}
+pencere.fs = fs
+pencere.path = path
+pencere.env = env
+pencere.os = os
+pencere.json = json
+pencere.hash = hash
+pencere.io = io
+pencere.text = text
+pencere.regex = regex
+pencere.process = process
+pencere.time = time
+pencere.files = files
+pencere.app = app
+
+-- ---- the app ---------------------------------------------------------------------------------
+
+--- The name of the app, as it was started.
+pencere.name = ""
+
+--- The arguments the app was started with, as bytes.
+pencere.args = {} :: { string }
+
+--- Ends the app now, with this status (0 unless told). It does not return.
+--- @error string -- the status is not a whole number from 0 to 255
+function pencere.exit(code: number?) end
+
+--- Makes a failure of the app's own, with the words and the fields it says. `tostring` of it is the
+--- message, and a call of the view that raises one answers the view with its code.
+--- @param fields More fields of the failure; `code` and `message` are not replaced by them.
+function pencere.failure(code: string, message: string, fields: { [string]: any }?): any
+	return nothing
+end
+
+-- ---- the view --------------------------------------------------------------------------------
+
+--- One of the views `serve` may show, in the order the app prefers them.
+export type ViewSpec = {
+	--- `"lua"` is a page of the kit, drawn by the terminal; `"web"` is a web page.
+	kind: string,
+	--- The page of a `"lua"` view, a path in the packed app.
+	page: string?,
+	--- The directory of the assets of a `"lua"` view.
+	assets: string?,
+	--- The directory of a `"web"` view.
+	dir: string?,
+}
+
+--- What a web page may reach: origins (`connect`, `resources`, `frames`, `base`) and what it may ask
+--- for (`permissions`: `"camera"`, `"microphone"`, `"geolocation"`, `"clipboardWrite"`).
+export type Access = {
+	connect: { string }?,
+	resources: { string }?,
+	frames: { string }?,
+	base: { string }?,
+	permissions: { string }?,
+}
+
+--- A picture of the app, for a background.
+export type Icon = {
+	--- A file of the app: `"assets/icon-32-dark.png"`.
+	file: string,
+	--- `"dark"` or `"light"`; none for either.
+	theme: string?,
+}
+
+--- The terminal the app runs in, as it named itself.
+export type Host = {
+	--- The product's name in lower case (`"bateri"`), to be compared as it is.
+	name: string,
+	--- The terminal's own text, to be compared for equality only.
+	version: string,
+}
+
+--- What a call of the view is given, besides its parameters.
+export type Call = {
+	method: string,
+	cancelled: boolean,
+	--- Tells the view how far the call is, with a note.
+	progress: (self: Call, done: number, total: number?, note: string?) -> (),
+}
+
+--- What a topic of the view is given: the subscription it feeds.
+export type Subscription = {
+	topic: string,
+	cancelled: boolean,
+	--- Sends the view a value; whether it was sent. Waits while the terminal catches up.
+	push: (self: Subscription, value: any) -> boolean,
+	--- Runs the function when the subscription ends: the view cancelled it, or is over.
+	on_end: (self: Subscription, cleanup: () -> ()) -> (),
+}
+
+export type ServeOptions = {
+	--- What a web page may reach.
+	access: Access?,
+	--- The directory of the assets of the page.
+	assets: string?,
+	--- What the view may ask, by name: a value, or `error({ code =, message = })`.
+	calls: { [string]: (params: any, call: Call) -> any }?,
+	--- Runs, once the terminal is the shell's again, where the view cannot be shown: the app's text.
+	fallback: ((outcome: ServeOutcome) -> ())?,
+	--- For a program in a pipeline: the view is shown on the controlling terminal, and stdin and
+	--- stdout stay the data's.
+	filter: boolean?,
+	--- The picture of the app, a file of it.
+	icon: string?,
+	--- Pictures for each background and size.
+	icons: { Icon }?,
+	--- Called with the terminal when it is first known, and again when another one is.
+	on_host: ((host: Host) -> ())?,
+	--- The page of the kit, a path in the packed app.
+	page: string?,
+	--- The name of the program, as the terminal shows it.
+	program: string?,
+	--- What the app takes while it runs: `"url"`, `"file"`, `"folder"`. The view subscribes to the
+	--- topic `pencere.take` and is pushed each thing the terminal hands the app: `{ url = }`,
+	--- `{ file =, line =, column = }` or `{ folder = }`.
+	takes: { string }?,
+	--- The title of the view.
+	title: string?,
+	--- What the view may subscribe to, by name.
+	topics: { [string]: (params: any, subscription: Subscription) -> () }?,
+	--- Draw the page as pictures in the terminal the app was started in where it speaks the Kitty
+	--- graphics protocol. Default true; `false` keeps it from that.
+	tui: boolean?,
+	--- The views, in the order preferred. Told none of `page`, `web` and `views`, `serve` shows what
+	--- the app has in `view/`.
+	views: { ViewSpec }?,
+	--- A web page, the directory of it.
+	web: string?,
+}
+
+--- How `serve` ended.
+export type ServeOutcome = {
+	--- Whether a view was shown.
+	shown: boolean,
+	--- The status the app is to end with.
+	status: number,
+	--- Where `shown`: `"user"`, `"view"`, `"program"`, `"error"`, `"signal"`, `"terminal"` or `"other"`.
+	ended: string?,
+	--- Where not `shown`: `"no-tty"`, `"no-host"`, `"no-common-version"`, `"no-common-view"`,
+	--- `"refused"`, `"failed"`, `"timeout"`, `"interrupted"` or `"other"`.
+	reason: string?,
+	--- The signal that ended it, where it was one.
+	signal: string?,
+	code: string?,
+	message: string?,
+	--- The kind of the view shown.
+	kind: string?,
+	--- The version of the terminal's answer.
+	version: string?,
+}
+
+--- Shows the view and waits until it is over. A terminal that has no view to show is not an error:
+--- `shown` is false and says why. A page that fails is shown again from the start, once in a minute.
+--- @yields
+--- @error string -- an option `serve` does not read, or a view is already shown
+function pencere.serve(options: ServeOptions): ServeOutcome
+	return nothing
+end
+
+--- Ends the view the app is showing, from the app's side; `serve` then returns, with `ended` being
+--- `"program"`. Whether there was a view to close. Ask for it after the answer of the call that
+--- decided it has gone (`time.after(0, …)`), or the page's own answer is lost with the view.
+function pencere.close_view(): boolean
+	return false
+end
+
+--- The terminal the app runs in, or nil where it named none, where no pencere terminal answered, and
+--- while no view is served. It changes when another terminal starts the view again: ask when you
+--- need it. What a terminal can do is for its features to say, never its name.
+function pencere.host(): Host?
+	return nothing
+end
+
+export type HandoffOptions = {
+	argv: { string }?,
+	cwd: string?,
+	env: { [string]: string }?,
+}
+
+--- What a program that was handed the terminal ended with.
+export type HandoffResult = {
+	code: number?,
+	signal: string?,
+}
+
+--- Gives the terminal to a program and takes it back when it ends: the view is closed, the program
+--- runs in the foreground as a shell runs a command, and then the same `serve` shows its view again.
+--- With no view up the program runs all the same.
+--- @blocks
+--- @param argv The program and its arguments, or the options with `argv` in them.
+--- @error Failure -- `not-found`, `denied`, `io`
+--- @error string -- the terminal cannot close a view for the program
+function pencere.handoff(argv: { string } | HandoffOptions): HandoffResult
+	return nothing
+end
+
+-- ---- files beside the view's bundle ----------------------------------------------------------
+
+export type FilesReceiveOptions = {
+	--- Where the terminal handed the page the file (a program on the person's machine): the file is
+	--- copied from there, and no byte of it crosses the terminal. Needs `size`.
+	path: string?,
+	--- Told how many bytes have come; answering `false` gives the receiving up.
+	progress: ((bytes: number) -> boolean?)?,
+	--- The size the page says the file at `path` has.
+	size: number?,
+}
+
+export type FilesSendOptions = {
+	--- Told how many bytes have gone; it cannot stop the saving.
+	progress: ((bytes: number) -> ())?,
+}
+
+--- Gives the view a file to draw, read once, and returns the name it draws it by (`"sha256:…"`),
+--- once the terminal holds it. A file the view has already is not sent again.
+--- @yields
+--- @error Failure -- the terminal's own code, `unsupported` before the view is up, `ended`, `io`
+function files.attach(path: string): string
+	return nothing
+end
+
+--- As `attach`, for bytes the app has.
+--- @yields
+--- @error Failure -- as `attach`
+function files.attach_data(bytes: string): string
+	return nothing
+end
+
+--- Lets the view go of a name `attach` gave.
+function files.detach(name: string) end
+
+--- Receives the file the person gave the view (the `handle` its page passed on) into `to`, and
+--- returns its size. It is written beside `to` and given its name at the end; a part that is not
+--- finished is deleted. Make `to` of `files.safe_name`.
+--- @yields
+--- @error Failure -- the terminal's own code, `ended`, `io`
+function files.receive(handle: any, to: string, options: FilesReceiveOptions?): number
+	return nothing
+end
+
+--- Writes the file `from` to the place the person chose in the Save panel, and returns its size once
+--- the terminal has saved it.
+--- @yields
+--- @error Failure -- the terminal's own code, `ended`, `io`
+function files.send(handle: any, from: string, options: FilesSendOptions?): number
+	return nothing
+end
+
+--- The name the person gave, with nothing a path could be made of.
+function files.safe_name(name: string): string
+	return nothing
+end
+
+-- ---- the files the app came with -------------------------------------------------------------
+
+--- Reads a file the app came with, by its path in the packed app (`"assets/icon.png"` is
+--- `src/assets/icon.png`): from the directory the app is run from, inside the executable when it was
+--- built. `fs.read` reads the machine's.
+--- @error Failure -- `not-found`
+function app.read(path: string): string
+	return nothing
+end
+
+function app.exists(path: string): boolean
+	return false
+end
+
+--- The names in a directory of the app.
+function app.list(dir: string): { string }
+	return nothing
+end
+
+-- ---- fs --------------------------------------------------------------------------------------
+
+--- What a file is: `"file"`, `"dir"` or `"other"`.
+export type Kind = string
+
+export type Entry = {
+	--- The bytes of the name.
+	name: string,
+	kind: Kind,
+	size: number,
+	--- Whether it is a link.
+	link: boolean,
+}
+
+export type Stat = {
+	kind: Kind,
+	size: number,
+	--- When it was changed, seconds since 1970.
+	modified: number,
+}
+
+export type Change = {
+	path: string,
+	--- `"created"`, `"modified"`, `"removed"`, `"renamed"` or `"other"`.
+	kind: string,
+	dir: boolean,
+}
+
+export type FsRemoveOptions = {
+	--- Also what is inside a directory. Default false: a directory with something in it is `not-empty`.
+	recursive: boolean?,
+}
+
+export type FsWatchOptions = {
+	--- Also the directories below. Default true.
+	recursive: boolean?,
+}
+
+--- What watches a directory.
+export type Watch = {
+	--- Stops it; whether it was watching.
+	stop: (self: Watch) -> boolean,
+	active: (self: Watch) -> boolean,
+}
+
+--- The bytes of the file. A relative path is from `fs.cwd()`.
+--- @error Failure -- `not-found`, `denied`, `is-a-directory`, `io`
+function fs.read(path: string): string
+	return nothing
+end
+
+--- Writes the file whole, replacing what was there.
+--- @error Failure -- `denied`, `is-a-directory`, `space`, `io`
+function fs.write(path: string, data: string) end
+
+--- Writes at the end of the file, making it where it is not.
+--- @error Failure -- `denied`, `is-a-directory`, `space`, `io`
+function fs.append(path: string, data: string) end
+
+--- Makes an empty file only where nothing is: it never truncates and never writes through a link.
+--- @error Failure -- `exists`, `denied`, `not-found`, `io`
+function fs.create(path: string) end
+
+--- Renames, replacing what is at `to`.
+--- @error Failure -- `not-found`, `denied`, `cross-device`, `io`
+function fs.rename(from: string, to: string) end
+
+--- Whether the person running the app may write to it.
+function fs.writable(path: string): boolean
+	return false
+end
+
+--- What is in a directory, by name.
+--- @error Failure -- `not-found`, `denied`, `not-a-directory`, `io`
+function fs.list(dir: string): { Entry }
+	return nothing
+end
+
+--- What a file is, or nil where nothing is.
+--- @error Failure -- `denied`, `io`
+function fs.stat(path: string): Stat?
+	return nothing
+end
+
+--- Whether anything is there; a link that leads nowhere is not.
+function fs.exists(path: string): boolean
+	return false
+end
+
+--- Makes the directory and the ones above it.
+--- @error Failure -- `exists`, `denied`, `not-a-directory`, `io`
+function fs.mkdir(path: string) end
+
+--- Removes a file or a link (not what it leads to), or a directory with `recursive`.
+--- @error Failure -- `not-found`, `denied`, `not-empty`, `io`
+function fs.remove(path: string, options: FsRemoveOptions?) end
+
+--- The directory the app works in.
+function fs.cwd(): string
+	return nothing
+end
+
+--- Calls the function with the files that changed under the directory. The system tells; nothing is
+--- polled.
+--- @error Failure -- `not-found`, `denied`, `io`
+function fs.watch(dir: string, on_change: (changes: { Change }) -> (), options: FsWatchOptions?): Watch
+	return nothing
+end
+
+-- ---- path ------------------------------------------------------------------------------------
+
+--- What goes between the parts of a path.
+path.separator = "/"
+
+--- Joins the parts with the separator; a part that begins with it replaces what came before.
+function path.join(...: string): string
+	return nothing
+end
+
+--- The directory part; `"."` where there is none.
+function path.dirname(path: string): string
+	return nothing
+end
+
+--- The last part; `""` where there is none.
+function path.basename(path: string): string
+	return nothing
+end
+
+--- What follows the last dot of the last part; `""` where there is none.
+function path.extension(path: string): string
+	return nothing
+end
+
+--- The path from the root; a relative one is from `fs.cwd()`.
+--- @error Failure -- `io`
+function path.absolute(path: string): string
+	return nothing
+end
+
+-- ---- env, os ---------------------------------------------------------------------------------
+
+--- A variable of the environment, or nil.
+function env.get(name: string): string?
+	return nothing
+end
+
+--- The environment, as a table of names and values.
+function env.all(): { [string]: string }
+	return nothing
+end
+
+--- What the system is called: `"macos"` or `"linux"`.
+os.platform = ""
+
+--- The kind of processor: `"aarch64"`, `"x86_64"`…
+os.arch = ""
+
+--- The home directory, or nil where there is none.
+function os.home(): string?
+	return nothing
+end
+
+--- The directory for temporary files.
+function os.tmpdir(): string
+	return nothing
+end
+
+--- The name of the machine, or nil where the system has none.
+function os.hostname(): string?
+	return nothing
+end
+
+--- The name of the person running the app, or nil where the system has none.
+function os.username(): string?
+	return nothing
+end
+
+-- ---- json, hash ------------------------------------------------------------------------------
+
+--- What `json.decode` gives for `null`, and `json.encode` sends as `null`: a nil would be no field.
+export type Null = typeof(setmetatable({}, {} :: { __type: "json.null" }))
+json.null = (0 :: any) :: Null
+
+--- The text of a value. A table with only a list in it is an array; an empty table is `[]`, and
+--- `json.object()` is `{}`. A text that is not UTF-8 is refused: `text.to_wire` it first.
+--- @param pretty Indented, one member to a line. Default false.
+--- @error Failure -- `invalid`
+function json.encode(value: any, pretty: boolean?): string
+	return nothing
+end
+
+--- The value a text says. `null` is `nil`.
+--- @error Failure -- `invalid`, with `at` the byte it could not read
+function json.decode(text: string): any
+	return nothing
+end
+
+--- An empty table that `json.encode` sends as `{}`.
+function json.object(): { [string]: any }
+	return nothing
+end
+
+--- 64 hex digits.
+function hash.sha256(data: string): string
+	return nothing
+end
+
+-- ---- io --------------------------------------------------------------------------------------
+
+--- What `io.read_stdin` gives: the reading of the standard input.
+export type Reading = {
+	--- Reads no more and does not call `on_end`; what writes the input is told it has no reader.
+	--- Whether it was reading.
+	stop: () -> boolean,
+	active: () -> boolean,
+	--- Waits until the input has ended or was stopped.
+	wait: () -> (),
+}
+
+--- Writes to the standard output: the terminal's own text, for the interface an app shows where there
+--- is no view. (`print` goes to the log where there is one.)
+--- @error Failure -- `broken-pipe`, `io`
+function io.write(text: string) end
+
+--- As `write`, to the standard error.
+--- @error Failure -- `broken-pipe`, `io`
+function io.ewrite(text: string) end
+
+--- Whether `"stdin"`, `"stdout"` or `"stderr"` is a terminal.
+function io.is_terminal(stream: string): boolean
+	return false
+end
+
+--- Reads a line of the standard input, after writing the prompt; nil where the input has ended.
+--- @blocks
+--- @error Failure -- `io`
+function io.read_line(prompt: string?): string?
+	return nothing
+end
+
+--- Gives the standard input as it arrives, without holding the app: `on_data` is given each piece
+--- (up to 64 KiB, exactly as written), and `on_end` once when the input ends. One reading at a time.
+--- @error string -- the input is being read already
+function io.read_stdin(on_data: (bytes: string) -> (), on_end: (() -> ())?): Reading
+	return nothing
+end
+
+-- ---- text, regex -----------------------------------------------------------------------------
+
+--- Which of two names comes first as people read them (`file9` before `file10`, `a` beside `A`):
+--- -1, 0 or 1. `tie` breaks the tie of names that read alike by their bytes.
+function text.compare(a: string, b: string, tie: boolean?): number
+	return 0
+end
+
+--- Whether the bytes are UTF-8.
+function text.valid(s: string): boolean
+	return false
+end
+
+--- The text with each run of bytes that is not UTF-8 replaced by U+FFFD.
+function text.lossy(s: string): string
+	return nothing
+end
+
+--- How many UTF-16 units the bytes `i` to `j` are (all by default), as a page counts them.
+function text.units(s: string, i: number?, j: number?): number
+	return 0
+end
+
+--- The byte at which the `units`-th UTF-16 unit begins, counting from the byte `i`, or nil.
+function text.index(s: string, units: number, i: number?): number?
+	return nothing
+end
+
+--- The size the protocol counts a message by: the text's UTF-8 before any escape. `wire_size`,
+--- `wire_fit`, `units` and `index` read the bytes they are given (a run of bytes that is not UTF-8 is
+--- one character) and ask for no more of the text than they need.
+function text.wire_size(s: string): number
+	return 0
+end
+
+--- How far a piece of the text goes that starts at the byte `i` and takes at most `budget` bytes of
+--- a message (a piece has one character at least and does not end inside one), and how many UTF-16
+--- units that piece is.
+--- @return number -- the byte the piece ends at
+--- @return number -- the UTF-16 units it is
+function text.wire_fit(s: string, i: number, budget: number): (number, number)
+	return 0, 0
+end
+
+--- Text that can go to the page, to `json.encode` or into a message, made of bytes.
+function text.to_wire(bytes: string): string
+	return nothing
+end
+
+--- The bytes `to_wire` made the text of.
+--- @error Failure -- `invalid`, where the text was not made by `to_wire`
+function text.from_wire(text: string): string
+	return nothing
+end
+
+export type RegexNewOptions = {
+	--- Default false.
+	ignore_case: boolean?,
+	--- No letter, digit or `_` beside the match. Default false.
+	whole_word: boolean?,
+}
+
+--- A pattern a person typed.
+export type Pattern = {
+	--- The first and last byte (counting from 1) of the first match at or after `init` (a negative
+	--- `init` counts from the end), as `string.find` gives them; nil where there is none.
+	find: (self: Pattern, text: string, init: number?) -> (number?, number?),
+}
+
+--- A pattern: groups, `|`, repeats, `\d \w \s \b`, `\p{L}`, `(?i)`; no back-references and no
+--- look-ahead or look-behind (it is refused with the words for it), so no pattern can hold the app.
+--- @error Failure -- `invalid`, with `at` where the engine says where
+function regex.new(pattern: string, options: RegexNewOptions?): Pattern
+	return nothing
+end
+
+--- The text with each character a pattern would read as more than itself written so that it is read as itself.
+function regex.escape(text: string): string
+	return nothing
+end
+
+-- ---- process, time ---------------------------------------------------------------------------
+
+export type ProcessSpawnOptions = {
+	--- The program and its arguments; no shell reads them.
+	argv: { string }?,
+	cwd: string?,
+	--- Added to the environment of the app.
+	env: { [string]: string }?,
+	--- Written to its input, which is then closed.
+	input: string?,
+	--- Ends a program that says more than this many bytes (line ends included).
+	max_output: number?,
+	--- Called when it ends: its status, the signal that ended it, and whether `max_output` did.
+	on_exit: ((code: number?, signal: string?, overflowed: boolean) -> ())?,
+	on_stderr: ((line: string) -> ())?,
+	on_stdout: ((line: string) -> ())?,
+	--- Output that is not text (a list ended by NUL): it comes as written, in pieces and not lines.
+	raw: boolean?,
+	--- In a session of its own, which has no controlling terminal: it cannot open `/dev/tty`. Default
+	--- false: in a group of its own.
+	session: boolean?,
+}
+
+export type ProcessRunOptions = {
+	--- The list form: `process.run { "docker", "ps" }`.
+	[number]: string,
+	argv: { string }?,
+	cwd: string?,
+	env: { [string]: string }?,
+	input: string?,
+	max_output: number?,
+	on_exit: ((code: number?, signal: string?) -> ())?,
+	on_stderr: ((line: string) -> ())?,
+	on_stdout: ((line: string) -> ())?,
+	raw: boolean?,
+	session: boolean?,
+	--- Ends it, and what it started, after this many seconds.
+	timeout: number?,
+}
+
+export type RunResult = {
+	--- Its status; nil where a signal ended it.
+	code: number?,
+	signal: string?,
+	--- Whether it ended with 0 and said no more than `max_output`.
+	ok: boolean,
+	timed_out: boolean,
+	overflowed: boolean,
+	--- What it said, lines joined with a line end (as written, with `raw`).
+	stdout: string,
+	stderr: string,
+}
+
+--- A program the app started.
+export type Child = {
+	pid: number,
+	--- Sends a signal (`"TERM"` by default; `"KILL"`, `"INT"`, `"HUP"`, `"QUIT"`, `"USR1"`, `"USR2"`
+	--- or a number); whether it was alive to be sent one.
+	kill: (self: Child, signal: (string | number)?) -> boolean,
+	alive: (self: Child) -> boolean,
+}
+
+--- Starts a program in a group of its own, so that what is sent to it reaches everything it started;
+--- its output comes a line at a time.
+--- @error Failure -- `not-found`, `denied`, `io`
+function process.spawn(options: ProcessSpawnOptions): Child
+	return nothing
+end
+
+--- Runs a program and waits for it; the app's other work goes on meanwhile.
+--- @yields
+--- @error Failure -- `not-found`, `denied`, `io`
+function process.run(options: ProcessRunOptions | { string }): RunResult
+	return nothing
+end
+
+--- What goes off after the time: `cancel` and `stop` do the same, and say whether it was waiting.
+export type Timer = {
+	cancel: (self: Timer) -> boolean,
+	stop: (self: Timer) -> boolean,
+	active: (self: Timer) -> boolean,
+}
+
+--- Seconds since 1970.
+function time.now(): number
+	return 0
+end
+
+--- Seconds from a point that does not move back with the clock.
+function time.monotonic(): number
+	return 0
+end
+
+--- Calls the function once after the seconds.
+--- @error string -- a time that is negative or further off than the clock can say
+function time.after(seconds: number, fn: () -> ()): Timer
+	return nothing
+end
+
+--- Calls the function every so many seconds.
+--- @error string -- a time that is not above 0 or further off than the clock can say
+function time.every(seconds: number, fn: () -> ()): Timer
+	return nothing
+end
+
+--- Waits the seconds; the app goes on with other work meanwhile.
+--- @yields
+function time.sleep(seconds: number) end
+
+return pencere
