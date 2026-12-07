@@ -75,12 +75,24 @@ impl fmt::Display for ViewError {
 
 impl std::error::Error for ViewError {}
 
+/// What is called once when a flag is raised.
+type Hook = Box<dyn FnOnce() + Send>;
+
 /// A flag that is raised once, that a thread can wait on.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct Flag {
     set: AtomicBool,
     lock: Mutex<()>,
     raised: Condvar,
+    hooks: Mutex<Vec<Hook>>,
+}
+
+impl fmt::Debug for Flag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Flag")
+            .field("set", &self.is_raised())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Flag {
@@ -93,6 +105,27 @@ impl Flag {
         // Taking the lock is what makes a thread that is about to wait see the flag or be woken.
         let _guard = self.lock.lock();
         self.raised.notify_all();
+        drop(_guard);
+        let hooks = self
+            .hooks
+            .lock()
+            .map(|mut hooks| std::mem::take(&mut *hooks))
+            .unwrap_or_default();
+        for hook in hooks {
+            // What a hook does is not the view's business when it fails.
+            let _ = catch_unwind(AssertUnwindSafe(hook));
+        }
+    }
+
+    /// Calls `hook` when the flag is raised, at once if it is.
+    pub(crate) fn on_raise(&self, hook: impl FnOnce() + Send + 'static) {
+        if let Ok(mut hooks) = self.hooks.lock()
+            && !self.is_raised()
+        {
+            hooks.push(Box::new(hook));
+            return;
+        }
+        hook();
     }
 
     pub(crate) fn is_raised(&self) -> bool {
@@ -261,6 +294,12 @@ impl Call {
         self.flag.wait(duration)
     }
 
+    /// Calls `hook` when the view gives the call up (or the view is over), on the thread that
+    /// reads the view; at once, on this one, where it has. It is called once.
+    pub fn on_cancel(&self, hook: impl FnOnce() + Send + 'static) {
+        self.flag.on_raise(hook);
+    }
+
     /// Tells the view how far the call has got (§9.2). Ignored once the call is cancelled or
     /// answered, and when a number is not finite.
     pub fn progress(&self, done: f64, total: Option<f64>, note: Option<&str>) {
@@ -365,6 +404,25 @@ impl Subscription {
             ask: self.feed.ask,
             payload,
         })
+    }
+
+    /// Whether `value` is small enough to be pushed (§9.3): what is over it is not sent by `push`.
+    #[must_use]
+    pub fn would_fit(&self, value: &Value) -> bool {
+        fits(&payload_of(&Message::push(self.feed.ask.id, value.clone())))
+    }
+
+    /// Ends the subscription from the program's side: the view is told with `error`, as it is
+    /// by a topic that cannot be served, and no more is pushed. A subscription that is over
+    /// already changes nothing.
+    pub fn close(&self, error: ViewError) {
+        if self.is_cancelled() {
+            return;
+        }
+        self.feed.outbox.send(Work::Started {
+            ask: self.feed.ask,
+            result: Err(error),
+        });
     }
 
     /// Whether the view cancelled the subscription or is over.

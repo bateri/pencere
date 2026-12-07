@@ -116,6 +116,9 @@ pub fn spawn(core: &Core, options: Table) -> mlua::Result<ChildHandle> {
     let pid = process.id();
     let raw = options.get::<Option<bool>>("raw")?.unwrap_or(false);
     let stream = |fd: OwnedFd, handler: Option<Function>| Stream {
+        queue: std::collections::VecDeque::new(),
+        busy: false,
+        driving: false,
         fd,
         buffer: Vec::new(),
         handler,

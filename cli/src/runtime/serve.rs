@@ -15,9 +15,11 @@ use pencere::{
     RESERVED_PREFIX, Subscription, View, ViewError,
 };
 
-use super::convert::{from_json, to_json};
+use super::convert::{from_json, from_json_keeping_nulls, to_json};
 use super::core::{Core, ServePlan, ServeRun, ViewSpec};
 use super::events::{CallEvent, Event, SubscribeEvent};
+use super::failure::Failure;
+use super::work::{self, Lane};
 use crate::files::{ASSETS, Files, VIEW, is_page_script};
 
 /// The versions of the page API this runner shows views of, the one it prefers first: `lua` 0.1, which
@@ -559,6 +561,21 @@ fn spawn(core: &Rc<Core>, serving: Options, drawn_here: bool) -> mlua::Result<Jo
         .map_err(|why| super::fault(format!("the view cannot be started: {why}")))
 }
 
+/// The name the app reads for why no view was shown.
+pub fn reason_name(reason: NoViewReason) -> &'static str {
+    match reason {
+        NoViewReason::NoTty => "no-tty",
+        NoViewReason::NoHost => "no-host",
+        NoViewReason::NoCommonVersion => "no-common-version",
+        NoViewReason::NoCommonView => "no-common-view",
+        NoViewReason::Refused => "refused",
+        NoViewReason::Failed => "failed",
+        NoViewReason::Timeout => "timeout",
+        NoViewReason::Interrupted(_) => "interrupted",
+        _ => "other",
+    }
+}
+
 /// What the loop does with what another thread handed it.
 pub fn handle(core: &Core, event: Event) {
     let lua = core.lua();
@@ -580,6 +597,12 @@ pub fn handle(core: &Core, event: Event) {
             super::transfer::on_progress(core, id, bytes, &answer);
         }
         Event::FileDone { id, result } => super::transfer::on_done(core, lua, id, result),
+        Event::Work { id, ended } => super::work::on_done(core, lua, id, ended),
+        Event::CallCancelled(id) => {
+            if let Some(hook) = core.call_cancels.borrow_mut().remove(&id) {
+                core.callback(hook, Vec::new());
+            }
+        }
     }
 }
 
@@ -638,6 +661,16 @@ fn on_watched(core: &Core, lua: &Lua, id: u64, changes: &[super::watch::Change])
     }
 }
 
+/// What a handler is given beside its params: a function that gives them again with each `null` kept
+/// as `json.null`, which a schema that has `nullable` in it reads (the params are read without them
+/// when no schema asks).
+fn nulls_of(lua: &Lua, params: &serde_json::Value) -> mlua::Result<Value> {
+    let params = params.clone();
+    Ok(Value::Function(lua.create_function(move |lua, ()| {
+        from_json_keeping_nulls(lua, &params)
+    })?))
+}
+
 fn on_call(core: &Core, lua: &Lua, event: CallEvent) {
     let handler = core
         .serve
@@ -661,7 +694,11 @@ fn on_call(core: &Core, lua: &Lua, event: CallEvent) {
     let reply = Rc::new(RefCell::new(Some(event.reply)));
     let built = (|| -> mlua::Result<(Table, Vec<Value>)> {
         let params = from_json(lua, &event.params)?;
-        let call = lua.create_userdata(CallHandle(event.call))?;
+        let with_nulls = nulls_of(lua, &event.params)?;
+        let call = lua.create_userdata(CallHandle {
+            call: event.call,
+            core: core.rc(),
+        })?;
         let answer = Rc::clone(&reply);
         let done = lua.create_function(move |lua, value: Value| {
             let result =
@@ -681,7 +718,7 @@ fn on_call(core: &Core, lua: &Lua, event: CallEvent) {
         let handlers = lua.create_table()?;
         handlers.set("done", done)?;
         handlers.set("fail", fail)?;
-        Ok((handlers, vec![params, Value::UserData(call)]))
+        Ok((handlers, vec![params, Value::UserData(call), with_nulls]))
     })();
     match built {
         Ok((handlers, args)) => core.run_task(handler, Value::Table(handlers), args),
@@ -717,11 +754,13 @@ fn on_subscribe(core: &Core, lua: &Lua, event: SubscribeEvent) {
     let started = Rc::new(RefCell::new(Some(event.started)));
     let built = (|| -> mlua::Result<(Table, Vec<Value>)> {
         let params = from_json(lua, &event.params)?;
+        let with_nulls = nulls_of(lua, &event.params)?;
         let me = core.rc();
         let subscription = lua.create_userdata(SubscriptionHandle {
             id: event.id,
             subscription: event.subscription,
             core: me,
+            lane: RefCell::new(None),
         })?;
         let answer = Rc::clone(&started);
         let done = lua.create_function(move |_, _: Value| {
@@ -740,7 +779,10 @@ fn on_subscribe(core: &Core, lua: &Lua, event: SubscribeEvent) {
         let handlers = lua.create_table()?;
         handlers.set("done", done)?;
         handlers.set("fail", fail)?;
-        Ok((handlers, vec![params, Value::UserData(subscription)]))
+        Ok((
+            handlers,
+            vec![params, Value::UserData(subscription), with_nulls],
+        ))
     })();
     match built {
         Ok((handlers, args)) => core.run_task(handler, Value::Table(handlers), args),
@@ -809,21 +851,10 @@ fn outcome_table(lua: &Lua, outcome: &Outcome) -> mlua::Result<Table> {
         }
         Outcome::NoView(no_view) => {
             table.set("shown", false)?;
-            let reason = match no_view.reason {
-                NoViewReason::NoTty => "no-tty",
-                NoViewReason::NoHost => "no-host",
-                NoViewReason::NoCommonVersion => "no-common-version",
-                NoViewReason::NoCommonView => "no-common-view",
-                NoViewReason::Refused => "refused",
-                NoViewReason::Failed => "failed",
-                NoViewReason::Timeout => "timeout",
-                NoViewReason::Interrupted(number) => {
-                    table.set("signal", number)?;
-                    "interrupted"
-                }
-                _ => "other",
-            };
-            table.set("reason", reason)?;
+            if let NoViewReason::Interrupted(number) = no_view.reason {
+                table.set("signal", number)?;
+            }
+            table.set("reason", reason_name(no_view.reason))?;
             table.set("code", no_view.code.as_deref())?;
             table.set("message", no_view.message.as_deref())?;
         }
@@ -860,12 +891,15 @@ pub(super) fn view_error(error: &Value) -> ViewError {
 // ---- what a handler is given ---------------------------------------------------------------
 
 /// The call a handler is answering.
-struct CallHandle(Call);
+struct CallHandle {
+    call: Call,
+    core: Rc<Core>,
+}
 
 impl UserData for CallHandle {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        fields.add_field_method_get("method", |_, this| Ok(this.0.method().to_owned()));
-        fields.add_field_method_get("cancelled", |_, this| Ok(this.0.is_cancelled()));
+        fields.add_field_method_get("method", |_, this| Ok(this.call.method().to_owned()));
+        fields.add_field_method_get("cancelled", |_, this| Ok(this.call.is_cancelled()));
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -873,10 +907,21 @@ impl UserData for CallHandle {
         methods.add_method(
             "progress",
             |_, this, (done, total, note): (f64, Option<f64>, Option<String>)| {
-                this.0.progress(done, total, note.as_deref());
+                this.call.progress(done, total, note.as_deref());
                 Ok(())
             },
         );
+        // call:on_cancel(function) runs the function, as a callback, when the view gives the call up
+        // (at once where it has).
+        methods.add_method("on_cancel", |_, this, hook: Function| {
+            let id = this.core.id();
+            this.core.call_cancels.borrow_mut().insert(id, hook);
+            let events = this.core.events.clone();
+            this.call.on_cancel(move || {
+                events.send(Event::CallCancelled(id));
+            });
+            Ok(())
+        });
     }
 }
 
@@ -885,6 +930,9 @@ struct SubscriptionHandle {
     id: u64,
     subscription: Subscription,
     core: Rc<Core>,
+    /// What is pushed goes through one thread, so that it keeps its order and a terminal that is
+    /// behind holds only the task that pushes.
+    lane: RefCell<Option<Lane>>,
 }
 
 impl UserData for SubscriptionHandle {
@@ -894,12 +942,47 @@ impl UserData for SubscriptionHandle {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        // sub:push(value) -> whether it was sent. Waits while the terminal is catching up with
-        // what was pushed before.
-        methods.add_method("push", |lua, this, value: Value| {
-            let json = to_json(lua, &value).map_err(mlua::Error::runtime)?;
-            Ok(this.subscription.push(json))
+        // sub:push(value, done) pushes the value, in order with the others, on a thread of its own,
+        // and calls `done(sent)` when the terminal has taken it (`sent` is whether it was).
+        methods.add_method("push", |lua, this, (value, done): (Value, Function)| {
+            let json = to_json(lua, &value)
+                .map_err(|why| Failure::new("invalid", format!("sub:push: {why}")).raise())?;
+            if !this.subscription.would_fit(&json) {
+                return Err(Failure::new(
+                    "too-large",
+                    "sub:push: the value is more than the terminal takes in a message",
+                )
+                .raise());
+            }
+            let mut lane = this.lane.borrow_mut();
+            if lane.is_none() {
+                *lane = Some(Lane::new().map_err(|why| {
+                    Failure::new(
+                        "io",
+                        format!("a thread to push on could not be made: {why}"),
+                    )
+                    .raise()
+                })?);
+            }
+            let subscription = this.subscription.clone();
+            if let Some(lane) = lane.as_ref() {
+                lane.start(&this.core, done, move |_| {
+                    Ok(work::value(subscription.push(json)))
+                });
+            }
+            Ok(())
         });
+        // sub:close(code, message) ends the subscription from the app's side: the view is told.
+        methods.add_method(
+            "close",
+            |_, this, (code, message): (String, Option<String>)| {
+                this.subscription.close(match message {
+                    Some(message) => ViewError::with_message(code, message),
+                    None => ViewError::new(code),
+                });
+                Ok(())
+            },
+        );
         // sub:on_end(function) runs when the subscription ends: the view cancelled it, or is over.
         methods.add_method("on_end", |_, this, cleanup: Function| {
             if this.subscription.is_cancelled() {

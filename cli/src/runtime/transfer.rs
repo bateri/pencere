@@ -14,6 +14,7 @@ use pencere::{FileError, ViewControl, safe_name};
 
 use super::core::Core;
 use super::events::{Event, Events};
+use super::failure::Failure;
 
 /// A helper that runs: what to tell how far it got, and what to tell how it ended.
 pub struct Transfer {
@@ -79,6 +80,17 @@ fn start(
     Ok(())
 }
 
+/// What `file_receive` is given: the handle, where to, `progress`, `path`, `size`, `replace` and `done`.
+type Receiving = (
+    String,
+    String,
+    Option<Function>,
+    Option<String>,
+    Option<u64>,
+    Option<bool>,
+    Function,
+);
+
 /// The functions of `files` that the prelude wraps (it waits for them without holding the loop).
 pub fn natives(lua: &Lua, core: &Rc<Core>, native: &Table) -> mlua::Result<()> {
     let hold = Rc::clone(core);
@@ -111,16 +123,18 @@ pub fn natives(lua: &Lua, core: &Rc<Core>, native: &Table) -> mlua::Result<()> {
     native.set(
         "file_receive",
         lua.create_function(
-            move |_,
-                  (handle, to, progress, path, size, done): (
-                String,
-                String,
-                Option<Function>,
-                Option<String>,
-                Option<u64>,
-                Function,
-            )| {
+            move |_, (handle, to, progress, path, size, replace, done): Receiving| {
                 let to = hold.world.path(&to);
+                // What is there is not replaced unless the app says so (the file is given its name at
+                // the end, by a rename, which replaces).
+                if replace != Some(true) && std::fs::symlink_metadata(&to).is_ok() {
+                    return Err(Failure::new(
+                        "exists",
+                        format!("files.receive: {}: already exists", to.display()),
+                    )
+                    .path(&to)
+                    .raise());
+                }
                 start(&hold, progress, done, move |control, progress| {
                     // The path the terminal handed the page, which the page passed on: the file is
                     // the person's, not one of the app's, so it is never joined to the app's directory.
@@ -147,6 +161,30 @@ pub fn natives(lua: &Lua, core: &Rc<Core>, native: &Table) -> mlua::Result<()> {
                         progress(sent);
                     })?;
                     Ok(serde_json::Value::from(bytes))
+                })
+            },
+        )?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "file_send_data",
+        lua.create_function(
+            move |_, (handle, value, done): (String, mlua::String, Function)| {
+                let bytes = value.as_bytes().to_vec();
+                start(&hold, None, done, move |control, _| {
+                    let total = bytes.len() as u64;
+                    let mut offset: u64 = 0;
+                    // At least one write: an empty file is its end.
+                    let mut pieces: Vec<&[u8]> = bytes.chunks(pencere::MAX_PIECE).collect();
+                    if pieces.is_empty() {
+                        pieces.push(&[]);
+                    }
+                    let last = pieces.len() - 1;
+                    for (index, piece) in pieces.into_iter().enumerate() {
+                        control.write(&handle, offset, piece.to_vec(), index == last)?;
+                        offset += piece.len() as u64;
+                    }
+                    Ok(serde_json::Value::from(total))
                 })
             },
         )?,

@@ -2056,3 +2056,573 @@ fn an_event_a_queue_and_a_backoff_wake_wait_and_space_what_waits_on_them() {
         "event\ttrue,truexy\tfalse\nsize\t2\t1\nqueue\t1+ 1- 3+ 3-\t0\t0\nbackoff\ttrue\n"
     );
 }
+
+// ---- calls and topics: a view played by the test --------------------------------------------------
+
+mod talk {
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::time::Duration;
+
+    use pencere::{Conversation, Said};
+    use serde_json::{Value, json};
+
+    use super::{Exit, run_with};
+    use crate::runtime::Serve;
+
+    /// An app that serves a view the test plays: what the view says is `say`, what the app says back is
+    /// read with `response`, `next` and `said`.
+    pub struct Talk {
+        pub conversation: Conversation,
+        app: Option<std::thread::JoinHandle<(Exit, String)>>,
+        served: Option<crate::runtime::Served>,
+    }
+
+    /// The page the apps of these tests name; it is never drawn.
+    const PAGE: &str = "return { render = function() return pencere.div() end }";
+
+    impl Talk {
+        /// Starts the app whose script is `source`, with a view up.
+        pub fn start(source: &str) -> Self {
+            let (sender, handed) = std::sync::mpsc::channel();
+            let source = source.to_owned();
+            let app = std::thread::spawn(move || {
+                run_with(&[("app.lua", &source), ("page.lua", PAGE)], |mut config| {
+                    config.serve = Serve::Hand(sender);
+                    config
+                })
+            });
+            let handed = handed
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the app serves");
+            let mut conversation = Conversation::new(handed.options);
+            conversation.welcome(None);
+            Self {
+                conversation,
+                app: Some(app),
+                served: Some(handed.served),
+            }
+        }
+
+        /// The view says `message`.
+        pub fn say(&mut self, message: &Value) {
+            assert!(self.conversation.send(&message.to_string()), "{message}");
+        }
+
+        /// The next thing the app says, a few seconds at most.
+        pub fn said(&mut self) -> Option<Said> {
+            self.conversation.receive(Duration::from_secs(5))
+        }
+
+        /// The next message the app says, if it says one before it is quiet for `within`.
+        pub fn next_within(&mut self, within: Duration) -> Option<Value> {
+            match self.conversation.receive(within)? {
+                Said::Message(text) => serde_json::from_str(&text).ok(),
+                _ => None,
+            }
+        }
+
+        /// The response to the request `id`, with the messages before it left aside.
+        pub fn response(&mut self, id: u64) -> Value {
+            loop {
+                let said = self.said();
+                let Some(Said::Message(text)) = said else {
+                    let (_, printed) = self.end();
+                    panic!("no response to {id}: {said:?}\n{printed}");
+                };
+                let message: Value = serde_json::from_str(&text).expect("JSON");
+                if message["response"]["id"] == json!(id) {
+                    return message["response"].clone();
+                }
+            }
+        }
+
+        /// The responses to `count` requests, in the order the app answered them.
+        pub fn responses(&mut self, count: usize) -> Vec<Value> {
+            let mut got = Vec::new();
+            while got.len() < count {
+                let said = self.said();
+                let Some(Said::Message(text)) = said else {
+                    let (_, printed) = self.end();
+                    panic!("{} of {count} responses: {said:?}\n{printed}", got.len());
+                };
+                let message: Value = serde_json::from_str(&text).expect("JSON");
+                if message.get("response").is_some() {
+                    got.push(message["response"].clone());
+                }
+            }
+            got
+        }
+
+        /// The view is over and so is the app: what it printed.
+        pub fn finish(mut self) -> (Exit, String) {
+            self.end()
+        }
+
+        fn end(&mut self) -> (Exit, String) {
+            self.conversation = Conversation::new(pencere::Options::default());
+            drop(self.served.take());
+            self.app
+                .take()
+                .expect("the app")
+                .join()
+                .expect("the app ended")
+        }
+    }
+
+    pub fn exit_status(code: i32) -> std::process::ExitStatus {
+        std::process::ExitStatus::from_raw(code << 8)
+    }
+}
+
+use talk::Talk;
+
+#[test]
+fn a_call_the_view_gives_up_runs_to_its_end_unless_it_is_cancel_and_then_stops_at_its_next_wait() {
+    let mut app = Talk::start(
+        r#"
+        local pencere = require("pencere")
+        local time = pencere.time
+        pencere.serve {
+            page = "page.lua",
+            calls = {
+                keeps = function(params, call)
+                    time.sleep(0.2)
+                    print("keeps finished", call.cancelled)
+                    return {}
+                end,
+                stops = { cancel = true, run = function(params, call)
+                    call:on_cancel(function() print("stops heard") end)
+                    time.sleep(0.2)
+                    print("stops finished")
+                    return {}
+                end },
+            },
+        }
+        "#,
+    );
+    app.say(&serde_json::json!({ "call": { "id": 1, "method": "keeps" } }));
+    app.say(&serde_json::json!({ "call": { "id": 2, "method": "stops" } }));
+    std::thread::sleep(Duration::from_millis(100));
+    app.say(&serde_json::json!({ "cancel": { "id": 1 } }));
+    app.say(&serde_json::json!({ "cancel": { "id": 2 } }));
+    std::thread::sleep(Duration::from_millis(500));
+    let (exit, printed) = app.finish();
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert!(printed.contains("keeps finished\ttrue"), "{printed}");
+    assert!(printed.contains("stops heard"), "{printed}");
+    assert!(!printed.contains("stops finished"), "{printed}");
+}
+
+#[test]
+fn the_calls_of_one_lane_end_in_the_order_the_view_made_them_and_the_others_do_not_wait_for_them() {
+    let mut app = Talk::start(
+        r#"
+        local pencere = require("pencere")
+        local time = pencere.time
+        pencere.serve {
+            page = "page.lua",
+            calls = {
+                first = { lane = "disk", run = function()
+                    print("first start")
+                    time.sleep(0.15)
+                    print("first end")
+                    return {}
+                end },
+                second = { lane = "disk", run = function()
+                    print("second start")
+                    return {}
+                end },
+                free = function()
+                    print("free")
+                    return {}
+                end,
+            },
+        }
+        "#,
+    );
+    for (id, method) in [(1, "first"), (2, "second"), (3, "free")] {
+        app.say(&serde_json::json!({ "call": { "id": id, "method": method } }));
+    }
+    // A call that waits in a lane is answered as the one before it ends, and may be told first.
+    assert_eq!(app.responses(3).len(), 3);
+    let (exit, printed) = app.finish();
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let at = |what: &str| printed.find(what).expect(what);
+    assert!(at("free") < at("first end"), "{printed}");
+    assert!(at("first end") < at("second start"), "{printed}");
+}
+
+#[test]
+fn a_call_whose_params_are_not_what_the_schema_says_is_answered_bad_params_with_where_and_never_what_was_there()
+ {
+    let mut app = Talk::start(
+        r#"
+        local pencere = require("pencere")
+        local schema = pencere.schema
+        pencere.serve {
+            page = "page.lua",
+            calls = {
+                find = {
+                    params = schema.object({
+                        ids = schema.array(schema.integer { min = 0 }),
+                        pin = schema.nullable(schema.string),
+                        note = schema.optional(schema.string { max = 10 }),
+                    }),
+                    run = function(params)
+                        return { n = #params.ids, pinned = params.pin ~= pencere.json.null }
+                    end,
+                },
+            },
+        }
+        "#,
+    );
+    app.say(&serde_json::json!({ "call": { "id": 1, "method": "find",
+        "params": { "ids": [1, 2], "pin": null } } }));
+    assert_eq!(
+        app.response(1),
+        serde_json::json!({ "id": 1, "result": { "n": 2, "pinned": false } })
+    );
+    app.say(&serde_json::json!({ "call": { "id": 2, "method": "find",
+        "params": { "ids": [1, "secret-word"], "pin": null } } }));
+    let wrong = app.response(2);
+    assert_eq!(wrong["error"]["code"], "bad-params");
+    let message = wrong["error"]["message"].as_str().expect("words");
+    assert!(message.contains("ids.1"), "{message}");
+    assert!(!message.contains("secret-word"), "{message}");
+    let (exit, printed) = app.finish();
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+}
+
+#[test]
+fn a_schema_gives_what_fits_and_raises_bad_params_for_what_does_not() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local schema = pencere.schema
+        local shape = schema.object({
+            name = schema.string { min = 1, pattern = "^[a-z]+$" },
+            kind = schema.enum { "a", "b" },
+            tags = schema.map(schema.boolean, { max = 2 }),
+            size = schema.one_of { schema.integer, schema.enum { "big" } },
+            odd = schema.where(schema.integer, function(n) return n % 2 == 1, "must be odd" end),
+            any = schema.optional(schema.any),
+            n = schema.number { max = 2.5 },
+        })
+        local good = { name = "abc", kind = "a", tags = { x = true }, size = "big", odd = 3, n = 1.5 }
+        print(schema.check(shape, good).name)
+        for _, change in ipairs({
+            { name = "ABC" }, { kind = "c" }, { tags = { a = true, b = true, c = true } },
+            { size = 1.5 }, { odd = 2 }, { n = 3 }, { extra = 1 },
+        }) do
+            local value = {}
+            for k, v in pairs(good) do value[k] = v end
+            for k, v in pairs(change) do value[k] = v end
+            local ok, err = pcall(schema.check, shape, value)
+            print(ok, err.code, err.where)
+        end
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.first(), Some(&"abc"), "{printed}");
+    assert_eq!(lines.len(), 8, "{printed}");
+    assert!(
+        lines
+            .iter()
+            .skip(1)
+            .all(|line| line.starts_with("false\tbad-params\t")),
+        "{printed}"
+    );
+    assert!(lines.contains(&"false\tbad-params\todd"), "{printed}");
+}
+
+#[test]
+fn a_push_to_a_terminal_that_is_behind_waits_and_the_app_goes_on_meanwhile() {
+    let mut app = Talk::start(
+        r#"
+        local pencere = require("pencere")
+        local time = pencere.time
+        time.every(0.02, function() print("tick") end)
+        pencere.serve {
+            page = "page.lua",
+            topics = {
+                flood = function(params, sub)
+                    for n = 1, 400 do sub:push({ n = n }) end
+                    print("pushed all")
+                end,
+            },
+        }
+        "#,
+    );
+    app.say(&serde_json::json!({ "subscribe": { "id": 1, "topic": "flood" } }));
+    // The terminal reads nothing for a while: the room of the pushes fills and they wait.
+    std::thread::sleep(Duration::from_millis(400));
+    let mut last = 0;
+    while let Some(message) = app.next_within(Duration::from_millis(500)) {
+        if let Some(n) = message["push"]["value"]["n"].as_u64() {
+            assert_eq!(n, last + 1, "in order");
+            last = n;
+        }
+    }
+    assert_eq!(last, 400);
+    let (exit, printed) = app.finish();
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let at = |what: &str| printed.find(what).expect(what);
+    assert!(at("tick") < at("pushed all"), "{printed}");
+}
+
+#[test]
+fn a_latest_push_does_not_wait_and_replaces_the_value_that_waits() {
+    let mut app = Talk::start(
+        r#"
+        local pencere = require("pencere")
+        pencere.serve {
+            page = "page.lua",
+            topics = {
+                position = function(params, sub)
+                    for n = 1, 1000 do sub:push({ n = n }, { latest = true }) end
+                end,
+            },
+        }
+        "#,
+    );
+    app.say(&serde_json::json!({ "subscribe": { "id": 1, "topic": "position" } }));
+    let mut seen = Vec::new();
+    while let Some(message) = app.next_within(Duration::from_millis(500)) {
+        if let Some(n) = message["push"]["value"]["n"].as_u64() {
+            seen.push(n);
+        }
+    }
+    assert_eq!(seen.last(), Some(&1000), "{seen:?}");
+    assert!(seen.len() < 10, "{seen:?}");
+    let (exit, printed) = app.finish();
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+}
+
+#[test]
+fn a_topic_ends_its_subscription_and_a_value_too_large_for_a_message_is_refused() {
+    let mut app = Talk::start(
+        r#"
+        local pencere = require("pencere")
+        pencere.serve {
+            page = "page.lua",
+            topics = {
+                big = function(params, sub)
+                    local ok, err = pcall(sub.push, sub, string.rep("x", 2 * 1024 * 1024))
+                    print("big", ok, err.code)
+                    sub:close({ code = "gone", message = "that is all" })
+                end,
+            },
+        }
+        "#,
+    );
+    app.say(&serde_json::json!({ "subscribe": { "id": 1, "topic": "big" } }));
+    let ended = app.response(1);
+    assert_eq!(
+        ended["error"],
+        serde_json::json!({ "code": "gone", "message": "that is all" })
+    );
+    let (exit, printed) = app.finish();
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert!(printed.contains("big\tfalse\ttoo-large"), "{printed}");
+}
+
+#[test]
+fn the_view_is_closed_after_the_answer_of_the_call_that_closes_it_has_gone() {
+    let mut app = Talk::start(
+        r#"
+        local pencere = require("pencere")
+        pencere.serve {
+            page = "page.lua",
+            calls = { bye = function() print("closing", pencere.close_view()) return { ok = true } end },
+        }
+        "#,
+    );
+    app.say(&serde_json::json!({ "call": { "id": 1, "method": "bye" } }));
+    assert_eq!(
+        app.response(1),
+        serde_json::json!({ "id": 1, "result": { "ok": true } })
+    );
+    assert!(matches!(app.said(), Some(pencere::Said::Closed)));
+    let (exit, printed) = app.finish();
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert!(printed.contains("closing\ttrue"), "{printed}");
+}
+
+#[test]
+fn a_handoff_waits_without_holding_the_loop_and_says_how_the_program_ended() {
+    let mut app = Talk::start(
+        r#"
+        local pencere = require("pencere")
+        pencere.time.every(0.02, function() print("tick") end)
+        pencere.serve {
+            page = "page.lua",
+            calls = { edit = function()
+                local result = pencere.handoff({ "true" })
+                print("edited", result.code, result.view)
+                return {}
+            end },
+        }
+        "#,
+    );
+    app.say(&serde_json::json!({ "call": { "id": 1, "method": "edit" } }));
+    let Some(pencere::Said::HandedOff(lent)) = app.said() else {
+        panic!("the terminal was lent");
+    };
+    std::thread::sleep(Duration::from_millis(200));
+    // The view the call was made on is closed for the program: its answer goes with it.
+    lent.returned(talk::exit_status(0));
+    // The conversation settles the hand-off when it is next looked at.
+    assert!(app.next_within(Duration::from_millis(300)).is_none());
+    let (exit, printed) = app.finish();
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert!(printed.contains("edited\t0\ttrue"), "{printed}");
+    assert!(
+        printed.find("tick").expect("a tick") < printed.find("edited").expect("edited"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn bytes_are_saved_where_the_person_chose_and_a_file_is_not_received_over_one_that_is_there() {
+    let mut app = Talk::start(
+        r#"
+        local pencere = require("pencere")
+        pencere.serve {
+            page = "page.lua",
+            calls = { save = function()
+                return { size = pencere.files.send_data("h1", "hello") }
+            end },
+        }
+        "#,
+    );
+    app.say(&serde_json::json!({ "call": { "id": 1, "method": "save" } }));
+    let Some(pencere::Said::Write(piece)) = app.said() else {
+        panic!("a piece was written");
+    };
+    assert_eq!(
+        (piece.handle(), piece.bytes(), piece.end()),
+        ("h1", &b"hello"[..], true)
+    );
+    piece.written();
+    assert_eq!(
+        app.response(1),
+        serde_json::json!({ "id": 1, "result": { "size": 5 } })
+    );
+    let (exit, printed) = app.finish();
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+
+    let dir = directory("receive-exists");
+    let target = dir.join("there.txt");
+    std::fs::write(&target, "mine").expect("a file");
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local files = pencere.files
+        local ok, err = pcall(files.receive, "h", {path:?})
+        print(ok, err.code)
+        local replaced, why = pcall(files.receive, "h", {path:?}, {{ replace = true }})
+        print(replaced, why.code ~= "exists")
+        "#,
+        path = target.to_str().expect("text")
+    ));
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "false\texists\nfalse\ttrue\n");
+    assert_eq!(std::fs::read_to_string(&target).expect("kept"), "mine");
+}
+
+#[test]
+fn what_a_program_says_is_given_to_its_handler_one_line_at_a_time_and_is_not_read_ahead() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local time = pencere.time
+        local count = 0
+        local over = pencere.task.event()
+        local child = pencere.process.spawn {
+            argv = { "sh", "-c", "i=0; while [ $i -lt 20000 ]; do echo line $i; i=$((i+1)); done" },
+            on_stdout = function(line)
+                count = count + 1
+                if line ~= "line " .. (count - 1) then print("out of order", line, count) end
+                if count == 1 then time.sleep(0.4) end
+            end,
+            on_exit = function(code)
+                print("exit", code, count)
+                over:fire()
+            end,
+        }
+        -- While the first line is being handled the program has said more than a pipe holds, and
+        -- the rest waits in it.
+        time.after(0.2, function() print("mid", count, child:alive()) end)
+        over:wait()
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "mid\t1\ttrue\nexit\t0\t20000\n");
+}
+
+#[test]
+fn a_failure_the_library_raises_in_a_handler_is_the_answer_the_view_gets_with_its_code() {
+    let mut app = Talk::start(
+        r#"
+        local pencere = require("pencere")
+        pencere.serve {
+            page = "page.lua",
+            calls = {
+                read = function() return pencere.fs.read("/yok/yok") end,
+                broken = function() local nothing = nil; return nothing.field end,
+            },
+        }
+        "#,
+    );
+    app.say(&serde_json::json!({ "call": { "id": 1, "method": "read" } }));
+    app.say(&serde_json::json!({ "call": { "id": 2, "method": "broken" } }));
+    let answers = app.responses(2);
+    let code_of = |id: u64| {
+        answers
+            .iter()
+            .find(|answer| answer["id"] == serde_json::json!(id))
+            .map(|answer| answer["error"]["code"].clone())
+    };
+    assert_eq!(code_of(1), Some(serde_json::json!("not-found")));
+    assert_eq!(code_of(2), Some(serde_json::json!("internal")));
+    let (exit, printed) = app.finish();
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+}
+
+#[test]
+fn a_file_the_view_gives_up_receiving_leaves_no_part_behind() {
+    let dir = directory("receive-given-up");
+    let target = dir.join("kept.bin");
+    let mut app = Talk::start(&format!(
+        r#"
+        local pencere = require("pencere")
+        pencere.serve {{
+            page = "page.lua",
+            calls = {{ take = {{ cancel = true, run = function()
+                return {{ size = pencere.files.receive("h1", {target:?}) }}
+            end }} }},
+        }}
+        "#,
+        target = target.to_str().expect("text")
+    ));
+    app.say(&serde_json::json!({ "call": { "id": 1, "method": "take" } }));
+    let mut reads = Vec::new();
+    while reads.len() < 2 {
+        let Some(pencere::Said::Read(reading)) = app.said() else {
+            panic!("a read was asked");
+        };
+        reads.push(reading);
+    }
+    // The page gives the call up while two pieces are on their way.
+    app.say(&serde_json::json!({ "cancel": { "id": 1 } }));
+    std::thread::sleep(Duration::from_millis(200));
+    for reading in reads {
+        reading.bytes(vec![0; pencere::MAX_PIECE]);
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let (exit, printed) = app.finish();
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let left: Vec<_> = std::fs::read_dir(&dir)
+        .expect("the directory")
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name())
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}

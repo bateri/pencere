@@ -15,6 +15,7 @@ mod stdin;
 mod text;
 mod transfer;
 mod watch;
+mod work;
 mod world;
 
 use std::ffi::OsString;
@@ -363,7 +364,11 @@ pub fn check(files: &std::collections::BTreeMap<String, Vec<u8>>) -> Result<(), 
 }
 
 /// The parts of the library that are written in Lua.
-const EMBEDDED: &[(&str, &str)] = &[("task", include_str!("lua/task.lua"))];
+const EMBEDDED: &[(&str, &str)] = &[
+    ("task", include_str!("lua/task.lua")),
+    ("schema", include_str!("lua/schema.lua")),
+    ("calls", include_str!("lua/calls.lua")),
+];
 
 /// Loads the prelude and the app's script, and runs the script until it first waits.
 fn start(core: &Rc<Core>, modules: Vec<Module>) -> mlua::Result<()> {

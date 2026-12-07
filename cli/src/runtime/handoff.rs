@@ -6,23 +6,24 @@
 //! shell in its pane works this way: `exit` brings the editor back. With no view up the program runs
 //! all the same, with the terminal the app is not using.
 //!
-//! The loop waits while the program runs: the terminal is the program's, and so is the app's
-//! attention. Timers that fall due run when it is back, and a process the app started goes on and is
-//! read then.
+//! The app waits while the program runs, in the task that asked, and the loop goes on: timers run, and
+//! the processes the app started are read.
 
 use std::collections::HashMap;
 use std::os::unix::process::ExitStatusExt as _;
 use std::process::Stdio;
 use std::rc::Rc;
 
-use mlua::Table;
+use mlua::{Function, MultiValue, Table, Value};
 use pencere::HandOffResult;
 
 use super::core::Core;
+use super::failure::{Failure, machine_failure};
 
 /// `handoff{ argv = {...}, cwd =, env = }` (or the argv itself): runs the program in the
-/// terminal. What it gives is how the program ended: `{ code =, signal = }`.
-pub fn handoff(core: &Rc<Core>, spec: Table) -> mlua::Result<Table> {
+/// terminal, on a thread of its own, and calls `done` with how it ended: `{ code =, signal =, view =,
+/// reason = }` (`view`: whether the view is shown again; `reason`: why not).
+pub fn handoff(core: &Rc<Core>, spec: Table, done: Function) -> mlua::Result<()> {
     super::options::check("handoff", &spec)?;
     let argv: Vec<String> = match spec.get::<Option<Vec<String>>>("argv")? {
         Some(argv) => argv,
@@ -47,38 +48,55 @@ pub fn handoff(core: &Rc<Core>, spec: Table) -> mlua::Result<Table> {
     if let Some(env) = spec.get::<Option<HashMap<String, String>>>("env")? {
         command.envs(env);
     }
-
-    let ended = match core.control.hand_off(command).wait() {
-        // A view that did not come back is the app's `serve`'s to tell, as it ends.
-        HandOffResult::Returned(ended)
-        | HandOffResult::NoView {
-            status: Some(ended),
-            ..
-        } => ended,
-        HandOffResult::NoView { status: None, .. } => {
-            return Err(super::fault(
-                "handoff: the terminal did not close the view, so the program was not run",
-            ));
-        }
-        HandOffResult::Unsupported => {
-            return Err(super::fault(
-                "handoff: this terminal cannot close the view for the program (it does not list dismiss), so it cannot be given the terminal",
-            ));
-        }
-        HandOffResult::Busy => {
-            return Err(super::fault(
-                "handoff: the terminal is given to another program already",
-            ));
-        }
-        _ => {
-            return Err(super::fault(
-                "handoff: the view cannot be closed now (the terminal has not opened it yet, or it is already being closed)",
-            ));
-        }
-    };
-    let status = ended.map_err(|why| super::failure::machine("handoff", program, &why))?;
-    let table = core.lua().create_table()?;
-    table.set("code", status.code())?;
-    table.set("signal", status.signal())?;
-    Ok(table)
+    let control = core.control.clone();
+    let program = program.clone();
+    super::work::start(core, done, move |_| {
+        let refuse = |code: &'static str, message: &str| Failure::new(code, message);
+        let (ended, view, reason) = match control.hand_off(command).wait() {
+            HandOffResult::Returned(ended) => (ended, true, None),
+            HandOffResult::NoView {
+                status: Some(ended),
+                no_view,
+            } => (
+                ended,
+                false,
+                Some(super::serve::reason_name(no_view.reason)),
+            ),
+            HandOffResult::NoView { status: None, .. } => {
+                return Err(refuse(
+                    "busy",
+                    "handoff: the terminal did not close the view, so the program was not run",
+                ));
+            }
+            HandOffResult::Unsupported => {
+                return Err(refuse(
+                    "unsupported",
+                    "handoff: this terminal cannot close the view for the program (it does not list dismiss), so it cannot be given the terminal",
+                ));
+            }
+            HandOffResult::Busy => {
+                return Err(refuse(
+                    "busy",
+                    "handoff: the terminal is given to another program already",
+                ));
+            }
+            _ => {
+                return Err(refuse(
+                    "busy",
+                    "handoff: the view cannot be closed now (the terminal has not opened it yet, or it is already being closed)",
+                ));
+            }
+        };
+        let status = ended.map_err(|why| machine_failure("handoff", &program, &why))?;
+        let (code, signal) = (status.code(), status.signal());
+        Ok(Box::new(move |lua| {
+            let table = lua.create_table()?;
+            table.set("code", code)?;
+            table.set("signal", signal)?;
+            table.set("view", view)?;
+            table.set("reason", reason)?;
+            Ok(MultiValue::from_iter([Value::Table(table)]))
+        }))
+    });
+    Ok(())
 }

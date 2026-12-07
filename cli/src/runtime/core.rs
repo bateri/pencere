@@ -6,7 +6,7 @@
 //! loop's state while Lua runs: a callback is free to start a timer or a process.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io::Write as _;
@@ -115,11 +115,23 @@ pub struct Stream {
     pub open: bool,
     /// Given as it is read, in pieces, and not as lines: output that is not text.
     pub raw: bool,
+    /// What was read and its handler has not been given yet: it is given one at a time, in order, and
+    /// the stream is not read while there is any.
+    pub queue: VecDeque<Vec<u8>>,
+    /// The handler is running for a line.
+    pub busy: bool,
+    /// `deliver` is giving lines: one that is answered at once is followed by the next in its loop.
+    pub driving: bool,
 }
 
 impl Stream {
     /// The stream is over, or is no longer read: what is left in the buffer (the last line, which
     /// has no end) goes to the handler, and nothing more is read.
+    /// Whether what was read has not been through the handler yet.
+    pub fn pending(&self) -> bool {
+        self.busy || !self.queue.is_empty()
+    }
+
     fn finish(&mut self, out: &mut Vec<Vec<u8>>) {
         self.open = false;
         let rest = std::mem::take(&mut self.buffer);
@@ -217,6 +229,10 @@ pub struct Core {
     pub watches: RefCell<HashMap<u64, (Function, super::watch::Watcher)>>,
     /// The files being moved with the view, by number.
     pub transfers: RefCell<super::transfer::Transfers>,
+    /// The jobs that run off the loop, by number.
+    pub jobs: RefCell<super::work::Jobs>,
+    /// What a handler asked to be called when the view gives its call up, by the number of the hook.
+    pub call_cancels: RefCell<HashMap<u64, Function>>,
     /// The `task` function of the prelude.
     task: RefCell<Option<Function>>,
     exit: RefCell<Option<Exit>>,
@@ -266,6 +282,8 @@ impl Core {
             sub_ends: RefCell::new(HashMap::new()),
             watches: RefCell::new(HashMap::new()),
             transfers: RefCell::new(HashMap::new()),
+            jobs: RefCell::new(HashMap::new()),
+            call_cancels: RefCell::new(HashMap::new()),
             task: RefCell::new(None),
             exit: RefCell::new(None),
             status: Cell::new(0),
@@ -429,6 +447,7 @@ impl Core {
             || self.stdin.borrow().is_some()
             || !self.watches.borrow().is_empty()
             || !self.transfers.borrow().is_empty()
+            || !self.jobs.borrow().is_empty()
             || self.serve.borrow().is_some()
     }
 
@@ -443,7 +462,9 @@ impl Core {
         let mut reaping = false;
         for child in self.children.borrow().iter() {
             for (stream, is_err) in [(&child.stdout, false), (&child.stderr, true)] {
-                if stream.open {
+                // A stream whose handler has not caught up is not read: what it says waits in the pipe,
+                // and the program that says more than the app takes in waits to say it.
+                if stream.open && !stream.pending() {
                     fds.push(libc::pollfd {
                         fd: stream.fd.as_raw_fd(),
                         events: libc::POLLIN,
@@ -519,7 +540,6 @@ impl Core {
 
     fn read_child(&self, id: u64, is_err: bool) {
         // The handler and the lines to give it, for each stream that has some.
-        let mut batches: Vec<(Function, Vec<Vec<u8>>)> = Vec::new();
         {
             let mut children = self.children.borrow_mut();
             let Some(child) = children.iter_mut().find(|child| child.id == id) else {
@@ -597,24 +617,107 @@ impl Core {
                 signal_group(signal_pid, libc::SIGKILL);
                 killed_at.get_or_insert_with(Instant::now);
             }
-            if let (false, Some(handler)) = (lines.is_empty(), &stream.handler) {
-                batches.push((handler.clone(), lines));
+            if stream.handler.is_some() {
+                stream.queue.extend(lines);
             }
-            if let (false, Some(handler)) = (others.is_empty(), &other.handler) {
-                batches.push((handler.clone(), others));
+            if other.handler.is_some() {
+                other.queue.extend(others);
             }
         }
-        for (handler, lines) in batches {
-            for line in lines {
-                let text = match self.lua.create_string(&line) {
-                    Ok(text) => Value::String(text),
-                    Err(_) => continue,
+        self.deliver(id, is_err);
+        self.deliver(id, !is_err);
+    }
+
+    /// Gives the handler of a stream the next line it has not been given, if it is not busy with
+    /// one: a line is a task, and the next is given when it has ended. (A handler that answers at
+    /// once is followed by the next in this loop, not by a call within a call.)
+    fn deliver(&self, id: u64, is_err: bool) {
+        loop {
+            let (handler, line) = {
+                let mut children = self.children.borrow_mut();
+                let Some(child) = children.iter_mut().find(|child| child.id == id) else {
+                    return;
                 };
-                self.callback(handler.clone(), vec![text]);
-                if self.exit().is_some() {
+                let stream = if is_err {
+                    &mut child.stderr
+                } else {
+                    &mut child.stdout
+                };
+                if stream.busy || stream.driving {
                     return;
                 }
+                let (Some(handler), Some(line)) =
+                    (stream.handler.clone(), stream.queue.pop_front())
+                else {
+                    return;
+                };
+                stream.busy = true;
+                stream.driving = true;
+                (handler, line)
+            };
+            self.run_line(id, is_err, handler, &line);
+            let mut children = self.children.borrow_mut();
+            let Some(child) = children.iter_mut().find(|child| child.id == id) else {
+                return;
+            };
+            let stream = if is_err {
+                &mut child.stderr
+            } else {
+                &mut child.stdout
+            };
+            stream.driving = false;
+            // A handler that waits is followed by the next when it has ended.
+            if stream.busy || self.exit().is_some() {
+                return;
             }
+        }
+    }
+
+    fn run_line(&self, id: u64, is_err: bool, handler: Function, line: &[u8]) {
+        let Ok(text) = self.lua.create_string(line) else {
+            self.set_idle(id, is_err);
+            return;
+        };
+        let weak = self.weak();
+        let next = move |_: &Lua, _: mlua::MultiValue| {
+            if let Some(core) = weak.upgrade() {
+                core.line_given(id, is_err);
+            }
+            Ok(())
+        };
+        let handlers = (|| -> mlua::Result<mlua::Table> {
+            let handlers = self.lua.create_table()?;
+            handlers.set("done", self.lua.create_function(next.clone())?)?;
+            handlers.set("fail", self.lua.create_function(next)?)?;
+            // A failure of the handler is told in the log by the runner, not answered to anybody.
+            handlers.set("reports", false)?;
+            Ok(handlers)
+        })();
+        match handlers {
+            Ok(handlers) => {
+                self.run_task(handler, Value::Table(handlers), vec![Value::String(text)]);
+            }
+            Err(_) => self.set_idle(id, is_err),
+        }
+    }
+
+    fn set_idle(&self, id: u64, is_err: bool) {
+        let mut children = self.children.borrow_mut();
+        if let Some(child) = children.iter_mut().find(|child| child.id == id) {
+            let stream = if is_err {
+                &mut child.stderr
+            } else {
+                &mut child.stdout
+            };
+            stream.busy = false;
+        }
+    }
+
+    /// The handler of a stream is through with a line: the next is given.
+    fn line_given(&self, id: u64, is_err: bool) {
+        self.set_idle(id, is_err);
+        if self.exit().is_none() {
+            self.deliver(id, is_err);
         }
     }
 
@@ -624,7 +727,10 @@ impl Core {
         {
             let mut children = self.children.borrow_mut();
             children.retain_mut(|child| {
-                let waiting_for_streams = child.stdout.open || child.stderr.open;
+                let waiting_for_streams = child.stdout.open
+                    || child.stderr.open
+                    || child.stdout.pending()
+                    || child.stderr.pending();
                 let given_up = child
                     .killed_at
                     .is_some_and(|at| at.elapsed() >= KILLED_GRACE);
@@ -714,6 +820,8 @@ impl Core {
         *self.serve.borrow_mut() = None;
         *self.stdin.borrow_mut() = None;
         self.transfers.borrow_mut().clear();
+        self.jobs.borrow_mut().clear();
+        self.call_cancels.borrow_mut().clear();
         self.sub_ends.borrow_mut().clear();
         *self.task.borrow_mut() = None;
         for child in self.children.borrow_mut().iter_mut() {

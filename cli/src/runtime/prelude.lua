@@ -63,6 +63,18 @@ local function resume(co, ...)
 			handlers.fail(result, trace)
 		end
 	end
+	-- What the task asked to be done once its answer has gone (`close_view` in a call of the view).
+	local state = states[co]
+	local after = state and state.after
+	if after then
+		state.after = nil
+		for _, run in ipairs(after) do
+			local ok, err = pcall(run)
+			if not ok then
+				native.report(tostring(err))
+			end
+		end
+	end
 	if deaths then
 		local wake = deaths
 		deaths = nil
@@ -524,10 +536,11 @@ module.args = native.args
 module.name = native.name
 
 -- app.read gives a file the app came with, by its path in the packed app.
+local read_packed = guarded(native.app_read, "app.read")
 module.app = {
 	read = function(path, ...)
 		limit("app.read", 1, ...)
-		local source = native.app_read(path)
+		local source = read_packed(path)
 		if source == nil then
 			error(failure_of("not-found", "app.read: " .. tostring(path) .. ": not in the app", { path = path }), 2)
 		end
@@ -655,6 +668,9 @@ module.process = {
 	end,
 }
 
+-- What `serve` makes of its `calls` and `topics` (set below, with the parts written in Lua).
+local prepare_serve
+
 -- serve shows the view and waits until it is over. Where the page cannot be drawn in the terminal the app was
 -- started in, `fallback(outcome)` runs once the terminal is the shell's again.
 function module.serve(options, ...)
@@ -662,6 +678,7 @@ function module.serve(options, ...)
 	if type(options) ~= "table" then
 		error("serve takes a table: { calls = {...}, topics = {...} }", 2)
 	end
+	options = prepare_serve(options)
 	-- What is wrong with the options is told where `serve` was called, not where it waits.
 	local started, raised = true, nil
 	local outcome, failure = suspend(function(done)
@@ -691,21 +708,59 @@ function module.serve(options, ...)
 	return outcome
 end
 
--- close_view ends the view from the app's side; `serve` then returns.
-module.close_view = guarded(native.close_view, "close_view", 0)
+-- close_view ends the view from the app's side; `serve` then returns. Asked in a call of the view it
+-- is done once the call's answer has gone, so that the answer reaches the page.
+do
+	local close = guarded(native.close_view, "close_view", 0)
+	module.close_view = function(...)
+		limit("close_view", 0, ...)
+		local state = states[coroutine.running()]
+		if state and state.after then
+			state.after[#state.after + 1] = native.close_view
+			return native.serving()
+		end
+		return close()
+	end
+end
 
 -- host is the terminal the app runs in, as it named itself in the handshake; nil where it named none.
 module.host = guarded(native.host, "host", 0)
 
 -- handoff gives the terminal to a program and takes it back when it ends.
-module.handoff = guarded(native.handoff, "handoff", 1)
+-- It waits, in the task that asked, without holding the loop.
+function module.handoff(spec, ...)
+	limit("handoff", 1, ...)
+	local started, raised = true, nil
+	local result, failure = suspend(function(done)
+		started, raised = pcall(native.handoff, spec, done)
+		if not started then
+			done()
+		end
+	end)
+	if not started then
+		error(translated(raised, "handoff"), 2)
+	end
+	if failure then
+		error(translated(failure, "handoff"), 2)
+	end
+	return result
+end
 
 -- ---- files beside the view's bundle ------------------------------------------------------------
 
 -- Waits for a file being moved with the view, and the app goes on with other things meanwhile; a
 -- failure is raised as `{ code =, message = }`, which a call of the view answers the view with.
-local function moved(start, release)
-	local result, failure = suspend(start, release)
+local function moved(name, start, release)
+	local started, raised = true, nil
+	local result, failure = suspend(function(done)
+		started, raised = pcall(start, done)
+		if not started then
+			done()
+		end
+	end, release)
+	if not started then
+		error(translated(raised, name), 3)
+	end
 	if failure then
 		error(failure_of(failure.code, failure.message), 0)
 	end
@@ -718,13 +773,13 @@ end
 module.files = {
 	attach = function(path, ...)
 		limit("files.attach", 1, ...)
-		return moved(function(done)
+		return moved("files.attach", function(done)
 			native.file_attach("path", path, done)
 		end)
 	end,
 	attach_data = function(bytes, ...)
 		limit("files.attach_data", 1, ...)
-		return moved(function(done)
+		return moved("files.attach_data", function(done)
 			native.file_attach("data", bytes, done)
 		end)
 	end,
@@ -744,8 +799,8 @@ module.files = {
 				return told(bytes)
 			end
 		end
-		return moved(function(done)
-			native.file_receive(handle, to, progress, options and options.path, options and options.size, done)
+		return moved("files.receive", function(done)
+			native.file_receive(handle, to, progress, options and options.path, options and options.size, options and options.replace, done)
 		end, function(settled)
 			given_up = true
 			settled()
@@ -756,8 +811,14 @@ module.files = {
 		if options ~= nil then
 			check_options("files.send", options)
 		end
-		return moved(function(done)
+		return moved("files.send", function(done)
 			native.file_send(handle, from, options and options.progress, done)
+		end)
+	end,
+	send_data = function(handle, bytes, ...)
+		limit("files.send_data", 2, ...)
+		return moved("files.send_data", function(done)
+			native.file_send_data(handle, bytes, done)
 		end)
 	end,
 	safe_name = guarded(native.file_safe_name, "files.safe_name", 1),
@@ -799,6 +860,13 @@ local internal = {
 }
 
 module.task = native.load(native.embedded.task, "task.lua")(internal)
+internal.task = module.task
+internal.null = module.json.null
+internal.regex_new = module.regex.new
+internal.handle = handle
+internal.translated = translated
+module.schema, internal.normalize, internal.verify = native.load(native.embedded.schema, "schema.lua")(internal)
+prepare_serve = native.load(native.embedded.calls, "calls.lua")(internal)
 
 -- ---- the start ----------------------------------------------------------------------------
 

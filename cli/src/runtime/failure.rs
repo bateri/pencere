@@ -87,6 +87,11 @@ impl Failure {
 
     /// The error to raise: the text `guarded` makes a table of.
     pub fn raise(self) -> mlua::Error {
+        mlua::Error::runtime(self.marked())
+    }
+
+    /// The failure as the text `guarded` makes a table of.
+    pub fn marked(&self) -> String {
         let hex: String = self
             .path
             .iter()
@@ -94,7 +99,7 @@ impl Failure {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         let number = |value: Option<String>| value.unwrap_or_default();
-        mlua::Error::runtime(format!(
+        format!(
             "{MARK}{code}{PART}{errno}{PART}{at}{PART}{path}{PART}{has}{PART}{message}",
             code = self.code,
             errno = number(self.errno.map(|errno| errno.to_string())),
@@ -103,7 +108,7 @@ impl Failure {
             has = u8::from(self.path.is_some()),
             // A message is text: what is not is made so.
             message = self.message,
-        ))
+        )
     }
 }
 
@@ -129,13 +134,17 @@ pub fn code_of(error: &io::Error) -> &'static str {
 
 /// A failure of the machine in the words the library has always used: `what: path: why`.
 pub fn machine(what: &str, path: impl AsRef<Path>, why: &io::Error) -> mlua::Error {
+    machine_failure(what, path, why).raise()
+}
+
+/// The same, before it is raised: for a job that tells the loop how it ended.
+pub fn machine_failure(what: &str, path: impl AsRef<Path>, why: &io::Error) -> Failure {
     Failure::new(
         code_of(why),
         format!("{what}: {}: {}", path.as_ref().display(), super::why(why)),
     )
     .path(path)
     .errno(why.raw_os_error())
-    .raise()
 }
 
 #[cfg(test)]

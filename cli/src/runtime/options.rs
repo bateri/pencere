@@ -42,7 +42,7 @@ const HANDOFF: &[&str] = &["argv", "cwd", "env"];
 const WATCH: &[&str] = &["recursive"];
 const REGEX: &[&str] = &["ignore_case", "whole_word"];
 const REMOVE: &[&str] = &["recursive"];
-const RECEIVE: &[&str] = &["path", "progress", "size"];
+const RECEIVE: &[&str] = &["path", "progress", "replace", "size"];
 const SEND: &[&str] = &["progress"];
 
 /// The functions that take an options table, and the keys of each.
@@ -53,6 +53,9 @@ pub const FUNCTIONS: &[(&str, &[&str])] = &[
     ("task.queue", &["concurrency"]),
     ("task.backoff", &["first", "longest", "factor"]),
     ("serve", SERVE),
+    ("serve.call", &["cancel", "lane", "params", "run"]),
+    ("serve.topic", &["params", "run"]),
+    ("subscription.push", &["latest"]),
     ("process.spawn", SPAWN),
     ("process.run", RUN),
     ("handoff", HANDOFF),

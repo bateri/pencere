@@ -38,6 +38,7 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     native.set("os", os::natives(lua, &core.world)?)?;
     native.set("io", io::natives(lua, &core.world)?)?;
     crate::runtime::transfer::natives(lua, core, &native)?;
+    crate::runtime::work::natives(lua, core, &native)?;
     native.set("text", crate::runtime::text::natives(lua)?)?;
     native.set("regex", crate::runtime::pattern::natives(lua)?)?;
     let args = lua.create_table()?;
@@ -158,7 +159,9 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     let hold = Rc::clone(core);
     native.set(
         "handoff",
-        lua.create_function(move |_, spec: Table| crate::runtime::handoff::handoff(&hold, spec))?,
+        lua.create_function(move |_, (spec, done): (Table, Function)| {
+            crate::runtime::handoff::handoff(&hold, spec, done)
+        })?,
     )?;
 
     // ---- processes, standard input and the view -------------------------------------
@@ -175,6 +178,11 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
         lua.create_function(move |_, options: Table| {
             crate::runtime::process::spawn(&hold, options)
         })?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "serving",
+        lua.create_function(move |_, ()| Ok(hold.serve.borrow().is_some()))?,
     )?;
     let hold = Rc::clone(core);
     native.set(

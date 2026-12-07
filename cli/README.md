@@ -225,6 +225,15 @@ and at every wait after, so a `pcall` cannot swallow it, and what it waited for 
 is ended, a part of a file is removed); `task.shield(fn)` runs what must be finished. When `app.lua` returns,
 or the app says `exit`, what is pending is cancelled and waited for, and then the app ends.
 
+An entry of `calls` is a function, or a table that asks for more: `run`, `params` (a `pencere.schema`: what the
+params must be, else the view is answered `bad-params` with where it is wrong and never what was there), `cancel`
+(the handler's task is cancelled when the view gives the call up; `call.cancelled` is set either way) and `lane`
+(the calls of one lane run one after another). An entry of `topics` is a function or `{ run, params }`; its
+handler is cancelled when the subscription ends, and `sub:push(value)` waits while the terminal is behind (the
+app goes on meanwhile) and keeps the order, `sub:push(value, { latest = true })` does not wait and replaces a
+value still waiting, and `sub:close(failure)` ends the subscription from the app's side. The lines a program
+says go to `on_stdout` one at a time, in order, and the program's output is not read while one is handled.
+
 ## The view: a page of the kit, a web page, or both
 
 ```lua
@@ -358,11 +367,12 @@ Sections 8.8 to 8.10; a terminal that opens `lua`). The page gets handles; the p
   draws an image by `"file:" .. handle`, and passes the handle to its program, which calls
   `files.receive(handle, path, { progress = function(bytes) end })`. The file is written beside
   `path` as `.<name>.pencere-part` and renamed at the end; a `progress` that returns `false` gives it
-  up, and a part that is not finished is deleted, ⌃C and a closed view included. The name is the
+  up, and a part that is not finished is deleted, ⌃C and a closed view included. A file that is at `path`
+  is not replaced unless `{ replace = true }` is given (`exists` is raised). The name is the
   person's: `files.safe_name(name)` keeps its last part, with nothing a path could be made of.
 - **Giving a file.** The page asks for the Save panel (`save = { name =, type = }`), is told `saving`
   with the handle of the place the person chose, and passes it on; `files.send(handle, path)` writes
-  the file there.
+  the file there, and `files.send_data(handle, bytes)` writes bytes the app has.
 
 Each waits without holding the loop, and runs once the view is up (in a call of the view, or after
 it). A failure is raised as `{ code =, message = }` (the terminal's `limit`, `gone`, `order`, …;
@@ -447,9 +457,10 @@ status 1 (2 where the question itself failed, 130 for ⌃C). It asks the termina
 `pencere.handoff { "zsh", "-l" }` closes the view, gives the terminal to the program as a shell
 gives it to a command (the screen the person had, the program in the foreground), and when the
 program ends takes the terminal back and shows the view again: the same `serve`, from the files as
-they are then. It gives `{ code, signal }`. It needs a terminal that can close a view at the program's
-request; an editor that opens the person's shell in its pane is the use. The loop waits while the
-program runs.
+they are then. It gives `{ code, signal, view }` (`view`: whether the view is shown again, and where not,
+`reason`). It needs a terminal that can close a view at the program's request; an editor that opens the
+person's shell in its pane is the use. The task that asked waits while the program runs, and the app's
+timers and processes go on; the answer of the call of the view that asked is lost with the view.
 
 Everything an app runs is a coroutine on one thread: a call of the view, a timer, a process's
 output. A function that waits (`process.run`, `time.sleep`, `serve`) suspends only its own, so a

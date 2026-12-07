@@ -107,7 +107,18 @@ fn number(n: f64) -> Result<Json, String> {
 
 /// The Lua value of some JSON.
 pub fn from_json(lua: &Lua, value: &Json) -> mlua::Result<Value> {
+    lua_of(lua, value, false)
+}
+
+/// The Lua value of some JSON that keeps each `null` as `json.null`, for a schema that says which
+/// members may be `null`.
+pub fn from_json_keeping_nulls(lua: &Lua, value: &Json) -> mlua::Result<Value> {
+    lua_of(lua, value, true)
+}
+
+fn lua_of(lua: &Lua, value: &Json, nulls: bool) -> mlua::Result<Value> {
     Ok(match value {
+        Json::Null if nulls => Value::NULL,
         Json::Null => Value::Nil,
         Json::Bool(flag) => Value::Boolean(*flag),
         Json::Number(n) => match n.as_i64() {
@@ -119,14 +130,14 @@ pub fn from_json(lua: &Lua, value: &Json) -> mlua::Result<Value> {
             let table = lua.create_table_with_capacity(items.len(), 0)?;
             for (index, item) in items.iter().enumerate() {
                 // A `null` is nothing, a hole in the list: the items after it keep their places.
-                table.raw_set(index + 1, from_json(lua, item)?)?;
+                table.raw_set(index + 1, lua_of(lua, item, nulls)?)?;
             }
             Value::Table(table)
         }
         Json::Object(members) => {
             let table = lua.create_table_with_capacity(0, members.len())?;
             for (key, item) in members {
-                table.raw_set(key.as_str(), from_json(lua, item)?)?;
+                table.raw_set(key.as_str(), lua_of(lua, item, nulls)?)?;
             }
             if members.is_empty() {
                 table.set_metatable(Some(object_marker(lua)?))?;

@@ -64,6 +64,13 @@ pub enum Event {
         id: u64,
         result: super::transfer::Ended,
     },
+    /// A job that ran off the loop is over.
+    Work {
+        id: u64,
+        ended: super::work::Ended,
+    },
+    /// The view gave up a call whose handler asked to hear of it.
+    CallCancelled(u64),
 }
 
 /// A pipe a thread writes a byte into to wake the loop that polls the other end.

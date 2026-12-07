@@ -84,6 +84,7 @@ local time = {}
 local files = {}
 local app = {}
 local task = {}
+local schema = {}
 pencere.fs = fs
 pencere.path = path
 pencere.env = env
@@ -98,6 +99,7 @@ pencere.time = time
 pencere.files = files
 pencere.app = app
 pencere.task = task
+pencere.schema = schema
 
 -- ---- task ------------------------------------------------------------------------------------
 
@@ -232,6 +234,81 @@ function task.backoff(options: TaskBackoffOptions?): Backoff
 	return nothing
 end
 
+-- ---- schema ----------------------------------------------------------------------------------
+
+export type SchemaStringOptions = { min: number?, max: number?, pattern: string? }
+export type SchemaNumberOptions = { min: number?, max: number? }
+export type SchemaArrayOptions = { min: number?, max: number? }
+export type SchemaObjectOptions = { strict: boolean? }
+export type SchemaMapOptions = { max: number? }
+
+--- Text; `min` and `max` count characters, and `pattern` is the text of a `regex` pattern the value
+--- must have a match of.
+function schema.string(options: SchemaStringOptions?): Schema
+	return nothing
+end
+
+--- A whole number.
+function schema.integer(options: SchemaNumberOptions?): Schema
+	return nothing
+end
+
+function schema.number(options: SchemaNumberOptions?): Schema
+	return nothing
+end
+
+--- `true` or `false`.
+schema.boolean = {} :: Schema
+
+--- Anything.
+schema.any = {} :: Schema
+
+--- One of the values listed.
+function schema.enum(values: { any }): Schema
+	return nothing
+end
+
+function schema.array(item: Schema | (() -> Schema), options: SchemaArrayOptions?): Schema
+	return nothing
+end
+
+--- A table with the members listed; one that is not listed is not allowed unless `strict` is false.
+function schema.object(members: { [string]: Schema | (() -> Schema) }, options: SchemaObjectOptions?): Schema
+	return nothing
+end
+
+--- A table of any names whose values are all as `value` says.
+function schema.map(value: Schema | (() -> Schema), options: SchemaMapOptions?): Schema
+	return nothing
+end
+
+--- A member that may be absent.
+function schema.optional(inner: Schema | (() -> Schema)): Schema
+	return nothing
+end
+
+--- A value that may be `json.null`, which is then kept as it is: elsewhere a `null` is absent.
+function schema.nullable(inner: Schema | (() -> Schema)): Schema
+	return nothing
+end
+
+--- A value that is any one of the schemas.
+function schema.one_of(list: { Schema | (() -> Schema) }): Schema
+	return nothing
+end
+
+--- A value that is as `inner` says and for which `test` gives true, or false and the words of why.
+function schema.where(inner: Schema | (() -> Schema), test: (value: any) -> (boolean, string?)): Schema
+	return nothing
+end
+
+--- The value, if it is as the schema says; or raises `bad-params`, whose message says where it is wrong
+--- (`ids.0`) and never what was there.
+--- @error Failure -- `bad-params`
+function schema.check(s: Schema | (() -> Schema), value: any): any
+	return nothing
+end
+
 -- ---- the app ---------------------------------------------------------------------------------
 
 --- The name of the app, as it was started.
@@ -295,19 +372,62 @@ export type Host = {
 --- What a call of the view is given, besides its parameters.
 export type Call = {
 	method: string,
+	--- Whether the view gave the call up (or is over). The handler of a call that is `cancel = true` is
+	--- cancelled as well.
 	cancelled: boolean,
 	--- Tells the view how far the call is, with a note.
 	progress: (self: Call, done: number, total: number?, note: string?) -> (),
+	--- Runs the function when the view gives the call up (at once, if it has).
+	on_cancel: (self: Call, hook: () -> ()) -> (),
+}
+
+export type SubscriptionPushOptions = {
+	--- Does not wait for the terminal, and replaces a value that is still waiting to go: for what
+	--- is only worth its latest value (a position, a progress).
+	latest: boolean?,
 }
 
 --- What a topic of the view is given: the subscription it feeds.
 export type Subscription = {
 	topic: string,
+	--- Whether the view ended the subscription (or is over).
 	cancelled: boolean,
-	--- Sends the view a value; whether it was sent. Waits while the terminal catches up.
-	push: (self: Subscription, value: any) -> boolean,
+	--- Sends the view a value, in the order of the pushes, and returns whether it was sent: `false`
+	--- once the subscription is over. Waits while the terminal is behind (the app goes on with other
+	--- work meanwhile); `latest` does not wait. A value the terminal does not take in one message
+	--- raises `too-large`.
+	--- @yields
+	--- @error Failure -- `too-large`, `invalid`
+	push: (self: Subscription, value: any, options: SubscriptionPushOptions?) -> boolean,
+	--- Ends the subscription from the app's side: the view is told with the failure, `ended` where
+	--- there is none, and nothing more is pushed.
+	close: (self: Subscription, failure: { code: string, message: string? }?) -> (),
 	--- Runs the function when the subscription ends: the view cancelled it, or is over.
 	on_end: (self: Subscription, cleanup: () -> ()) -> (),
+}
+
+--- A schema: what a value must be, made by the constructors of `schema`.
+export type Schema = { kind: string }
+
+--- What a call of the view is, besides a function: the handler and what is asked of the call.
+export type ServeCallOptions = {
+	--- The handler, given the checked parameters and the call.
+	run: (params: any, call: Call) -> any,
+	--- What the parameters must be: the view whose call is not so is answered `bad-params`, with where
+	--- it is wrong and never what was there. A `null` is absent unless the schema says `nullable`.
+	params: Schema | (() -> Schema) | nil,
+	--- The handler's task is cancelled when the view gives the call up. Default false: it runs to its end.
+	cancel: boolean?,
+	--- The calls of one lane run one after another, in the order the view made them.
+	lane: string?,
+}
+
+--- What a topic of the view is, besides a function.
+export type ServeTopicOptions = {
+	--- The handler, given the checked parameters and the subscription; it is cancelled when the
+	--- subscription ends.
+	run: (params: any, subscription: Subscription) -> (),
+	params: Schema | (() -> Schema) | nil,
 }
 
 export type ServeOptions = {
@@ -316,7 +436,7 @@ export type ServeOptions = {
 	--- The directory of the assets of the page.
 	assets: string?,
 	--- What the view may ask, by name: a value, or `error({ code =, message = })`.
-	calls: { [string]: (params: any, call: Call) -> any }?,
+	calls: { [string]: ((params: any, call: Call) -> any) | ServeCallOptions }?,
 	--- Runs, once the terminal is the shell's again, where the view cannot be shown: the app's text.
 	fallback: ((outcome: ServeOutcome) -> ())?,
 	--- For a program in a pipeline: the view is shown on the controlling terminal, and stdin and
@@ -339,7 +459,7 @@ export type ServeOptions = {
 	--- The title of the view.
 	title: string?,
 	--- What the view may subscribe to, by name.
-	topics: { [string]: (params: any, subscription: Subscription) -> () }?,
+	topics: { [string]: ((params: any, subscription: Subscription) -> ()) | ServeTopicOptions }?,
 	--- Draw the page as pictures in the terminal the app was started in where it speaks the Kitty
 	--- graphics protocol. Default true; `false` keeps it from that.
 	tui: boolean?,
@@ -380,8 +500,8 @@ function pencere.serve(options: ServeOptions): ServeOutcome
 end
 
 --- Ends the view the app is showing, from the app's side; `serve` then returns, with `ended` being
---- `"program"`. Whether there was a view to close. Ask for it after the answer of the call that
---- decided it has gone (`time.after(0, …)`), or the page's own answer is lost with the view.
+--- `"program"`. Whether there was a view to close. Asked in a call of the view, it is done once that
+--- call's answer has gone, so that the answer reaches the page.
 function pencere.close_view(): boolean
 	return false
 end
@@ -403,15 +523,20 @@ export type HandoffOptions = {
 export type HandoffResult = {
 	code: number?,
 	signal: string?,
+	--- Whether the view is shown again.
+	view: boolean,
+	--- Where not `view`: why (`"timeout"`, `"failed"`, `"interrupted"`, …).
+	reason: string?,
 }
 
 --- Gives the terminal to a program and takes it back when it ends: the view is closed, the program
 --- runs in the foreground as a shell runs a command, and then the same `serve` shows its view again.
---- With no view up the program runs all the same.
---- @blocks
+--- With no view up the program runs all the same. The task that asked waits, and the app goes on.
+--- @yields
 --- @param argv The program and its arguments, or the options with `argv` in them.
---- @error Failure -- `not-found`, `denied`, `io`
---- @error string -- the terminal cannot close a view for the program
+--- @error Failure -- `not-found`, `denied`, `io` where the program could not run; `unsupported` where
+--- the terminal cannot close a view for the program; `busy` where it is lent already or the view cannot
+--- be closed now
 function pencere.handoff(argv: { string } | HandoffOptions): HandoffResult
 	return nothing
 end
@@ -419,6 +544,8 @@ end
 -- ---- files beside the view's bundle ----------------------------------------------------------
 
 export type FilesReceiveOptions = {
+	--- Replace what is at `to`. Without it a file there raises `exists`.
+	replace: boolean?,
 	--- Where the terminal handed the page the file (a program on the person's machine): the file is
 	--- copied from there, and no byte of it crosses the terminal. Needs `size`.
 	path: string?,
@@ -455,7 +582,7 @@ function files.detach(name: string) end
 --- returns its size. It is written beside `to` and given its name at the end; a part that is not
 --- finished is deleted. Make `to` of `files.safe_name`.
 --- @yields
---- @error Failure -- the terminal's own code, `ended`, `io`
+--- @error Failure -- the terminal's own code, `ended`, `io`, `exists`
 function files.receive(handle: any, to: string, options: FilesReceiveOptions?): number
 	return nothing
 end
@@ -465,6 +592,14 @@ end
 --- @yields
 --- @error Failure -- the terminal's own code, `ended`, `io`
 function files.send(handle: any, from: string, options: FilesSendOptions?): number
+	return nothing
+end
+
+--- Writes the bytes to the place the person chose in the Save panel, and returns their count once the
+--- terminal has saved them.
+--- @yields
+--- @error Failure -- the terminal's own code, `ended`, `io`
+function files.send_data(handle: any, bytes: string): number
 	return nothing
 end
 
