@@ -52,7 +52,12 @@ pub struct Cancel {
     told: Arc<AtomicBool>,
     queue: Arc<Mutex<VecDeque<Progress>>>,
     loop_of: Option<(Events, u64)>,
+    /// What is to be done when the job is not wanted any more (a thing that is in a call that does not
+    /// look at the flag, and is ended from outside).
+    hooks: Arc<Mutex<Vec<Hook>>>,
 }
+
+type Hook = Box<dyn FnOnce() + Send>;
 
 /// How many pieces a job may have handed over that the loop has not taken yet.
 const AHEAD: usize = 8;
@@ -65,6 +70,32 @@ impl Cancel {
             told: Arc::default(),
             queue: Arc::default(),
             loop_of: Some((events, id)),
+            hooks: Arc::default(),
+        }
+    }
+
+    /// Runs `hook` once, as the job stops being wanted (at once if it is not wanted already): the
+    /// way to end what is held in a call that does not look at the flag, as a database's statement
+    /// that is interrupted. It runs on the thread that gives the job up; it is not run if the job
+    /// ends first and the one who set it has no more use for it (it must check).
+    pub fn on_unwanted(&self, hook: impl FnOnce() + Send + 'static) {
+        if self.why().is_some() {
+            hook();
+            return;
+        }
+        self.hooks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Box::new(hook));
+        if self.why().is_some() {
+            self.fire();
+        }
+    }
+
+    fn fire(&self) {
+        let hooks = std::mem::take(&mut *self.hooks.lock().unwrap_or_else(PoisonError::into_inner));
+        for hook in hooks {
+            hook();
         }
     }
 
@@ -79,15 +110,23 @@ impl Cancel {
     }
 
     fn raise(&self) {
-        let _ = self
+        let raised = self
             .state
-            .compare_exchange(WANTED, CANCELLED, Ordering::SeqCst, Ordering::SeqCst);
+            .compare_exchange(WANTED, CANCELLED, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok();
+        if raised {
+            self.fire();
+        }
     }
 
     fn stop(&self) {
-        let _ = self
+        let stopped = self
             .state
-            .compare_exchange(WANTED, STOPPED, Ordering::SeqCst, Ordering::SeqCst);
+            .compare_exchange(WANTED, STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok();
+        if stopped {
+            self.fire();
+        }
     }
 
     /// Says how far the job has got: the app's `progress` is told the latest of what was said.

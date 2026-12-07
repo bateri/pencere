@@ -1,7 +1,7 @@
 //! What goes wrong on the machine, as a failure that has a kind.
 //!
 //! A function of the library that fails raises a table, `{ code =, message =, path =?, errno =?,
-//! at =? }`, whose `tostring` is the message. Rust cannot throw a table through the interpreter, so
+//! at =?, kind =? }`, whose `tostring` is the message. Rust cannot throw a table through the interpreter, so
 //! the failure leaves the function as a text that carries its parts, and the wrapper every function
 //! of the module is given (`guarded`, in the prelude) makes the table of it. The codes are a closed
 //! list, `CODES`.
@@ -41,6 +41,8 @@ pub const CODES: &[&str] = &[
     "ended",
     "bad-params",
     "internal",
+    // a slice's own
+    "database",
 ];
 
 /// A failure of the library: what is raised, before it is a table.
@@ -50,6 +52,7 @@ pub struct Failure {
     path: Option<Vec<u8>>,
     errno: Option<i32>,
     at: Option<usize>,
+    kind: Option<String>,
 }
 
 impl Failure {
@@ -61,6 +64,7 @@ impl Failure {
             path: None,
             errno: None,
             at: None,
+            kind: None,
         }
     }
 
@@ -85,6 +89,14 @@ impl Failure {
         self
     }
 
+    /// What kind of the code's failure it is, in a word of the one that raises it (a database says
+    /// `constraint` or `readonly`).
+    #[must_use]
+    pub fn kind(mut self, kind: impl Into<String>) -> Self {
+        self.kind = Some(kind.into());
+        self
+    }
+
     /// The error to raise: the text `guarded` makes a table of.
     pub fn raise(self) -> mlua::Error {
         mlua::Error::runtime(self.marked())
@@ -100,12 +112,13 @@ impl Failure {
             .collect();
         let number = |value: Option<String>| value.unwrap_or_default();
         format!(
-            "{MARK}{code}{PART}{errno}{PART}{at}{PART}{path}{PART}{has}{PART}{message}",
+            "{MARK}{code}{PART}{errno}{PART}{at}{PART}{path}{PART}{has}{PART}{kind}{PART}{message}",
             code = self.code,
             errno = number(self.errno.map(|errno| errno.to_string())),
             at = number(self.at.map(|at| at.to_string())),
             path = hex,
             has = u8::from(self.path.is_some()),
+            kind = self.kind.as_deref().unwrap_or_default(),
             // A message is text: what is not is made so.
             message = self.message,
         )

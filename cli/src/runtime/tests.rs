@@ -1298,6 +1298,7 @@ const TABLE_HANDLES: &[(&str, &str)] = &[
     ("Backoff", "pencere.task.backoff()"),
     ("Pattern", r#"pencere.regex.new("a")"#),
     ("Hasher", r#"pencere.hash.new("sha256")"#),
+    ("Db", r#"pencere.sqlite.open(":memory:")"#),
     (
         "Doc",
         r#"pencere.pdf.open({ data = "%PDF-1.0\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/MediaBox[0 0 3 3]/Parent 2 0 R>>endobj\ntrailer<</Root 1 0 R>>" })"#,
@@ -3740,6 +3741,182 @@ fn a_picture_is_told_and_thumbnailed_and_a_document_gives_its_pages_and_text_whi
         lines
             .get(13)
             .is_some_and(|line| line.contains("`depth` is not an option")),
+        "{printed}"
+    );
+}
+
+#[test]
+fn what_is_written_to_a_database_is_read_back_whole_null_and_blob_and_a_number_past_what_lua_holds()
+{
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local sqlite = pencere.sqlite
+        local db = sqlite.open(":memory:")
+        db:exec("create table t (id integer primary key, name text, big integer, price real, data blob, note text)")
+        local made = db:run("insert into t (name, big, price, data, note) values (?, ?, ?, ?, ?)",
+            { "ann", "9007199254740993", 2.5, sqlite.blob("\0\1\255"), sqlite.null })
+        print(made.changes, made.last_id)
+        db:run("insert into t (name, big, price, data, note) values (:name, @big, $price, :data, :note)",
+            { name = "bob", big = 7, price = 3, data = sqlite.blob(""), note = "x" })
+        local result = db:run("select * from t order by id", nil, { kinds = true })
+        print(#result.columns, result.columns[1].name, result.columns[1].type, result.columns[3].type)
+        local row = result.rows[1]
+        print(row[2], row[3], type(row[3]), row[4], #row[5], row[5] == "\0\1\255", row[6] == sqlite.null)
+        print(result.kinds[1][1], result.kinds[1][3], result.kinds[1][4], result.kinds[1][5], result.kinds[1][6])
+        print(result.rows[2][3], type(result.rows[2][3]), result.cut)
+        local cut = db:run("select * from t", nil, { max_rows = 1 })
+        print(#cut.rows, cut.cut)
+        local calc = db:run("select 1 + 1 as two, 'x'")
+        print(calc.columns[1].type, calc.rows[1][1], calc.changes)
+        print(sqlite.version:match("^%d+%.%d+%.%d+") ~= nil)
+        print(pencere.json.encode(db:run("select null as n").rows))
+        db:close()
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(
+        lines.get(..9),
+        Some(
+            &[
+                "1\t1",
+                "6\tid\tINTEGER\tINTEGER",
+                "ann\t9007199254740993\tstring\t2.5\t3\ttrue\ttrue",
+                "integer\tinteger\treal\tblob\tnull",
+                "7\tnumber\tfalse",
+                "1\ttrue",
+                "nil\t2\t0",
+                "true",
+                "[[null]]",
+            ][..]
+        ),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_database_that_fails_says_where_and_how_and_a_file_is_opened_as_asked() {
+    let dir = directory("sqlite");
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local sqlite = pencere.sqlite
+        local dir = "{dir}"
+        local function failed(fn, ...)
+            local ok, err = pcall(fn, ...)
+            return err
+        end
+        local db = sqlite.open(":memory:")
+        db:exec("create table u (id integer primary key, name text unique)")
+        local syntax = failed(db.run, db, "selec 1")
+        print(syntax.code, syntax.kind, syntax.at)
+        db:run("insert into u (name) values (?)", {{ "a" }})
+        local again = failed(db.run, db, "insert into u (name) values (?)", {{ "a" }})
+        print(again.code, again.kind)
+        print(failed(db.run, db, "select ?", {{ 1, 2 }}).kind, failed(db.run, db, "select :a", {{ b = 1 }}).kind)
+        print(failed(db.run, db, "select 1; select 2").kind)
+        db:exec("insert into u (name) values ('c'); insert into u (name) values ('d')")
+        print(#db:run("select * from u").rows)
+        print(failed(db.run, db, "select ?", {{ "\255" }}).code)
+        print(failed(db.run, db, "select ?", {{ true }}))
+        print(failed(db.run, db, "select 1", nil, {{ rows = 1 }}))
+        db:close()
+        print(failed(db.run, db, "select 1").code)
+
+        local file = sqlite.open(dir .. "/data.db")
+        file:exec("create table k (v)")
+        file:run("insert into k values (1)")
+        file:close()
+        local readonly = sqlite.open(dir .. "/data.db", {{ read_only = true }})
+        print(#readonly:run("select * from k").rows, failed(readonly.run, readonly, "insert into k values (2)").kind)
+        readonly:close()
+        print(failed(sqlite.open, dir .. "/none.db", {{ create = false }}).code)
+        print(failed(sqlite.open, dir).kind)
+        print(failed(sqlite.open, dir .. "/data.db", {{ busy = -1 }}))
+        "#,
+        dir = dir.display(),
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(
+        lines.get(..7),
+        Some(
+            &[
+                "database\tsyntax\t1",
+                "database\tconstraint",
+                "bind\tbind",
+                "multiple",
+                "3",
+                "invalid",
+                "db:run: a parameter is a number, a text, `sqlite.blob(bytes)` or `sqlite.null`",
+            ][..]
+        ),
+        "{printed}"
+    );
+    assert!(
+        lines
+            .get(7)
+            .is_some_and(|line| line.contains("`rows` is not an option")),
+        "{printed}"
+    );
+    assert_eq!(
+        lines.get(8..13),
+        Some(
+            &[
+                "invalid",
+                "1\treadonly",
+                "not-found",
+                "cantopen",
+                "sqlite.open: busy is seconds, from 0 to 3600",
+            ][..]
+        ),
+        "{printed}"
+    );
+}
+
+#[test]
+fn what_is_asked_of_one_database_runs_in_order_and_a_statement_is_ended_where_its_task_is_given_up()
+{
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local sqlite, task, time = pencere.sqlite, pencere.task, pencere.time
+        local db = sqlite.open(":memory:")
+        db:exec("create table log (n integer)")
+        local jobs = {}
+        for n = 1, 20 do
+            jobs[n] = function() db:run("insert into log values (?)", { n }) end
+        end
+        task.all(jobs)
+        local rows = db:run("select n from log").rows
+        local ordered = #rows == 20
+        for n = 1, 20 do ordered = ordered and rows[n][1] == n end
+        print(ordered)
+
+        local forever = "with recursive c(x) as (select 1 union all select x + 1 from c where x < 1000000000000) select count(*) from c"
+        local ticks = 0
+        local timer = time.every(0.005, function() ticks = ticks + 1 end)
+        local ok, err = pcall(task.timeout, 0.2, db.run, db, forever)
+        timer:stop()
+        print(ok, err.code, ticks > 0)
+        print(db:run("select 41 + 1").rows[1][1], #db:run("select n from log").rows)
+
+        local kind
+        task.all({
+            function()
+                local ok, err = pcall(db.run, db, forever)
+                kind = err.kind
+            end,
+            function()
+                time.sleep(0.05)
+                db:interrupt()
+            end,
+        })
+        print(kind, db:run("select 1").rows[1][1])
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed.lines().collect::<Vec<_>>(),
+        ["true", "false\ttimeout\ttrue", "42\t20", "interrupted\t1"],
         "{printed}"
     );
 }

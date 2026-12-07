@@ -107,6 +107,8 @@ pub const FUNCTIONS: &[(&str, &[&str])] = &[
     ("gzip.decode", &["max"]),
     ("image.thumbnail", &["height", "page", "width"]),
     ("doc.text", &["max_glyphs", "seconds"]),
+    ("sqlite.open", &["busy", "create", "read_only"]),
+    ("db.run", &["kinds", "max_rows"]),
     ("io.read_line", &["secret"]),
     ("app.dir", &["make"]),
     ("files.receive", RECEIVE),

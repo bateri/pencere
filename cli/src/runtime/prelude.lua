@@ -357,15 +357,16 @@ local function translated(err, name)
 	local text = (string.gsub(tostring(err), "\nstack traceback:.*$", ""))
 	local from = string.find(text, FAILURE_MARK, 1, true)
 	if from then
-		local code, errno, at, hex, has, message = string.match(
+		local code, errno, at, hex, has, kind, message = string.match(
 			text,
-			"^([^\1]*)\1([^\1]*)\1([^\1]*)\1([^\1]*)\1([^\1]*)\1(.*)$",
+			"^([^\1]*)\1([^\1]*)\1([^\1]*)\1([^\1]*)\1([^\1]*)\1([^\1]*)\1(.*)$",
 			from + #FAILURE_MARK
 		)
 		return failure_of(code, message, {
 			errno = tonumber(errno),
 			at = tonumber(at),
 			path = has == "1" and unhex(hex) or nil,
+			kind = kind ~= "" and kind or nil,
 		})
 	end
 	text = (string.gsub(text, "^runtime error: ", ""))
@@ -583,13 +584,13 @@ module.image = {
 	thumbnail = waiting("image.thumbnail", 2, native.image.thumbnail),
 }
 do
-	local open = guarded(native.pdf.open, "pdf.open", 1)
+	local open = guarded(native.pdf.open, "pdf.open", 1, 3)
 	module.pdf = {
 		open = function(...)
 			local raw = open(...)
 			local pages = waiting("pdf.open", 0, function(done)
 				return raw:opening(done)
-			end)()
+			end, 3)()
 			local doc = handle(raw, "doc", { "close" })
 			doc.pages = pages
 			local text = waiting("doc:text", 2, function(done, ...)
@@ -599,6 +600,32 @@ do
 				return text(...)
 			end
 			return doc
+		end,
+	}
+end
+-- sqlite.open waits (the file is opened off the loop) and gives a database: `run`, `exec` and `close` wait,
+-- one after the other in the order they were asked, and `interrupt` ends the statement that is running.
+do
+	local open = guarded(native.sqlite.open, "sqlite.open", 2, 3)
+	module.sqlite = {
+		version = native.sqlite.version,
+		null = native.sqlite.null,
+		blob = guarded(native.sqlite.blob, "sqlite.blob", 1),
+		open = function(...)
+			local raw = open(...)
+			waiting("sqlite.open", 0, function(done)
+				return raw:opening(done)
+			end, 3)()
+			local db = handle(raw, "db", { "interrupt" })
+			for method, most in pairs({ run = 3, exec = 1, close = 0 }) do
+				local call = waiting("db:" .. method, most, function(done, ...)
+					return raw[method](raw, done, ...)
+				end, 3)
+				db[method] = function(_, ...)
+					return call(...)
+				end
+			end
+			return db
 		end,
 	}
 end

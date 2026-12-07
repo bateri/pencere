@@ -55,6 +55,7 @@ export type Code =
 	| "ended"
 	| "bad-params"
 	| "internal"
+	| "database"
 
 --- What is raised where a function fails on the machine. `tostring` of it is `message`.
 export type Failure = {
@@ -64,8 +65,11 @@ export type Failure = {
 	path: string?,
 	--- What the system said, where it said a number.
 	errno: number?,
-	--- The byte of a text at which it could not be read (`json.decode`, `regex.new`).
+	--- The byte of a text at which it could not be read (`json.decode`, `regex.new`, an SQL statement; from 1).
 	at: number?,
+	--- What kind of the code it is, where the code has kinds: of `database`, a word as `syntax`,
+	--- `constraint`, `readonly`, `busy`, `interrupted`, `cantopen`, `bind`, `error` (see `sqlite`).
+	kind: string?,
 }
 
 local nothing: any = nil
@@ -83,6 +87,7 @@ local random = {}
 local gzip = {}
 local image = {}
 local pdf = {}
+local sqlite = {}
 local url = {}
 local io = {}
 local text = {}
@@ -105,6 +110,7 @@ pencere.random = random
 pencere.gzip = gzip
 pencere.image = image
 pencere.pdf = pdf
+pencere.sqlite = sqlite
 pencere.url = url
 pencere.io = io
 pencere.text = text
@@ -1617,6 +1623,96 @@ export type Doc = {
 --- @yields
 --- @error Failure -- `not-found`, `denied`, `is-a-directory`, `unsupported` (not a PDF), `invalid`, `too-large`, `io`, `cancelled`
 function pdf.open(source: PictureSource): Doc
+	return nothing
+end
+
+-- ---- sqlite ----------------------------------------------------------------------------------
+
+--- A value for `sqlite.blob`, which binds it as a blob and not as text.
+export type Blob = typeof(setmetatable({}, {} :: { __type: "sqlite.blob" }))
+
+--- What SQLite stores. A `NULL` is `sqlite.null` (a list cannot hold a nil); an integer or a real is a
+--- number, and a whole number a number cannot hold exactly (past 2^53) is its digits, as text; text and a
+--- blob are strings.
+export type SqlValue = number | string | Null | Blob
+
+--- The version of SQLite the runner has in it, as `"3.51.1"`: the same on every machine.
+sqlite.version = ""
+
+--- The `NULL` of a database, in a row and as a parameter; the value `json.null` is.
+sqlite.null = (0 :: any) :: Null
+
+--- The bytes as a blob, to be bound as a parameter (a string binds as text and must be UTF-8).
+function sqlite.blob(bytes: string): Blob
+	return nothing
+end
+
+export type SqliteOpenOptions = {
+	--- Open the file to read only; a statement that writes fails with kind `readonly`. Default false.
+	read_only: boolean?,
+	--- Make the file where it is not. Default true; false and no file is `not-found`.
+	create: boolean?,
+	--- How many seconds a statement waits for another connection's lock before it fails with kind
+	--- `busy`: from 0 to 3600, default 5.
+	busy: number?,
+}
+
+export type DbRunOptions = {
+	--- The most rows the result holds (the others are left, and `cut` says so). Default 100000.
+	max_rows: number?,
+	--- Also say what SQLite holds in each value (`"null"`, `"integer"`, `"real"`, `"text"` or `"blob"`),
+	--- in `kinds`, a list of rows as `rows` is. Default false.
+	kinds: boolean?,
+}
+
+--- A column of a result: its name, and the type its table declared for it (none for an expression).
+export type DbColumn = {
+	name: string,
+	type: string?,
+}
+
+--- What a statement gave: the `columns` and the `rows` (a list of values for each, in the order of the
+--- columns), what it `changed` and the `last_id` that was inserted (for a statement that writes; 0 for
+--- one that reads), and whether `cut` the rows short of `max_rows`.
+export type DbResult = {
+	columns: { DbColumn },
+	rows: { { SqlValue } },
+	kinds: { { string } }?,
+	changes: number,
+	last_id: number,
+	cut: boolean,
+}
+
+--- A database that is open. What two tasks ask of it runs one after the other, in the order it was asked.
+--- A statement is ended where the task that waits for it is given up (`task.timeout`, `task.cancel`): it
+--- fails, and the database is as it was and can be used. A failure of SQLite is `{ code = "database",
+--- message, at?, kind }`: `kind` is one of `syntax` (`at` is the byte of the statement, from 1),
+--- `constraint`, `readonly`, `busy`, `locked`, `interrupted`, `cantopen`, `corrupt`, `notadb`, `full`,
+--- `bind` (parameters that are not the statement's), `multiple` (more than one statement: use `exec`),
+--- `empty` or `error`.
+export type Db = {
+	--- Runs one statement. `params` is a list for `?` or a table of names for `:name`, `@name` and
+	--- `$name` (the sign may be left out). Off the loop.
+	--- @yields
+	--- @error Failure -- `database`, `invalid` (the database is closed), `cancelled`, `timeout`
+	--- @error string -- a parameter that is not a number, a text, a blob or `sqlite.null`
+	run: (self: Db, sql: string, params: ({ SqlValue } | { [string]: SqlValue })?, options: DbRunOptions?) -> DbResult,
+	--- Runs several statements, one after the other, and gives nothing; the ones before a failure have been run.
+	--- @yields
+	--- @error Failure -- `database`, `invalid` (the database is closed), `cancelled`, `timeout`
+	exec: (self: Db, sql: string) -> (),
+	--- Ends the statement that is running, from any task; it fails with kind `interrupted`. The database stays.
+	interrupt: (self: Db) -> (),
+	--- Closes it, after what was asked before. A statement after it is `invalid`.
+	--- @yields
+	close: (self: Db) -> (),
+}
+
+--- Opens the database in the file at `path` (made if there is none, unless `create` is false), or one
+--- in memory (`":memory:"`) that is gone with the last of its handles. The file is opened off the loop.
+--- @yields
+--- @error Failure -- `not-found` (no file and `create = false`), `denied`, `database` (not a database, a directory, no room), `cancelled`
+function sqlite.open(path: string, options: SqliteOpenOptions?): Db
 	return nothing
 end
 

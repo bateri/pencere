@@ -18,6 +18,7 @@ mod os;
 mod path;
 mod pdf;
 mod process;
+mod sqlite;
 mod time;
 mod trash;
 mod tree;
@@ -45,6 +46,7 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     native.set("hash", hash::natives(lua, core)?)?;
     native.set("image", image::natives(lua, core)?)?;
     native.set("pdf", pdf::natives(lua, core)?)?;
+    native.set("sqlite", sqlite::natives(lua, core)?)?;
     native.set("os", os::natives(lua, &core.world)?)?;
     native.set("io", io::natives(lua, core)?)?;
     crate::runtime::transfer::natives(lua, core, &native)?;

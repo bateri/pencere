@@ -43,6 +43,11 @@ pencere-host = { path = "../host/rust", version = "0.4.1" }
 # crate the kit reads the pictures of a page with, so that a thumbnail is taken or refused as the
 # page's picture is. It reads bytes and links no part of the kit (`make audit`).
 pencere-images = { path = "../kit/images", version = "0.4.1" }
+# SQLite, compiled into the binary from the sources the crate carries (`bundled`): the runner needs no
+# library of the machine, a binary of a Linux that has none (static musl) runs as well, and every machine
+# has the same version. No loadable extension: the build leaves that out, and a program cannot make the
+# database load code. `column_decltype` gives a column the type its table declared (no crate is added by it).
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "column_decltype"] }
 # The terminal's own screen for the app's page (feature `terminal`). Neither the code generator nor
 # anything else the page's interpreter needs at run time is in it: the interpreter is compiled by the
 # build (`precompile`), and a PDF in a page is read (`pdf`) because the runner does not know what an
