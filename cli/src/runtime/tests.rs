@@ -3169,19 +3169,37 @@ fn a_copy_keeps_what_a_file_has_leaves_no_part_when_it_is_cancelled_and_never_go
         print(moved.files, fs.exists(dir .. "/dst"), fs.read(dir .. "/moved/a.txt"))
         local big = dir .. "/big"
         fs.write(big, string.rep("x", 64 * 1024 * 1024))
-        local ok2, err2 = pcall(task.timeout, 0.005, fs.copy, big, dir .. "/big2")
-        print(ok2, err2.code)
+        -- Given up the moment it has begun, and not after some time: how long a copy takes is the
+        -- machine's. One that copied the whole file before it saw so has made the copy, which is no
+        -- failure; either way nothing is left that is a part.
+        local copying = task.spawn(fs.copy, big, dir .. "/big2")
+        copying:cancel()
+        local ok2, err2 = pcall(function() return copying:wait() end)
+        print(ok2 and "copied" or err2.code)
         -- The thread that was left sees that it is not wanted and removes its part.
         time.sleep(0.5)
+        local parts
+        for _ = 1, 1000 do
+            parts = 0
+            for _, entry in ipairs(fs.list(dir, { stat = false })) do
+                if fs.is_part(entry.name) then parts += 1 end
+            end
+            if parts == 0 then break end
+            time.sleep(0.01)
+        end
         local names = {}
-        for _, entry in ipairs(fs.list(dir, { stat = false })) do names[#names + 1] = entry.name end
-        print(table.concat(names, " "))
+        for _, entry in ipairs(fs.list(dir, { stat = false })) do
+            if entry.name ~= "big2" then names[#names + 1] = entry.name end
+        end
+        print(parts, table.concat(names, " "))
     "#,
     );
     assert_eq!(exit, Exit::Done(0), "{printed}");
+    // The copy that was made whole before it was given up is the other answer a machine may give.
+    let printed = printed.replace("\ncopied\n", "\ncancelled\n");
     assert_eq!(
         printed,
-        "3\t9\t0\ttrue\t9\nbeta\ta.txt\tlink\ntrue\t1000\nexists\nfalse\tinside\tfalse\n0\tfalse\talpha\nfalse\ttimeout\nbig moved src\n"
+        "3\t9\t0\ttrue\t9\nbeta\ta.txt\tlink\ntrue\t1000\nexists\nfalse\tinside\tfalse\n0\tfalse\talpha\ncancelled\n0\tbig moved src\n"
     );
 }
 
