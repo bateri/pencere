@@ -35,22 +35,12 @@ wasmtime = { version = "38", default-features = false, features = [
     "runtime", "component-model", "std", "gc", "gc-drc",
 ] }
 
-# The decoders of the images a page shows (`images`): PNG, JPEG, SVG and PDF, each a library in
-# Rust, linked by this crate alone, so that every terminal that shows these pages takes the same
-# formats and the same limits. All of them are MIT, Apache-2.0, BSD, Zlib or Unicode-3.0 (see the
-# changelog).
-# The SVG renderer is built with neither text nor raster images nor compressed files: an
-# SVG draws shapes, and reads nothing of the machine it is drawn on. The PDF renderer is built
-# with the substitutes for the fourteen fonts a PDF need not carry (`embed-fonts`: the crate
-# holds them, and no font of the machine is read) and with the predefined CMaps (`embed-cmaps`)
-# that most Chinese, Japanese and Korean text is read through.
-png = "0.18"
-# The JPEG decoder's vector code (`x86`, `neon`) is named, as the PDF reader's libraries ask for it
-# too: a build with no PDF reader (`pdf` off) decodes a JPEG with the same code as one with it.
-zune-jpeg = { version = "0.5.15", default-features = false, features = ["std", "x86", "neon"] }
-zune-core = { version = "0.5", default-features = false, features = ["std"] }
+# The decoders of the images a page shows (`images`): PNG, JPEG, SVG and PDF, with the limits they
+# are read under, are `pencere-images`' (the programs that make a thumbnail link the same crate), so
+# that every terminal that shows these pages takes the same formats and the same limits. The SVG
+# renderer is also drawn with here (`figure`): shapes, and no text, no raster image, no file.
+pencere-images = { path = "../images", version = "0.4.1", default-features = false }
 resvg = { version = "0.48.1", default-features = false }
-hayro = { version = "0.9", default-features = false, features = ["embed-fonts", "embed-cmaps"], optional = true }
 
 # The decoders of the sounds a page plays (`sounds`): WAV (`hound`, Apache-2.0) and Ogg Vorbis
 # (`lewton`, MIT OR Apache-2.0, and the Ogg container it reads through, `ogg`, BSD-3-Clause), both
@@ -90,10 +80,12 @@ compiler = ["wasmtime?/cranelift"]
 # with no `compiler`. Ignored where `compiler` is on too (a test build that is both, as features
 # of one package are unified, compiles the interpreter as the first page opens).
 precompile = ["dep:wasmtime"]
-# The PDF reader (`hayro`). Off, a PDF a page shows is refused as an image it cannot read.
-pdf = ["dep:hayro"]
+# The PDF reader (`pencere-images`' `pdf`). Off, a PDF a page shows is refused as an image it cannot read.
+pdf = ["pencere-images/pdf"]
 
 [dev-dependencies]
+# The tests make the PNGs they decode.
+png = "0.18"
 # Modules written as text for the sandbox's tests (`.wat`), so that `make check` does not need
 # the toolchain that builds a real one.
 wasmtime = { version = "38", default-features = false, features = [

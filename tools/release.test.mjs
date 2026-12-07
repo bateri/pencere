@@ -30,13 +30,14 @@ import {
 vi.setConfig({ testTimeout: 30_000 });
 
 describe("the repository's lines", () => {
-  it("are the three, and the crates are the seven in the order they are published", () => {
+  it("are the three, and the crates are the eight in the order they are published", () => {
     expect(Object.keys(LINES)).toEqual(["sdk-typescript", "crates", "cli"]);
     expect(members.map((pkg) => pkg.name)).toEqual([
       "pencere-wire",
       "pencere-host",
       "pencere-view",
       "pencere-editor",
+      "pencere-images",
       "pencere-sandbox",
       "pencere",
       "pencere-drive",
@@ -216,11 +217,13 @@ describe("release.mjs prepare", () => {
       expect(text(root, "host/rust/Cargo.toml")).toContain(asks("pencere-wire", "../../wire"));
       expect(text(root, "program/Cargo.toml")).toContain(asks("pencere-wire", "../wire"));
       expect(text(root, "kit/sandbox/Cargo.toml")).toContain(asks("pencere-view", "../view"));
+      expect(text(root, "kit/sandbox/Cargo.toml")).toContain(asks("pencere-images", "../images"));
       expect(text(root, "kit/editor/Cargo.toml")).toContain(asks("pencere-view", "../view"));
       expect(text(root, "kit/drive/Cargo.toml")).toContain(asks("pencere-sandbox", "../sandbox"));
       // The command's, which is not one of the crates.
       expect(text(root, "cli/Cargo.toml")).toContain(asks("pencere-wire", "../wire"));
       expect(text(root, "cli/Cargo.toml")).toContain(asks("pencere", "../program"));
+      expect(text(root, "cli/Cargo.toml")).toContain(asks("pencere-images", "../kit/images"));
     });
 
     it("moves the lockfile of the workspace", () => {
@@ -231,6 +234,7 @@ describe("release.mjs prepare", () => {
         "pencere-host",
         "pencere-view",
         "pencere-editor",
+        "pencere-images",
         "pencere-sandbox",
         "pencere",
       ]) {

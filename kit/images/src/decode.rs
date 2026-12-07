@@ -27,7 +27,7 @@ use zune_jpeg::JpegDecoder;
 
 /// The formats an image can be in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Format {
+pub enum Format {
     Png,
     Jpeg,
     Svg,
@@ -36,7 +36,7 @@ pub(crate) enum Format {
 
 /// Why a file is not an image the page can have.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Failure {
+pub enum Failure {
     /// The bundle has no such file.
     Missing,
     /// The file is not in a format the kit reads.
@@ -111,28 +111,28 @@ impl std::fmt::Display for Failure {
 
 /// What approves an image of a size, once its header says it, before any pixel is made: its width
 /// and height, and the bytes the decoder will work in besides the pixels it gives.
-pub(crate) type Approve<'a> = &'a mut dyn FnMut(u32, u32, usize) -> Result<(), Failure>;
+pub type Approve<'a> = &'a mut dyn FnMut(u32, u32, usize) -> Result<(), Failure>;
 
 /// An image's pixels, premultiplied RGBA, eight bits a channel.
-pub(crate) struct Raster {
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) pixels: Vec<u8>,
+pub struct Raster {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
 }
 
 /// A part of an image drawn at some size: whole pixels of that size, from its top-left corner. An SVG
 /// or a page of a PDF is drawn in the part that is seen, and not all of the size it comes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Part {
-    pub(crate) x: u32,
-    pub(crate) y: u32,
-    pub(crate) w: u32,
-    pub(crate) h: u32,
+pub struct Part {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
 }
 
 impl Part {
     /// All of an image drawn `width` by `height`.
-    pub(crate) fn whole(width: u32, height: u32) -> Self {
+    pub fn whole(width: u32, height: u32) -> Self {
         Self {
             x: 0,
             y: 0,
@@ -142,7 +142,7 @@ impl Part {
     }
 
     /// Whether `other` is inside this part.
-    pub(crate) fn contains(self, other: Self) -> bool {
+    pub fn contains(self, other: Self) -> bool {
         self.x <= other.x
             && self.y <= other.y
             && self.x.saturating_add(self.w) >= other.x.saturating_add(other.w)
@@ -150,7 +150,7 @@ impl Part {
     }
 
     /// Whether the part lies inside an image drawn `width` by `height`.
-    pub(crate) fn within(self, width: u32, height: u32) -> bool {
+    pub fn within(self, width: u32, height: u32) -> bool {
         self.w > 0
             && self.h > 0
             && self.x.saturating_add(self.w) <= width
@@ -159,7 +159,7 @@ impl Part {
 }
 
 /// The format of the bytes, from the bytes.
-pub(crate) fn sniff(bytes: &[u8]) -> Option<Format> {
+pub fn sniff(bytes: &[u8]) -> Option<Format> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Some(Format::Png);
     }
@@ -180,11 +180,7 @@ pub(crate) fn sniff(bytes: &[u8]) -> Option<Format> {
 }
 
 /// A raster image's pixels (PNG or JPEG). `approve` is asked about the size the header says.
-pub(crate) fn raster(
-    bytes: &[u8],
-    format: Format,
-    approve: Approve<'_>,
-) -> Result<Raster, Failure> {
+pub fn raster(bytes: &[u8], format: Format, approve: Approve<'_>) -> Result<Raster, Failure> {
     match format {
         Format::Png => png(bytes, approve),
         Format::Jpeg => jpeg(bytes, approve),
@@ -196,14 +192,14 @@ pub(crate) fn raster(
 /// (a photograph that is turned a quarter has its width and height swapped, as [`orient`] does), and
 /// the bytes the decoder will work in besides the pixels (what [`Approve`] is told).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Header {
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) working: usize,
+pub struct Header {
+    pub width: u32,
+    pub height: u32,
+    pub working: usize,
 }
 
 /// The header of a PNG or a JPEG; nothing of its pixels is read.
-pub(crate) fn header(bytes: &[u8], format: Format) -> Result<Header, Failure> {
+pub fn header(bytes: &[u8], format: Format) -> Result<Header, Failure> {
     match format {
         Format::Png => {
             let opened = png_open(bytes)?;
@@ -257,7 +253,7 @@ fn spans(from: usize, to: usize) -> Vec<(usize, Vec<f32>)> {
 /// `raster` shrunk to `width` by `height` pixels, each of which is the average of the part of the
 /// image it covers (a box filter: the pixels are premultiplied, so averaging them is right where
 /// the opacity differs). Not made larger: a side past the raster's is the raster's.
-pub(crate) fn shrink(raster: Raster, width: u32, height: u32) -> Raster {
+pub fn shrink(raster: Raster, width: u32, height: u32) -> Raster {
     let (width, height) = (
         width.min(raster.width).max(1),
         height.min(raster.height).max(1),
@@ -318,7 +314,7 @@ fn broken(why: impl std::fmt::Display) -> Failure {
 }
 
 /// The bytes a `width` by `height` image takes as RGBA, if that is a number.
-pub(crate) fn pixel_bytes(width: u32, height: u32) -> Option<usize> {
+pub fn pixel_bytes(width: u32, height: u32) -> Option<usize> {
     usize::try_from(width)
         .ok()?
         .checked_mul(usize::try_from(height).ok()?)?
@@ -487,7 +483,7 @@ fn jpeg(bytes: &[u8], approve: Approve<'_>) -> Result<Raster, Failure> {
 
 /// How a photograph is turned to be upright: the eight values of an EXIF orientation, 1 to 8.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Turn {
+pub enum Turn {
     /// As it is.
     Upright,
     /// Mirrored left to right.
@@ -508,7 +504,7 @@ pub(crate) enum Turn {
 
 impl Turn {
     /// Whether the picture is turned a quarter, so that its width becomes its height.
-    pub(crate) fn quarter(self) -> bool {
+    pub fn quarter(self) -> bool {
         matches!(
             self,
             Self::Transposed | Self::Clockwise | Self::Transversed | Self::Anticlockwise
@@ -518,7 +514,7 @@ impl Turn {
 
 /// The orientation the EXIF block `tiff` (from its TIFF header on) says, `Upright` where it says
 /// none or the block is not one it understands: bytes from a file are never trusted to be whole.
-pub(crate) fn orientation(tiff: &[u8]) -> Turn {
+pub fn orientation(tiff: &[u8]) -> Turn {
     read_orientation(tiff).unwrap_or(Turn::Upright)
 }
 
@@ -567,7 +563,7 @@ fn read_orientation(tiff: &[u8]) -> Option<Turn> {
 
 /// The pixels turned so that the picture is upright, as a web view shows the same file. A turn
 /// of a quarter makes the width the height.
-pub(crate) fn orient(raster: Raster, turn: Turn) -> Raster {
+pub fn orient(raster: Raster, turn: Turn) -> Raster {
     if turn == Turn::Upright {
         return raster;
     }
@@ -609,7 +605,7 @@ pub(crate) fn orient(raster: Raster, turn: Turn) -> Raster {
 }
 
 /// A parsed SVG: shapes, with a size, that can be drawn at any other.
-pub(crate) struct Vector {
+pub struct Vector {
     tree: Tree,
     weight: Weight,
 }
@@ -618,16 +614,16 @@ pub(crate) struct Vector {
 /// it is named, and a drawing that names itself through ten levels of ten is a hundred million
 /// parts in a file of two kilobytes. The parser stops at a million; this is what a view holds.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Weight {
+pub struct Weight {
     /// Shapes, groups and pictures, once unfolded.
-    pub(crate) parts: usize,
+    pub parts: usize,
     /// What the parsed drawing takes in memory, as nearly as can be said without asking the
     /// allocator: a fixed share for each part and the points of every shape.
-    pub(crate) bytes: usize,
+    pub bytes: usize,
     /// The most layers drawn into one over another at a time (a group with opacity, a mask, a
     /// clip or a filter is drawn on a layer of its own, and the layers of the groups around it
     /// are held while it is).
-    pub(crate) layers: usize,
+    pub layers: usize,
 }
 
 /// The most parts a drawing may have once unfolded: far more than an illustration of the sizes a
@@ -697,7 +693,7 @@ fn weigh(tree: &Tree) -> Weight {
 }
 
 impl Vector {
-    pub(crate) fn parse(bytes: &[u8]) -> Result<Self, Failure> {
+    pub fn parse(bytes: &[u8]) -> Result<Self, Failure> {
         let tree = Tree::from_data(bytes, &options()).map_err(broken)?;
         let weight = weigh(&tree);
         if weight.parts > MOST_PARTS {
@@ -710,12 +706,12 @@ impl Vector {
     }
 
     /// What the parsed drawing comes to.
-    pub(crate) fn weight(&self) -> Weight {
+    pub fn weight(&self) -> Weight {
         self.weight
     }
 
     /// The size the SVG says it has, one point to a pixel.
-    pub(crate) fn natural(&self) -> (f32, f32) {
+    pub fn natural(&self) -> (f32, f32) {
         let size = self.tree.size();
         let (w, h) = (size.width(), size.height());
         let shrink = (MOST_NATURAL / w.max(h)).min(1.0);
@@ -724,7 +720,7 @@ impl Vector {
 
     /// The bytes drawing at `width` by `height` works in besides the pixels it makes: a layer the
     /// size of the surface for every one that is held at the same time.
-    pub(crate) fn working(&self, width: u32, height: u32) -> usize {
+    pub fn working(&self, width: u32, height: u32) -> usize {
         pixel_bytes(width, height)
             .unwrap_or(usize::MAX)
             .saturating_mul(self.weight.layers)
@@ -732,7 +728,7 @@ impl Vector {
 
     /// The part `part` of the SVG drawn so that all of it is `width` by `height`: a surface of the
     /// part's size.
-    pub(crate) fn draw_part(&self, width: u32, height: u32, part: Part) -> Result<Raster, Failure> {
+    pub fn draw_part(&self, width: u32, height: u32, part: Part) -> Result<Raster, Failure> {
         if !part.within(width, height) {
             return Err(Failure::Broken("no room to draw it".into()));
         }

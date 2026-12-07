@@ -6,17 +6,18 @@ kit's interpreter runs in a sandbox that reaches nothing but what the page API g
 terminal lays out what it hands out and draws it. The one contract outside the kit is
 [`SPEC.md`](SPEC.md).
 
-| Directory                            | Crate             | What it is                                                                                                       |
-| ------------------------------------ | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
-| [`view`](view)                       | `pencere-view`    | The page engine: elements, style, layout (flexbox and grid), the draw list. Depends on the layout crate only     |
-| [`editor`](editor)                   | `pencere-editor`  | The editor of text a host puts in an editor's room: document, carets, undo, input method, layout and drawing     |
-| [`sandbox`](sandbox)                 | `pencere-sandbox` | Runs a script under limits and hands out pages. The one door to the WebAssembly runtime the interpreter runs on  |
-| [`drive`](drive)                     | `pencere-drive`   | Drives a page as every host does: what the person does in, its frames, editors, scrolling, replies and wakes out |
-| [`wit`](wit)                         |                   | The interface between the interpreter and the sandbox that runs it: `pencere:view`, internal to the kit          |
-| [`SPEC.md`](SPEC.md)                 |                   | What the kit's views are written against: the Lua page API, the colours, the sandbox floors and the versions     |
-| [`luau`](luau)                       |                   | The sources of the interpreter for scripts: Luau, the bridge to the interface and the Lua page API               |
-| [`sandbox/library`](sandbox/library) |                   | The kit's library: modules of Luau a page requires as `@pencere/<name>`                                          |
-| [`guest`](guest)                     |                   | Another workspace: the tools that make the interpreter's component (`cbindgen`, `componentize`)                  |
+| Directory                            | Crate             | What it is                                                                                                                     |
+| ------------------------------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| [`view`](view)                       | `pencere-view`    | The page engine: elements, style, layout (flexbox and grid), the draw list. Depends on the layout crate only                   |
+| [`editor`](editor)                   | `pencere-editor`  | The editor of text a host puts in an editor's room: document, carets, undo, input method, layout and drawing                   |
+| [`images`](images)                   | `pencere-images`  | The decoders of PNG, JPEG, SVG and PDF and the limits they are read under: the views' pictures, and the thumbnails of programs |
+| [`sandbox`](sandbox)                 | `pencere-sandbox` | Runs a script under limits and hands out pages. The one door to the WebAssembly runtime the interpreter runs on                |
+| [`drive`](drive)                     | `pencere-drive`   | Drives a page as every host does: what the person does in, its frames, editors, scrolling, replies and wakes out               |
+| [`wit`](wit)                         |                   | The interface between the interpreter and the sandbox that runs it: `pencere:view`, internal to the kit                        |
+| [`SPEC.md`](SPEC.md)                 |                   | What the kit's views are written against: the Lua page API, the colours, the sandbox floors and the versions                   |
+| [`luau`](luau)                       |                   | The sources of the interpreter for scripts: Luau, the bridge to the interface and the Lua page API                             |
+| [`sandbox/library`](sandbox/library) |                   | The kit's library: modules of Luau a page requires as `@pencere/<name>`                                                        |
+| [`guest`](guest)                     |                   | Another workspace: the tools that make the interpreter's component (`cbindgen`, `componentize`)                                |
 
 The page language, the sandbox and the drive know nothing of a window, a font or a renderer. The
 drive does what the specification ([`spec/host.md`](spec/host.md)) asks of every host but what only a host can do; a

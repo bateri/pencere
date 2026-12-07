@@ -18,19 +18,21 @@
 
 use std::sync::Arc;
 
+use crate::Size;
 use hayro::hayro_interpret::{InterpreterSettings, TransformExt as _};
 use hayro::hayro_syntax::{LoadPdfError, Pdf};
 use hayro::kurbo::Affine;
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, TargetInit};
 use hayro::{RenderCache, RenderSettings, render_into};
-use pencere_view::Size;
 
 use crate::decode::{Failure, Part, Raster, pixel_bytes};
+use crate::pdf_text;
+use crate::text::{Limits, Text};
 
 /// The most pages a document may have: far more than a book has, and few enough that the sizes of
 /// them all, which are read when the file is, take no time or room worth the name.
-pub(crate) const MOST_PAGES: usize = 20_000;
+pub const MOST_PAGES: usize = 20_000;
 
 /// The widest or tallest a page's own size is taken to be, points: past it the size is scaled down
 /// to it with the proportions kept (what a page is drawn at is what the view says, not this).
@@ -46,7 +48,7 @@ const PAGE_BYTES: usize = 256;
 const LAYERS: usize = 3;
 
 /// A parsed PDF: pages, each with a size, that can be drawn at any other.
-pub(crate) struct Document {
+pub struct Document {
     pdf: Pdf,
     /// The own size of each page, in the order of the document.
     sizes: Vec<Size>,
@@ -56,8 +58,17 @@ pub(crate) struct Document {
 }
 
 impl Document {
+    /// The text of the page at `index` (from 0), as far as `limits` allow.
+    pub fn text(&self, index: usize, limits: Limits) -> Result<Text, Failure> {
+        let pages = self.pdf.pages();
+        let page = pages
+            .get(index)
+            .ok_or_else(|| Failure::Broken("it has no such page".into()))?;
+        Ok(pdf_text::read(page, limits))
+    }
+
     /// Reads the PDF in `bytes`: its pages and their sizes; the pages are drawn later.
-    pub(crate) fn parse(bytes: &Arc<[u8]>) -> Result<Self, Failure> {
+    pub fn parse(bytes: &Arc<[u8]>) -> Result<Self, Failure> {
         let data: Arc<Arc<[u8]>> = Arc::new(Arc::clone(bytes));
         let pdf = Pdf::new(data).map_err(|error| {
             Failure::Broken(match error {
@@ -87,18 +98,18 @@ impl Document {
     }
 
     /// The size of each page, in the order of the document.
-    pub(crate) fn sizes(&self) -> &[Size] {
+    pub fn sizes(&self) -> &[Size] {
         &self.sizes
     }
 
     /// What the parsed document comes to.
-    pub(crate) fn bytes(&self) -> usize {
+    pub fn bytes(&self) -> usize {
         self.bytes
     }
 
     /// The bytes drawing at `width` by `height` works in besides the pixels it makes: layers the
     /// size of the surface.
-    pub(crate) fn working(&self, width: u32, height: u32) -> usize {
+    pub fn working(&self, width: u32, height: u32) -> usize {
         pixel_bytes(width, height)
             .unwrap_or(usize::MAX)
             .saturating_mul(LAYERS)
@@ -106,13 +117,13 @@ impl Document {
 
     /// The page at `index` (from 0) drawn on a `width` by `height` surface, so that it fills it.
     #[cfg(test)]
-    pub(crate) fn draw(&self, index: usize, width: u32, height: u32) -> Result<Raster, Failure> {
+    pub fn draw(&self, index: usize, width: u32, height: u32) -> Result<Raster, Failure> {
         self.draw_part(index, width, height, Part::whole(width, height))
     }
 
     /// The part `part` of the page at `index` (from 0) drawn so that all of the page is `width` by
     /// `height`: a surface of the part's size, which is all that is made of the page.
-    pub(crate) fn draw_part(
+    pub fn draw_part(
         &self,
         index: usize,
         width: u32,

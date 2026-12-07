@@ -81,6 +81,8 @@ local base64 = {}
 local hex = {}
 local random = {}
 local gzip = {}
+local image = {}
+local pdf = {}
 local url = {}
 local io = {}
 local text = {}
@@ -101,6 +103,8 @@ pencere.base64 = base64
 pencere.hex = hex
 pencere.random = random
 pencere.gzip = gzip
+pencere.image = image
+pencere.pdf = pdf
 pencere.url = url
 pencere.io = io
 pencere.text = text
@@ -1512,6 +1516,107 @@ export type GzipDecodeOptions = {
 --- @yields
 --- @error Failure -- `invalid` (not gzip), `too-large`, `not-found`, `denied`, `io`
 function gzip.decode(source: string | { path: string }, options: GzipDecodeOptions?): string
+	return nothing
+end
+
+-- ---- image, pdf ------------------------------------------------------------------------------
+
+--- Where a picture or a document is read from: a path, or its bytes as `{ data = }`.
+export type PictureSource = string | { data: string }
+
+--- What a picture is: `format` is `"png"`, `"jpeg"`, `"svg"` or `"pdf"`; `width` and `height` are its size
+--- in pixels (a drawing's or a page's own size, in points, rounded up, of the first page); `pages` is 1
+--- but for a PDF.
+export type ImageInfo = {
+	format: "png" | "jpeg" | "svg" | "pdf",
+	width: number,
+	height: number,
+	pages: number,
+}
+
+--- What `image.info` says of a picture, read from its header: no pixel is made, so a picture too large
+--- to decode (up to 64 MiB of file) is told as it is. The decoders are the ones a view shows its pictures
+--- with. Off the loop.
+--- @yields
+--- @error Failure -- `not-found`, `denied`, `is-a-directory`, `unsupported` (not a PNG, JPEG, SVG or PDF), `invalid` (it cannot be read), `too-large` (a file of more than 64 MiB), `io`, `cancelled`
+function image.info(source: PictureSource): ImageInfo
+	return nothing
+end
+
+export type ImageThumbnailOptions = {
+	--- The widest the picture made may be, in pixels: a whole number from 1 to 4096. Required.
+	width: number,
+	--- The tallest it may be: a whole number from 1 to 4096. Required.
+	height: number,
+	--- Which page of a PDF, from 1 (the default).
+	page: number?,
+}
+
+--- A PNG of the picture that fits in `width` by `height` with the proportions kept, to be shown by a
+--- view whatever the picture was: no side past 4096 pixels and no more than 8 MiB, which a view takes. A
+--- PNG or a JPEG is not made larger; a drawing or a page is drawn at the size, and is as sharp. The file
+--- may be larger than a view takes (up to 64 MiB, 16384 pixels a side and 256 MiB of pixels): that is
+--- what it is for. Off the loop.
+--- @yields
+--- @error Failure -- `not-found`, `denied`, `is-a-directory`, `unsupported`, `invalid` (it cannot be read, or has no such `page`), `too-large` (past the limits above, or a thumbnail of more than 8 MiB), `io`, `cancelled`
+--- @error string -- `width` or `height` missing or out of range, an option that is not one of these
+function image.thumbnail(source: PictureSource, options: ImageThumbnailOptions): string
+	return nothing
+end
+
+--- The size of a page of a PDF, in points (the crop box turned by `/Rotate`; a side past 16384 is scaled
+--- down to it with the proportions kept).
+export type PdfPage = {
+	width: number,
+	height: number,
+}
+
+--- A line of text on a page: `x` and `y` are the left and the top of its box in points from the top left
+--- of the page as it is shown (the box is the size of the font tall, the baseline a fifth of it above the
+--- bottom), `w` and `h` its size; `xs` says where each letter of `text` begins (one for each character,
+--- in points from the left of the page; the letters of a ligature share its width, and a space put
+--- between two words begins where the word before ends).
+export type PdfLine = {
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	text: string,
+	xs: { number },
+}
+
+--- The text of a page, from the top down and from left to right on one baseline. `whole` is false where a
+--- limit (`seconds`, `max_glyphs`) cut it short: what is there is what was read by then.
+export type PdfText = {
+	lines: { PdfLine },
+	whole: boolean,
+}
+
+export type DocTextOptions = {
+	--- How long the glyphs of the page are gathered for. Default 10.
+	seconds: number?,
+	--- The most glyphs kept. Default 200000.
+	max_glyphs: number?,
+}
+
+--- A document that is open: the size of each of its `pages`, and `:text(page)` and `:close()`.
+export type Doc = {
+	pages: { PdfPage },
+	--- The text a page carries (from 1): what the file says, in the letters its fonts map to Unicode;
+	--- a page that is a picture of text has none, and none is recognised. Off the loop.
+	--- @yields
+	--- @error Failure -- `invalid` (the document is closed, or the page cannot be read), `cancelled`
+	--- @error string -- `page` out of range, an option that is not one of these
+	text: (self: Doc, page: number, options: DocTextOptions?) -> PdfText,
+	--- Lets the document go. Its `:text` fails after.
+	close: (self: Doc) -> (),
+}
+
+--- Opens a PDF (up to 64 MiB, 20000 pages). The file is read and parsed off the loop; nothing of the
+--- machine is read for it, and no link in it is followed. A PDF with a password is `invalid`.
+--- @yields
+--- @error Failure -- `not-found`, `denied`, `is-a-directory`, `unsupported` (not a PDF), `invalid`, `too-large`, `io`, `cancelled`
+function pdf.open(source: PictureSource): Doc
 	return nothing
 end
 

@@ -3,37 +3,43 @@
 
 use std::sync::Arc;
 
-use pencere_view::Size;
+use crate::Size;
 
 use crate::decode::{Failure, Part, Raster};
+use crate::text::{Limits, Text};
 
 /// What a refused PDF is told as.
 const WHY: &str = "this build has no PDF reader";
 
 /// A parsed PDF: never made, `parse` refuses every file.
-pub(crate) struct Document {
+pub struct Document {
     sizes: Vec<Size>,
 }
 
 impl Document {
-    /// Refuses the file: this build cannot read a PDF.
-    pub(crate) fn parse(_bytes: &Arc<[u8]>) -> Result<Self, Failure> {
+    /// There is no text: no document is made.
+    pub fn text(&self, _index: usize, _limits: Limits) -> Result<Text, Failure> {
         Err(Failure::Broken(WHY.into()))
     }
 
-    pub(crate) fn sizes(&self) -> &[Size] {
+    /// Refuses the file: this build cannot read a PDF.
+    pub fn parse(_bytes: &Arc<[u8]>) -> Result<Self, Failure> {
+        Err(Failure::Broken(WHY.into()))
+    }
+
+    pub fn sizes(&self) -> &[Size] {
         &self.sizes
     }
 
-    pub(crate) fn bytes(&self) -> usize {
+    pub fn bytes(&self) -> usize {
         0
     }
 
-    pub(crate) fn working(&self, _width: u32, _height: u32) -> usize {
+    pub fn working(&self, _width: u32, _height: u32) -> usize {
         0
     }
 
-    pub(crate) fn draw_part(
+    pub fn draw_part(
         &self,
         _index: usize,
         _width: u32,

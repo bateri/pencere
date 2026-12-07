@@ -8,6 +8,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Changed
 
+- **The decoders of images and PDFs are `pencere-images`'**: the formats and limits are the same, in one crate that programs read pictures with too.
 - **A call cut off says what it spent**: `Fault::Timeout` carries a `Spent` (exported), the time
   that passed, how much of it the module's thread ran on a processor and how many pages the process
   read from disk meanwhile, and its sentence ends with them: `the page did not come back within 5 s

@@ -1209,6 +1209,7 @@ dependencies = [
  "mlua",
  "pencere",
  "pencere-host",
+ "pencere-images",
  "pencere-tui",
  "pencere-wire",
  "regex",
@@ -1268,22 +1269,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "pencere-images"
+version = "0.4.1"
+dependencies = [
+ "hayro",
+ "png",
+ "resvg",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "pencere-sandbox"
 version = "0.4.1"
 dependencies = [
  "containers-page",
- "hayro",
  "hound",
  "lewton",
  "pencere-editor",
+ "pencere-images",
  "pencere-view",
  "pencere-wire",
  "png",
  "regex",
  "resvg",
  "wasmtime",
- "zune-core",
- "zune-jpeg",
 ]
 
 [[package]]

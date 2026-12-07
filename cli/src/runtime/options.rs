@@ -105,6 +105,8 @@ pub const FUNCTIONS: &[(&str, &[&str])] = &[
     ("base64.decode", &["url"]),
     ("url.encode", &["keep"]),
     ("gzip.decode", &["max"]),
+    ("image.thumbnail", &["height", "page", "width"]),
+    ("doc.text", &["max_glyphs", "seconds"]),
     ("io.read_line", &["secret"]),
     ("app.dir", &["make"]),
     ("files.receive", RECEIVE),

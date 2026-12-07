@@ -91,12 +91,13 @@ export function fixture({ programVersion = "0.2.0" } = {}) {
   write(
     root,
     "Cargo.toml",
-    `[workspace]\nresolver = "3"\nmembers = ["wire", "host/rust", "kit/view", "kit/editor", "kit/sandbox", "kit/drive", "program", "cli"]\nexclude = ["kit/guest"]\n\n[workspace.package]\nversion = "0.0.0"\nedition = "2024"\n`,
+    `[workspace]\nresolver = "3"\nmembers = ["wire", "host/rust", "kit/view", "kit/editor", "kit/images", "kit/sandbox", "kit/drive", "program", "cli"]\nexclude = ["kit/guest"]\n\n[workspace.package]\nversion = "0.0.0"\nedition = "2024"\n`,
   );
   const versions = {
     "pencere-wire": "0.1.0",
     "pencere-view": "0.1.0",
     "pencere-editor": "0.1.0",
+    "pencere-images": "0.1.0",
     "pencere-sandbox": "0.1.0",
     pencere: programVersion,
   };
@@ -116,7 +117,11 @@ export function fixture({ programVersion = "0.2.0" } = {}) {
   crate("host/rust", "pencere-host", "0.1.0", { "pencere-wire": "../../wire" });
   crate("kit/view", "pencere-view", "0.1.0");
   crate("kit/editor", "pencere-editor", "0.1.0", { "pencere-view": "../view" });
-  crate("kit/sandbox", "pencere-sandbox", "0.1.0", { "pencere-view": "../view" });
+  crate("kit/images", "pencere-images", "0.1.0");
+  crate("kit/sandbox", "pencere-sandbox", "0.1.0", {
+    "pencere-view": "../view",
+    "pencere-images": "../images",
+  });
   crate("kit/drive", "pencere-drive", "0.1.0", {
     "pencere-view": "../view",
     "pencere-editor": "../editor",
@@ -125,7 +130,11 @@ export function fixture({ programVersion = "0.2.0" } = {}) {
     pencere: "../../program",
   });
   crate("program", "pencere", programVersion, { "pencere-wire": "../wire" });
-  crate("cli", "pencere-cli", "0.1.0", { pencere: "../program", "pencere-wire": "../wire" });
+  crate("cli", "pencere-cli", "0.1.0", {
+    pencere: "../program",
+    "pencere-wire": "../wire",
+    "pencere-images": "../kit/images",
+  });
   return root;
 }
 
@@ -317,7 +326,7 @@ const filesOf = (pkg) => [
 const ASKS = {
   "pencere-host": ["pencere-wire"],
   "pencere-editor": ["pencere-view"],
-  "pencere-sandbox": ["pencere-view"],
+  "pencere-sandbox": ["pencere-view", "pencere-images"],
   "pencere-drive": ["pencere-view", "pencere-editor", "pencere-sandbox", "pencere-wire", "pencere"],
   pencere: ["pencere-wire"],
 };

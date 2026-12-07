@@ -51,6 +51,11 @@ export const LINES = {
         entries: ["src/lib.rs"],
       },
       {
+        dir: "kit/images",
+        name: "pencere-images",
+        entries: ["src/lib.rs"],
+      },
+      {
         dir: "kit/sandbox",
         name: "pencere-sandbox",
         // The interpreter, the licences of what is built into it and the interface the crate reads

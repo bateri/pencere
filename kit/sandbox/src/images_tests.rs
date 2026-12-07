@@ -1246,7 +1246,7 @@ fn a_photograph_is_shown_upright_as_the_exif_of_its_file_says() {
 
 #[test]
 fn the_eight_orientations_turn_the_pixels_as_a_web_view_does() {
-    use crate::decode::{Raster, Turn, orient};
+    use pencere_images::decode::{Raster, Turn, orient};
     // a b c
     // d e f
     let held = |turn| {
@@ -1280,7 +1280,7 @@ fn the_eight_orientations_turn_the_pixels_as_a_web_view_does() {
 
 #[test]
 fn an_exif_block_that_is_not_whole_says_nothing() {
-    use crate::decode::{Turn, orientation};
+    use pencere_images::decode::{Turn, orientation};
     let good = {
         let mut tiff = b"MM\0*".to_vec();
         tiff.extend(8_u32.to_be_bytes());
@@ -1505,7 +1505,7 @@ fn a_jpeg_is_kept_at_the_size_it_is_drawn_at_too() {
 
 #[test]
 fn shrinking_averages_the_pixels_each_covers() {
-    use crate::decode::{Raster, shrink};
+    use pencere_images::decode::{Raster, shrink};
     let raster = |width: u32, height: u32, pixels: Vec<[u8; 4]>| Raster {
         width,
         height,

@@ -1298,6 +1298,10 @@ const TABLE_HANDLES: &[(&str, &str)] = &[
     ("Backoff", "pencere.task.backoff()"),
     ("Pattern", r#"pencere.regex.new("a")"#),
     ("Hasher", r#"pencere.hash.new("sha256")"#),
+    (
+        "Doc",
+        r#"pencere.pdf.open({ data = "%PDF-1.0\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/MediaBox[0 0 3 3]/Parent 2 0 R>>endobj\ntrailer<</Root 1 0 R>>" })"#,
+    ),
     ("Timer", "pencere.time.after(60, function() end)"),
     (
         "Watch",
@@ -3633,6 +3637,109 @@ fn a_pattern_gives_its_groups_its_matches_its_lines_and_replaces_and_splits_by_t
             && lines
                 .next()
                 .is_some_and(|line| line.contains("regex.matches")),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_picture_is_told_and_thumbnailed_and_a_document_gives_its_pages_and_text_while_the_app_goes_on()
+{
+    let dir = directory("pictures");
+    let fixtures = [
+        (
+            "wide.jpg",
+            &include_bytes!("../../../kit/images/src/fixtures/wide-4200x1000.jpg")[..],
+        ),
+        (
+            "pages.pdf",
+            &include_bytes!("../../../kit/images/src/fixtures/pages.pdf")[..],
+        ),
+        (
+            "text.pdf",
+            &include_bytes!("../../../kit/images/src/fixtures/text.pdf")[..],
+        ),
+        ("note.txt", b"not a picture"),
+    ];
+    for (name, bytes) in fixtures {
+        std::fs::write(dir.join(name), bytes).expect("a fixture");
+    }
+    // A file more than a program reads, made without writing it.
+    std::fs::File::create(dir.join("huge.png"))
+        .and_then(|file| file.set_len(65 << 20))
+        .expect("a file");
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local image, pdf, time = pencere.image, pencere.pdf, pencere.time
+        local dir = "{dir}"
+        local info = image.info(dir .. "/wide.jpg")
+        print(info.format, info.width, info.height, info.pages)
+        local ticks = 0
+        local timer = time.every(0.001, function() ticks = ticks + 1 end)
+        local png = image.thumbnail(dir .. "/wide.jpg", {{ width = 200, height = 200 }})
+        timer:stop()
+        local small = image.info({{ data = png }})
+        print(small.format, small.width, small.height, ticks > 0)
+        local page = image.info({{ data = image.thumbnail(dir .. "/pages.pdf", {{ width = 50, height = 50, page = 2 }}) }})
+        print(page.width, page.height, image.info(dir .. "/pages.pdf").pages)
+        local doc = pdf.open(dir .. "/text.pdf")
+        print(#doc.pages, doc.pages[1].width, doc.pages[1].height)
+        local text = doc:text(1)
+        print(#text.lines, text.lines[1].text, #text.lines[1].xs, text.whole)
+        print(doc:text(1, {{ max_glyphs = 5 }}).whole)
+        doc:close()
+        local function code(...)
+            local ok, err = pcall(...)
+            return type(err) == "table" and err.code or tostring(err)
+        end
+        print(code(doc.text, doc, 1))
+        print(code(image.info, dir .. "/note.txt"))
+        print(code(image.info, dir .. "/huge.png"))
+        print(code(image.info, dir .. "/missing.png"))
+        print(code(image.thumbnail, dir .. "/pages.pdf", {{ width = 50, height = 50, page = 4 }}))
+        print(code(pdf.open, dir .. "/wide.jpg"))
+        print(code(image.thumbnail, dir .. "/wide.jpg", {{ width = 5000, height = 50 }}))
+        print(code(image.thumbnail, dir .. "/wide.jpg", {{ width = 50, height = 50, depth = 1 }}))
+        "#,
+        dir = dir.display(),
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(
+        lines.get(..7),
+        Some(
+            &[
+                "jpeg\t4200\t1000\t1",
+                "png\t200\t48\ttrue",
+                "25\t50\t3",
+                "1\t612\t792",
+                "3\tHello world\t11\ttrue",
+                "false",
+                "invalid",
+            ][..]
+        ),
+        "{printed}"
+    );
+    for (line, wanted) in lines.iter().skip(7).zip([
+        "unsupported",
+        "too-large",
+        "not-found",
+        "invalid",
+        "unsupported",
+    ]) {
+        assert_eq!(*line, wanted, "{printed}");
+    }
+    assert!(
+        lines
+            .get(12)
+            .is_some_and(|line| line.contains("width is a whole number of pixels from 1 to 4096")),
+        "{printed}"
+    );
+    assert!(
+        lines
+            .get(13)
+            .is_some_and(|line| line.contains("`depth` is not an option")),
         "{printed}"
     );
 }

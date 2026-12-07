@@ -89,7 +89,8 @@ describe("release.mjs rehearse of the crates", () => {
       `publish --dry-run -p pencere-host ${patch("pencere-wire", "wire")}`,
       "publish --dry-run -p pencere-view",
       `publish --dry-run -p pencere-editor ${patch("pencere-view", "kit/view")}`,
-      `publish --dry-run -p pencere-sandbox ${patch("pencere-view", "kit/view")}`,
+      `publish --dry-run -p pencere-images`,
+      `publish --dry-run -p pencere-sandbox ${patch("pencere-view", "kit/view")} ${patch("pencere-images", "kit/images")}`,
       `publish --dry-run -p pencere ${patch("pencere-wire", "wire")}`,
       `publish --dry-run -p pencere-drive ${patch("pencere-view", "kit/view")} ${patch("pencere-editor", "kit/editor")} ${patch("pencere-sandbox", "kit/sandbox")} ${patch("pencere-wire", "wire")} ${patch("pencere", "program")}`,
     ]);
@@ -234,7 +235,7 @@ describe("release.mjs rehearse", () => {
     const done = w.run("rehearse", "crates");
     expect(done.err).toBe("");
     expect(done.status).toBe(0);
-    expect(dryRuns(w).length).toBe(7);
+    expect(dryRuns(w).length).toBe(8);
     expect(w.git("tag", "--list")).toBe("");
   });
 
@@ -500,6 +501,7 @@ describe("release.mjs publish", () => {
         ["publish", "-p", "pencere-host"],
         ["publish", "-p", "pencere-view"],
         ["publish", "-p", "pencere-editor"],
+        ["publish", "-p", "pencere-images"],
         ["publish", "-p", "pencere-sandbox"],
         ["publish", "-p", "pencere"],
         ["publish", "-p", "pencere-drive"],
@@ -527,6 +529,7 @@ describe("release.mjs publish", () => {
       expect(published(w).map((call) => call.args[2])).toEqual([
         "pencere-view",
         "pencere-editor",
+        "pencere-images",
         "pencere-sandbox",
         "pencere",
         "pencere-drive",
@@ -545,6 +548,7 @@ describe("release.mjs publish", () => {
         "pencere-host",
         "pencere-view",
         "pencere-editor",
+        "pencere-images",
         "pencere-sandbox",
       ]);
       expect(edits(w)).toEqual([]);
@@ -569,7 +573,7 @@ describe("release.mjs publish", () => {
       const done = w.run("package", "crates");
       expect(done.err).toBe("");
       expect(done.status).toBe(0);
-      expect(dryRuns(w).length).toBe(6);
+      expect(dryRuns(w).length).toBe(7);
     });
   });
 
@@ -793,7 +797,7 @@ describe("release.mjs package", () => {
     const done = w.run("package", "crates");
     expect(done.err).toBe("");
     expect(done.status).toBe(0);
-    expect(dryRuns(w).length).toBe(7);
+    expect(dryRuns(w).length).toBe(8);
     for (const pkg of members) {
       expect(done.out).toContain(`${pkg.name} 0.1.0: its package is what a release of it carries`);
     }

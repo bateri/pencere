@@ -39,6 +39,10 @@ pencere-wire = { path = "../wire", version = "0.4.1" }
 # with the rule every terminal reads it by, and the earlier release it lists is read the same way.
 # The crate does no I/O and hosts no view; the command links it for this alone (`make audit`).
 pencere-host = { path = "../host/rust", version = "0.4.1" }
+# The decoders of images and PDFs, for `image.thumbnail` and `pdf.open` (both kinds of runner): the
+# crate the kit reads the pictures of a page with, so that a thumbnail is taken or refused as the
+# page's picture is. It reads bytes and links no part of the kit (`make audit`).
+pencere-images = { path = "../kit/images", version = "0.4.1" }
 # The terminal's own screen for the app's page (feature `terminal`). Neither the code generator nor
 # anything else the page's interpreter needs at run time is in it: the interpreter is compiled by the
 # build (`precompile`), and a PDF in a page is read (`pdf`) because the runner does not know what an

@@ -69,10 +69,10 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use pencere_images::decode::{self, Failure, Format, Part, Raster, Vector};
+use pencere_images::pdf::Document;
+use pencere_images::thumbnail::{KIT_FILE_BYTES, KIT_SIDE};
 use pencere_view::{Picture, Rect, Size};
-
-use crate::decode::{self, Failure, Format, Part, Raster, Vector};
-use crate::pdf::Document;
 
 /// The files of the view's bundle, as the host has them: the one door the images have to them.
 pub trait Assets: Send + Sync + 'static {
@@ -133,9 +133,9 @@ pub struct ImageLimits {
 impl Default for ImageLimits {
     fn default() -> Self {
         Self {
-            side: 4096,
+            side: KIT_SIDE,
             pixel_bytes: 64 << 20,
-            file_bytes: 8 << 20,
+            file_bytes: KIT_FILE_BYTES,
             paths: 1024,
             work_bytes: 192 << 20,
             sizes: 8,
@@ -1636,7 +1636,11 @@ fn decode_path(shared: &Arc<Shared>, sources: &mut HashMap<String, Source>, path
             match shared.make_room(&mut state, kept, None) {
                 Ok(()) => {
                     state.held = state.held.saturating_add(kept);
-                    let pages = document.sizes().to_vec();
+                    let pages: Vec<Size> = document
+                        .sizes()
+                        .iter()
+                        .map(|size| Size::new(size.w, size.h))
+                        .collect();
                     let size = pages.first().copied().unwrap_or(Size::new(1.0, 1.0));
                     sources.insert(path.to_owned(), Source::Document(document));
                     state.entries.insert(

@@ -576,6 +576,32 @@ for name, fn in pairs(native.hash) do
 		module.hash[name] = guarded(fn, full, ARITY[full])
 	end
 end
+-- image.info and image.thumbnail wait (the file is read and decoded off the loop). pdf.open gives a
+-- document: `pages` (the size of each), `:text(page, options)` which waits, and `:close()`.
+module.image = {
+	info = waiting("image.info", 1, native.image.info),
+	thumbnail = waiting("image.thumbnail", 2, native.image.thumbnail),
+}
+do
+	local open = guarded(native.pdf.open, "pdf.open", 1)
+	module.pdf = {
+		open = function(...)
+			local raw = open(...)
+			local pages = waiting("pdf.open", 0, function(done)
+				return raw:opening(done)
+			end)()
+			local doc = handle(raw, "doc", { "close" })
+			doc.pages = pages
+			local text = waiting("doc:text", 2, function(done, ...)
+				return raw:text(done, ...)
+			end, 3)
+			doc.text = function(_, ...)
+				return text(...)
+			end
+			return doc
+		end,
+	}
+end
 module.base64 = guard(native.base64, "base64")
 module.hex = guard(native.hex, "hex")
 module.random = guard(native.random, "random")

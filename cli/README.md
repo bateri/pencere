@@ -74,8 +74,8 @@ instead ([Use](#use)), and none of this is done to it.
   other terminals"). The runner carries the interpreter
   the build compiled (no code generator) and the PDF reader. `serve { tui = false }` keeps an app
   from this, and `PENCERE_TUI=0` or `1` does the same or forces it for a person. Without it
-  (`pencere build --no-terminal`) the file is smaller and links none of the kit: the app runs
-  `fallback`, as a terminal that hosts no views gets from a program that has nothing of its own.
+  (`pencere build --no-terminal`) the file is smaller and links none of the kit but the decoders of
+  images and PDFs: the app runs `fallback`, as a terminal that hosts no views gets from a program that has nothing of its own.
   A command is of one kind (a command built with `--no-default-features` is the one without) and
   copies itself for its own kind, which is what it makes unless `--terminal` or `--no-terminal`
   says the other: the other kind is `pencere-no-terminal-<version>-<target>` of the release, when the

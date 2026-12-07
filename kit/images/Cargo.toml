@@ -1,0 +1,40 @@
+[package]
+name = "pencere-images"
+description = "The decoders of the images and documents pencere's views and programs read: PNG, JPEG, SVG and PDF, with the limits they are read under, the same in every terminal and in the programs that make thumbnails"
+version = "0.4.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["pencere", "image", "png", "jpeg", "pdf"]
+categories = ["multimedia::images"]
+include = [
+    "src/**", "!src/*_tests.rs", "!src/fixtures/**", "Cargo.toml", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE",
+]
+
+[features]
+default = ["pdf"]
+# The PDF reader (`hayro`). A build without it refuses a PDF as a file that is no image.
+pdf = ["dep:hayro"]
+
+[dependencies]
+# The decoders of the images a page shows: PNG, JPEG, SVG and PDF, each a library in Rust, linked
+# by this crate alone, so that every terminal that shows these pages, and every program that makes
+# a thumbnail of a file, takes the same formats and the same limits. All of them are MIT,
+# Apache-2.0, BSD, Zlib or Unicode-3.0 (see the changelog).
+# The SVG renderer is built with neither text nor raster images nor compressed files: an
+# SVG draws shapes, and reads nothing of the machine it is drawn on. The PDF renderer is built
+# with the substitutes for the fourteen fonts a PDF need not carry (`embed-fonts`: the crate
+# holds them, and no font of the machine is read) and with the predefined CMaps (`embed-cmaps`)
+# that most Chinese, Japanese and Korean text is read through.
+png = "0.18"
+# The JPEG decoder's vector code (`x86`, `neon`) is named, as the PDF reader's libraries ask for it
+# too: a build with no PDF reader (`pdf` off) decodes a JPEG with the same code as one with it.
+zune-jpeg = { version = "0.5.15", default-features = false, features = ["std", "x86", "neon"] }
+zune-core = { version = "0.5", default-features = false, features = ["std"] }
+resvg = { version = "0.48.1", default-features = false }
+hayro = { version = "0.9", default-features = false, features = ["embed-fonts", "embed-cmaps"], optional = true }
+
+[lints]
+workspace = true

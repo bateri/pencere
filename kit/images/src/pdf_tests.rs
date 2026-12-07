@@ -4,7 +4,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
-use pencere_view::Size;
+use crate::Size;
 
 use crate::decode::{Failure, Format, Part, sniff};
 use crate::pdf::Document;
@@ -143,4 +143,69 @@ fn a_pdf_that_is_cut_or_spoiled_anywhere_is_refused_or_drawn_and_never_panics() 
         }
     }
     assert!(refused > 0 && drawn > 0, "refused {refused}, drawn {drawn}");
+}
+
+const TEXT_PDF: &[u8] = include_bytes!("fixtures/text.pdf");
+
+#[test]
+fn the_text_of_a_page_is_its_lines_from_the_top_down_with_where_each_letter_begins() {
+    use crate::text::Limits;
+    let document = document(TEXT_PDF).unwrap();
+    let limits = Limits {
+        glyphs: 10_000,
+        time: std::time::Duration::from_secs(10),
+    };
+    let text = document.text(0, limits).unwrap();
+    assert!(text.whole);
+    let said: Vec<&str> = text.lines.iter().map(|line| line.text.as_str()).collect();
+    // Drawn bottom first; read from the top. A gap that only moves the pen is a space.
+    assert_eq!(said, ["Hello world", "Big", "Bottom line"]);
+    let hello = &text.lines[0];
+    assert_eq!(hello.xs.len(), hello.text.chars().count());
+    assert_eq!((hello.x, hello.h), (72.0, 12.0));
+    // The baseline is 720 points up a page of 792, and the box rises 0.8 of the size above it.
+    assert!((hello.y - 62.4).abs() < 0.01, "{}", hello.y);
+    // `H` of Helvetica is 722 of a thousand wide: the next letter begins that far on.
+    assert!(
+        (hello.xs[1] - hello.xs[0] - 8.664).abs() < 0.01,
+        "{:?}",
+        hello.xs
+    );
+    assert!(hello.xs.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(hello.w > 0.0 && hello.x + hello.w > *hello.xs.last().unwrap());
+    assert!(document.text(1, limits).is_err());
+}
+
+#[test]
+fn a_limit_on_glyphs_or_on_time_cuts_the_text_short_and_says_so() {
+    use crate::text::Limits;
+    use std::time::Duration;
+    let document = document(TEXT_PDF).unwrap();
+    let few = document
+        .text(
+            0,
+            Limits {
+                glyphs: 5,
+                time: Duration::from_secs(10),
+            },
+        )
+        .unwrap();
+    assert!(!few.whole);
+    assert_eq!(
+        few.lines
+            .iter()
+            .map(|line| line.text.chars().count())
+            .sum::<usize>(),
+        5
+    );
+    let no_time = document
+        .text(
+            0,
+            Limits {
+                glyphs: 10_000,
+                time: Duration::ZERO,
+            },
+        )
+        .unwrap();
+    assert!(!no_time.whole && no_time.lines.is_empty());
 }
