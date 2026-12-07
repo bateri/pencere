@@ -34,7 +34,8 @@ pub use files::{Files, Project};
 /// The Lua library the runtime is made with, so that a module made for it is made with this version.
 pub use mlua;
 pub use runtime::{
-    Clock, Config, Env, Exit, Handed, Module, Remote, Runner, Serve, Served, from_json, to_json,
+    Clock, Config, Env, Exit, Handed, Module, Programs, Remote, Runner, Serve, Served, Sink, Stood,
+    from_json, to_json,
 };
 
 /// What `pencere --help` says.

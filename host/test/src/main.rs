@@ -19,6 +19,7 @@ mod peer;
 mod program;
 mod report;
 mod run;
+mod stand_in;
 mod worker;
 
 use std::path::PathBuf;

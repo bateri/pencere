@@ -6,20 +6,45 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fmt;
+use std::os::fd::{AsRawFd as _, OwnedFd, RawFd};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// A clock an app reads in place of the machine's: seconds since 1970, as `time.now` gives them. A
 /// test sets one to put the time its app finds where the test wants it.
 #[derive(Clone)]
-pub struct Clock(Arc<dyn Fn() -> f64 + Send + Sync>);
+pub struct Clock {
+    now: Arc<dyn Fn() -> f64 + Send + Sync>,
+    /// Where the app's own loop may take the clock on: with nothing to wait for but its timers, it
+    /// takes the clock to the first of them (the time of a program run to its end by a test).
+    jump: Option<Arc<dyn Fn(f64) + Send + Sync>>,
+}
 
 impl Clock {
+    /// A clock that is read, and moved by whoever made it.
     pub fn new(now: impl Fn() -> f64 + Send + Sync + 'static) -> Self {
-        Self(Arc::new(now))
+        Self {
+            now: Arc::new(now),
+            jump: None,
+        }
+    }
+
+    /// A clock the app's loop may also move: `jump(to)` sets it to `to` seconds since 1970.
+    pub fn jumping(
+        now: impl Fn() -> f64 + Send + Sync + 'static,
+        jump: impl Fn(f64) + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            now: Arc::new(now),
+            jump: Some(Arc::new(jump)),
+        }
+    }
+
+    fn read(&self) -> f64 {
+        (self.now)()
     }
 }
 
@@ -28,6 +53,36 @@ impl fmt::Debug for Clock {
         out.write_str("Clock")
     }
 }
+
+/// What a program a test stands in for said, and how it ended.
+#[derive(Debug, Clone, Default)]
+pub struct Stood {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub code: i32,
+}
+
+/// What answers for a program: given its argv and what was written to it, what it said.
+pub type Answer = Arc<dyn Fn(&[String], &[u8]) -> Stood + Send + Sync>;
+
+/// The programs a test answers itself: the names it answers for, and what answers (given the program
+/// and its arguments, and what was written to it). A program not named is started as it is.
+#[derive(Clone)]
+pub struct Programs {
+    pub names: Vec<String>,
+    pub run: Answer,
+}
+
+impl fmt::Debug for Programs {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.debug_struct("Programs")
+            .field("names", &self.names)
+            .finish()
+    }
+}
+
+/// Where what an app writes goes, in place of the process's own output.
+pub type Sink = Arc<Mutex<Vec<u8>>>;
 
 /// The environment an app runs in when it is not the process's.
 ///
@@ -45,6 +100,15 @@ pub struct Env {
     pub hostname: Option<String>,
     /// What `os.username` says; the process's user where there is none.
     pub username: Option<String>,
+    /// Where what `io.write` says goes; the process's standard output where there is none.
+    pub stdout: Option<Sink>,
+    /// Where what `io.ewrite` and `print` say go (without a log file); the process's standard
+    /// error where there is none.
+    pub stderr: Option<Sink>,
+    /// What the app reads as its standard input, to the end; empty where there is none.
+    pub stdin: Option<Vec<u8>>,
+    /// Programs the app starts that a test answers itself.
+    pub programs: Option<Programs>,
 }
 
 impl Env {
@@ -56,6 +120,10 @@ impl Env {
             clock: None,
             hostname: None,
             username: None,
+            stdout: None,
+            stderr: None,
+            stdin: None,
+            programs: None,
         })
     }
 }
@@ -68,6 +136,10 @@ pub struct World {
     /// `time.monotonic` counts from.
     started: Instant,
     started_on_clock: f64,
+    /// The read end of a pipe holding the standard input a test gave the app.
+    input: Option<OwnedFd>,
+    /// What was read from `input` and not yet given to anyone.
+    pub(super) held: Mutex<Vec<u8>>,
 }
 
 impl World {
@@ -75,11 +147,17 @@ impl World {
         let started_on_clock = env
             .as_ref()
             .and_then(|env| env.clock.as_ref())
-            .map_or(0.0, |clock| (clock.0)());
+            .map_or(0.0, Clock::read);
+        let input = env
+            .as_ref()
+            .and_then(|env| env.stdin.clone())
+            .and_then(input_pipe);
         Self {
             env,
             started: Instant::now(),
             started_on_clock,
+            input,
+            held: Mutex::new(Vec::new()),
         }
     }
 
@@ -87,10 +165,91 @@ impl World {
         self.env.as_ref().and_then(|env| env.clock.as_ref())
     }
 
+    /// The moment on the clock the app's timers are kept by: the machine's, or the test's (the
+    /// moments of the test's clock counted from where the app began).
+    pub fn instant_now(&self) -> Instant {
+        match self.clock() {
+            None => Instant::now(),
+            Some(_) => self
+                .started
+                .checked_add(Duration::from_secs_f64(self.monotonic()))
+                .unwrap_or(self.started),
+        }
+    }
+
+    /// Whether the clock is a test's: the loop looks at it often, as nothing wakes it when it moves.
+    pub fn has_clock(&self) -> bool {
+        self.clock().is_some()
+    }
+
+    /// Whether the loop may take the clock on to the next timer when it has nothing else to wait for.
+    pub fn can_jump(&self) -> bool {
+        self.clock().is_some_and(|clock| clock.jump.is_some())
+    }
+
+    /// Takes the clock to `to`, a moment of the timers' (see [`World::instant_now`]).
+    pub fn jump_to(&self, to: Instant) {
+        if let Some(clock) = self.clock()
+            && let Some(jump) = &clock.jump
+        {
+            let seconds = to.saturating_duration_since(self.started).as_secs_f64();
+            jump(self.started_on_clock + seconds);
+        }
+    }
+
+    /// What the app writes to its standard output, to where it goes.
+    pub fn write_stdout(&self, bytes: &[u8]) -> std::io::Result<()> {
+        use std::io::Write as _;
+        match self.env.as_ref().and_then(|env| env.stdout.as_ref()) {
+            Some(sink) => {
+                sink.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .extend_from_slice(bytes);
+                Ok(())
+            }
+            None => {
+                let mut out = std::io::stdout().lock();
+                out.write_all(bytes).and_then(|()| out.flush())
+            }
+        }
+    }
+
+    /// What the app writes to its standard error, to where it goes.
+    pub fn write_stderr(&self, bytes: &[u8]) -> std::io::Result<()> {
+        use std::io::Write as _;
+        match self.env.as_ref().and_then(|env| env.stderr.as_ref()) {
+            Some(sink) => {
+                sink.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .extend_from_slice(bytes);
+                Ok(())
+            }
+            None => {
+                let mut out = std::io::stderr().lock();
+                out.write_all(bytes).and_then(|()| out.flush())
+            }
+        }
+    }
+
+    /// The descriptor the app's standard input is read from: the process's own, or the pipe a test
+    /// filled; none where an app with an environment of its own was given no input.
+    pub fn input_fd(&self) -> Option<RawFd> {
+        if self.is_process() {
+            Some(libc::STDIN_FILENO)
+        } else {
+            self.input.as_ref().map(|fd| fd.as_raw_fd())
+        }
+    }
+
+    /// What was read from the input and not yet given (the process's, or this app's own).
+    pub(super) fn held(&self) -> MutexGuard<'_, Vec<u8>> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The time, in seconds since 1970.
     pub fn now(&self) -> f64 {
         match self.clock() {
-            Some(clock) => (clock.0)(),
+            Some(clock) => clock.read(),
             None => SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0.0, |since| since.as_secs_f64()),
@@ -100,7 +259,7 @@ impl World {
     /// Seconds since the app began, on a clock that never goes back.
     pub fn monotonic(&self) -> f64 {
         match self.clock() {
-            Some(clock) => ((clock.0)() - self.started_on_clock).max(0.0),
+            Some(clock) => (clock.read() - self.started_on_clock).max(0.0),
             None => self.started.elapsed().as_secs_f64(),
         }
     }
@@ -165,6 +324,43 @@ impl World {
             Some(env) => Ok(env.cwd.clone()),
             None => std::env::current_dir(),
         }
+    }
+
+    /// A command that stands for the program `argv` starts, where a test answers for it: a shell
+    /// that says what the test's answer said (from files it reads and removes) and ends as it said.
+    /// `None` where the test names no such program, and it is started as it is.
+    pub fn stand_in(&self, argv: &[String], input: &[u8]) -> Option<Command> {
+        let programs = self.env.as_ref()?.programs.as_ref()?;
+        let program = argv.first()?;
+        let base = program.rsplit('/').next().unwrap_or(program);
+        if !programs
+            .names
+            .iter()
+            .any(|name| name == program || name == base)
+        {
+            return None;
+        }
+        let said = (programs.run)(argv, input);
+        let write = |bytes: &[u8]| -> Option<PathBuf> {
+            static NUMBER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "pencere-stood-{}-{}",
+                std::process::id(),
+                NUMBER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            ));
+            std::fs::write(&path, bytes).ok()?;
+            Some(path)
+        };
+        let (out, err) = (write(&said.stdout)?, write(&said.stderr)?);
+        let mut command = self.command("/bin/sh");
+        command
+            .arg("-c")
+            .arg(r#"/bin/cat "$1"; /bin/cat "$2" >&2; /bin/rm -f "$1" "$2"; exit "$3""#)
+            .arg("sh")
+            .arg(out)
+            .arg(err)
+            .arg(said.code.to_string());
+        Some(command)
     }
 
     /// A command of this environment: the app's variables and directory, not the process's.
@@ -236,4 +432,15 @@ pub(super) fn text_vars(
 ) -> Vec<(String, String)> {
     all.filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
         .collect()
+}
+
+/// A pipe whose end to read has `data` in it and then ends: the standard input a test gave an app.
+/// The data is written on a thread of its own, as it may be more than a pipe holds.
+fn input_pipe(data: Vec<u8>) -> Option<OwnedFd> {
+    let (reader, mut writer) = std::io::pipe().ok()?;
+    std::thread::spawn(move || {
+        use std::io::Write as _;
+        let _ = writer.write_all(&data);
+    });
+    Some(reader.into())
 }

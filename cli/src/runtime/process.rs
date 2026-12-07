@@ -198,8 +198,15 @@ pub fn spawn(core: &Core, options: Table) -> mlua::Result<ChildHandle> {
         .map(|text| text.as_bytes().to_vec())
         .unwrap_or_default();
 
-    let mut command = core.world.command(program);
-    command.args(rest);
+    // A program the test answers for is a shell that says its answer.
+    let mut command = match core.world.stand_in(&argv, &input) {
+        Some(command) => command,
+        None => {
+            let mut command = core.world.command(program);
+            command.args(rest);
+            command
+        }
+    };
     if clear_env {
         command.env_clear();
     }

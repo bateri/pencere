@@ -1,6 +1,5 @@
 //! `io`: the app's text interface, for a terminal that shows no view.
 
-use std::io;
 use std::rc::Rc;
 
 use mlua::{Function, Lua, Table};
@@ -14,25 +13,21 @@ pub(super) fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     let world = &core.world;
     let table = lua.create_table()?;
     // io.write(text): to the terminal, as it is (no newline after it).
+    let at = Rc::clone(world);
     table.set(
         "write",
-        lua.create_function(|_, text: mlua::String| {
-            use std::io::Write as _;
-            let mut out = io::stdout().lock();
-            out.write_all(&text.as_bytes())
-                .and_then(|()| out.flush())
+        lua.create_function(move |_, text: mlua::String| {
+            at.write_stdout(&text.as_bytes())
                 .map_err(|why| fail("io.write", "stdout", &why))
         })?,
     )?;
     // io.ewrite(text): to the terminal's error output, as it is: what a program says of its own
     // failure, apart from what it prints for a person or a pipe to read.
+    let at = Rc::clone(world);
     table.set(
         "ewrite",
-        lua.create_function(|_, text: mlua::String| {
-            use std::io::Write as _;
-            let mut out = io::stderr().lock();
-            out.write_all(&text.as_bytes())
-                .and_then(|()| out.flush())
+        lua.create_function(move |_, text: mlua::String| {
+            at.write_stderr(&text.as_bytes())
                 .map_err(|why| fail("io.ewrite", "stderr", &why))
         })?,
     )?;

@@ -22,13 +22,18 @@ const PIECE: usize = 64 * 1024;
 /// `io.read_stdin`, so that the two take from one input and nothing is lost between them.
 static PENDING: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
-fn pending() -> MutexGuard<'static, Vec<u8>> {
-    PENDING.lock().unwrap_or_else(PoisonError::into_inner)
+/// What was read and not yet given: the process's input's, or an app with an environment of its own's.
+fn pending(core: &Core) -> MutexGuard<'_, Vec<u8>> {
+    if core.world.is_process() {
+        PENDING.lock().unwrap_or_else(PoisonError::into_inner)
+    } else {
+        core.world.held()
+    }
 }
 
 /// Whether input was read and not yet given.
-pub fn buffered() -> bool {
-    !pending().is_empty()
+pub fn buffered(core: &Core) -> bool {
+    !pending(core).is_empty()
 }
 
 /// What a task that waits for input wants: a line (`io.read_line`) or what has come, up to `count` bytes
@@ -61,17 +66,14 @@ pub fn want(
             "io.read: standard input is waited for by another task (one at a time)",
         ));
     }
-    // An app with an environment of its own has no standard input: it is empty.
-    if !core.world.is_process() {
+    // An app with an environment of its own has the input the test gave it, or none: it is empty.
+    if core.world.input_fd().is_none() {
         core.add_timer(std::time::Duration::ZERO, None, done);
         return Ok(());
     }
     if let Some(prompt) = prompt {
-        use std::io::Write as _;
         // The prompt is for the person at the terminal: on the standard error it is not in what a filter writes.
-        let mut out = std::io::stderr().lock();
-        let _ = out.write_all(prompt);
-        let _ = out.flush();
+        let _ = core.world.write_stderr(prompt);
     }
     let echo = if secret { hide_echo() } else { None };
     *core.stdin_want.borrow_mut() = Some(Want {
@@ -119,7 +121,7 @@ pub fn unwant(core: &Core) {
 
 /// Whether a wait can be answered with what was read already.
 fn answerable(core: &Core, ended: bool) -> bool {
-    let held = pending();
+    let held = pending(core);
     match core.stdin_want.borrow().as_ref() {
         Some(want) if want.line => ended || held.contains(&b'\n'),
         Some(_) => ended || !held.is_empty(),
@@ -135,10 +137,10 @@ fn answer(core: &Core, ended: bool) {
     if let Some(echo) = &want.echo {
         show_echo(echo);
         // The person's own end of line was not shown (on the standard error, where the prompt was).
-        let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), b"\n");
+        let _ = core.world.write_stderr(b"\n");
     }
     let taken: Option<Vec<u8>> = {
-        let mut held = pending();
+        let mut held = pending(core);
         if want.line {
             if let Some(end) = held.iter().position(|byte| *byte == b'\n') {
                 let mut line: Vec<u8> = held.drain(..=end).collect();
@@ -167,7 +169,7 @@ fn answer(core: &Core, ended: bool) {
 
 /// Whether the loop should go on without waiting: what was read is enough for a wait, or is the reading's.
 pub fn ready(core: &Core) -> bool {
-    (core.stdin.borrow().is_some() && buffered()) || answerable(core, false)
+    (core.stdin.borrow().is_some() && buffered(core)) || answerable(core, false)
 }
 
 /// One turn of a wait for input (the loop found the descriptor readable, or there is enough already).
@@ -176,11 +178,14 @@ fn serve_want(core: &Core) {
         answer(core, false);
         return;
     }
+    let Some(fd) = core.world.input_fd() else {
+        return;
+    };
     let mut chunk = vec![0u8; PIECE];
-    // SAFETY: reads into a buffer of ours from a descriptor that is the process's own; the loop found it
+    // SAFETY: reads into a buffer of ours from a descriptor that is the app's own; the loop found it
     // readable, so this does not wait.
     let got = loop {
-        let got = unsafe { libc::read(libc::STDIN_FILENO, chunk.as_mut_ptr().cast(), chunk.len()) };
+        let got = unsafe { libc::read(fd, chunk.as_mut_ptr().cast(), chunk.len()) };
         if got >= 0 {
             break got;
         }
@@ -193,7 +198,7 @@ fn serve_want(core: &Core) {
     };
     if got > 0 {
         let at = usize::try_from(got).unwrap_or(0);
-        pending().extend_from_slice(chunk.get(..at).unwrap_or_default());
+        pending(core).extend_from_slice(chunk.get(..at).unwrap_or_default());
     }
     if answerable(core, got == 0) {
         answer(core, got == 0);
@@ -213,8 +218,8 @@ pub fn start(core: &Rc<Core>, on_data: Function, on_end: Option<Function>) -> ml
             "io.read_stdin: standard input is already being read (it ends or is stopped first)",
         ));
     }
-    // An app with an environment of its own has no standard input: it is empty, and ends at once.
-    if !core.world.is_process() {
+    // An app with an environment of its own has the input the test gave it, or none: it ends at once.
+    if core.world.input_fd().is_none() {
         if let Some(on_end) = on_end {
             core.add_timer(std::time::Duration::ZERO, None, on_end);
         }
@@ -272,7 +277,8 @@ fn close() {
 /// Whether the descriptor `poll` is to watch for standard input.
 pub fn watched(core: &Core) -> Option<libc::c_int> {
     (core.stdin.borrow().is_some() || core.stdin_want.borrow().is_some())
-        .then_some(libc::STDIN_FILENO)
+        .then(|| core.world.input_fd())
+        .flatten()
 }
 
 /// Reads what is waiting on standard input (the loop found it readable), and gives it to the app:
@@ -290,19 +296,18 @@ pub fn read(core: &Core) {
     };
     // What `io.read_line` read past its line comes first.
     let held: Vec<u8> = {
-        let mut held = pending();
+        let mut held = pending(core);
         let take = held.len().min(PIECE);
         held.drain(..take).collect()
     };
     let mut chunk = vec![0u8; PIECE];
     let (piece, ended) = if !held.is_empty() {
         (Some(held), false)
-    } else {
+    } else if let Some(fd) = core.world.input_fd() {
         loop {
-            // SAFETY: reads into a buffer of ours from a descriptor that is the process's own; the loop
+            // SAFETY: reads into a buffer of ours from a descriptor that is the app's own; the loop
             // found the descriptor readable, so this does not wait.
-            let got =
-                unsafe { libc::read(libc::STDIN_FILENO, chunk.as_mut_ptr().cast(), chunk.len()) };
+            let got = unsafe { libc::read(fd, chunk.as_mut_ptr().cast(), chunk.len()) };
             if got > 0 {
                 chunk.truncate(got as usize);
                 break (Some(chunk), false);
@@ -318,6 +323,8 @@ pub fn read(core: &Core) {
                 _ => break (None, true),
             }
         }
+    } else {
+        (None, true)
     };
     if let Some(piece) = piece {
         let Some(lua) = piece_value(core.lua(), &piece) else {

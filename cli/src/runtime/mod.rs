@@ -34,7 +34,7 @@ pub use self::core::Exit;
 use self::core::{Core, Log, ServePlan, ViewSpec};
 use self::events::{Event, Events, channel_pair};
 use self::world::World;
-pub use self::world::{Clock, Env};
+pub use self::world::{Clock, Env, Programs, Sink, Stood};
 use crate::files::Files;
 
 /// How long a loop waits for anything when nothing is due: it wakes for events and for the end of
@@ -291,7 +291,8 @@ impl Runner {
             modules,
             serve,
         } = self.config;
-        let log = match Log::new(log) {
+        let sink = env.as_ref().and_then(|env| env.stderr.clone());
+        let log = match Log::new(log).map(|log| log.into_sink(sink)) {
             Ok(log) => log,
             Err(why) => return Exit::Failed(format!("the log cannot be opened: {why}")),
         };

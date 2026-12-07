@@ -14,7 +14,9 @@ use serde_json::{Value as Json, json};
 
 use crate::page::{Handle, Open, Remake, measure};
 use crate::peer::Any;
-use crate::program::{App, Setting};
+use crate::peer::Pumped;
+use crate::program::{App, Setting, Subcommand, Time, run_to_end};
+use crate::stand_in::programs_of;
 
 /// The Lua of the module, which the natives below serve.
 const API: &str = include_str!("api.lua");
@@ -421,8 +423,90 @@ fn load(lua: &Lua, session: &Shared) -> mlua::Result<Value> {
             move |lua, options: Table| open(lua, &session, &options)
         })?,
     )?;
+    native.set(
+        "run",
+        lua.create_function({
+            let session = Rc::clone(session);
+            move |lua, options: Table| run_subcommand(lua, &session, &options)
+        })?,
+    )?;
     let module: Value = lua.load(API).set_name("=pencere.test").call(native)?;
     Ok(module)
+}
+
+/// `test.run`: the app's program run to its end as a subcommand, with no view.
+fn run_subcommand(lua: &Lua, session: &Shared, options: &Table) -> mlua::Result<Table> {
+    let (root, remaining) = {
+        let session = session.borrow();
+        let remaining = session
+            .current
+            .as_ref()
+            .map_or(Duration::from_secs(60), |current| {
+                current.deadline.saturating_duration_since(Instant::now())
+            });
+        (session.job.root.clone(), remaining)
+    };
+    if app_where(&root).program != Program::Lua {
+        return Err(words(
+            "run: only a program in Lua is run to its end here; a program of another language is run with `command`",
+        ));
+    }
+    let env: BTreeMap<String, String> = options
+        .get::<Option<BTreeMap<String, String>>>("env")?
+        .unwrap_or_default();
+    let cwd = options.get::<Option<String>>("cwd")?.map(|path| {
+        let path = PathBuf::from(path);
+        if path.is_absolute() {
+            path
+        } else {
+            root.join(path)
+        }
+    });
+    let stdin = options
+        .get::<Option<mlua::String>>("stdin")?
+        .map(|text| text.as_bytes().to_vec())
+        .unwrap_or_default();
+    let within = options
+        .get::<Option<f64>>("within")?
+        .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+        .map_or(Duration::from_secs(30), Duration::from_secs_f64)
+        .min(remaining);
+    let time = Time::at(
+        options
+            .get::<Option<f64>>("now")?
+            .unwrap_or_else(Time::now_of_machine),
+    );
+    let (programs, answers) = match programs_of(options.get::<Option<Table>>("programs")?)? {
+        Some((programs, answers)) => (Some(programs), Some(answers)),
+        None => (None, None),
+    };
+    let ended = run_to_end(
+        Subcommand {
+            setting: Setting {
+                root,
+                args: strings(options, "args")?,
+                env,
+                cwd,
+                log: PathBuf::new(),
+                host: host_of(Value::Nil)?,
+                clock: time.jumping(),
+                programs,
+            },
+            stdin,
+        },
+        within,
+        || {
+            if let Some(answers) = &answers {
+                answers.pump();
+            }
+        },
+    )
+    .map_err(words)?;
+    let result = lua.create_table()?;
+    result.set("code", ended.code)?;
+    result.set("stdout", lua.create_string(&ended.stdout)?)?;
+    result.set("stderr", lua.create_string(&ended.stderr)?)?;
+    Ok(result)
 }
 
 /// A test ended: what became of it is told, with what a failure leaves for the eye.
@@ -864,6 +948,7 @@ fn open(lua: &Lua, session: &Shared, options: &Table) -> mlua::Result<Handle> {
     };
     let mut log = None;
     let mut app = None;
+    let mut program_time = None;
     let page = if let Some(calls) = calls {
         let peer = Any::Calls(Box::new(stand_in(lua, &calls)?));
         attached(spec.opening().map_err(words)?)
@@ -895,6 +980,15 @@ fn open(lua: &Lua, session: &Shared, options: &Table) -> mlua::Result<Handle> {
             std::process::id()
         ));
         let _ = std::fs::remove_file(&file);
+        let time = Time::at(
+            options
+                .get::<Option<f64>>("now")?
+                .unwrap_or_else(Time::now_of_machine),
+        );
+        let (programs, answers) = match programs_of(options.get::<Option<Table>>("programs")?)? {
+            Some((programs, answers)) => (Some(programs), Some(answers)),
+            None => (None, None),
+        };
         let started = App::start(
             Setting {
                 root: root.clone(),
@@ -903,15 +997,27 @@ fn open(lua: &Lua, session: &Shared, options: &Table) -> mlua::Result<Handle> {
                 cwd: cwd.clone(),
                 log: file.clone(),
                 host: spec.host.clone(),
+                clock: time.clock(),
+                programs,
             },
             spec.patience.min(Duration::from_secs(30)),
+            || {
+                if let Some(answers) = &answers {
+                    answers.pump();
+                }
+            },
         )
         .map_err(words)?;
         log = Some(file);
+        program_time = Some(time.clone());
         let (running, program) = started;
         app = Some(running);
         let opened = attached(spec.opening().map_err(words)?)
-            .peer(Any::InProcess(Box::new(program)))
+            .peer(Any::InProcess(Box::new(Pumped::new(
+                program,
+                answers,
+                time.clone(),
+            ))))
             .open();
         match opened {
             Ok(page) => page,
@@ -929,6 +1035,7 @@ fn open(lua: &Lua, session: &Shared, options: &Table) -> mlua::Result<Handle> {
         remake,
         log,
         shots,
+        time: program_time,
     }));
     session.borrow_mut().pages.push(Rc::clone(&open));
     Ok(Handle(open))

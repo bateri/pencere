@@ -383,7 +383,9 @@ it). A failure is raised as `{ code =, message = }` (the terminal's `limit`, `go
 `unsupported` before the terminal took the view's open), which a call of the view answers the view
 with. `examples/files-lua` does all three; a test plays the person with `give_files`,
 `drag_files_over`, `panel`, `choose_files` and `choose_place`, and the program's files with
-`test.open{ attach = { bytes } }`.
+`test.open{ attach = { bytes } }`, with `calls` handlers standing in for the program: a test does
+not play the files of the app's own program (`files.receive`, `files.send` fail there with
+`no view that has files runs`).
 
 ## A filter in a pipeline
 
@@ -519,7 +521,9 @@ end)
 - **The program of the page** is a stand-in made of the calls the test answers (`calls = { m = fn }`;
   a call with no handler waits for `page:answer(m, result)`, and `page:push(topic, value)` speaks to
   what the page listens to), or the app's own: a Lua program runs in the test's process, in its
-  own environment (`env`, `cwd`, `args`; the test's process is never touched), a Cargo package is
+  own environment (`env`, `cwd`, `args`: the variables the test gives it and no others, so that a
+  real key in the shell of whoever runs the test is never seen; the test's process is never
+  touched), a Cargo package is
   built once and run on a pty, and any other (`command = { "deno", "run", "-A", "src/program/main.ts" }`)
   is run on a pty as a terminal runs it. A page with a program of its own is looked at again until it
   shows what is expected (`within`, 5 seconds); with a stand-in, what is expected is there or not. The
@@ -527,6 +531,19 @@ end)
   that one that shuts something off for a name it does not know fails its own test;
   `test.open({ host = { name = "bateri", version = "0.9.1" } })` plays another terminal, for the branch
   that looks at the name.
+- **The program's own clock and programs.** The time of a Lua program is the test's: it begins at
+  `now` (seconds since 1970; the machine's by default) and goes on with `page:advance`; while the page
+  waits for the program to answer a call, the program's time goes on a hundred times as fast, so that
+  a handler that sleeps or has a timeout is answered in a test's time. `programs = { docker =
+function(argv, input) return { stdout = "…", code = 0 } end }` answers for the programs the
+  program starts: a function is a fake `docker`, a name it does not give is started as it is. What the
+  program does with the files of the page (`files.receive`, `files.send`) is not played, and fails with
+  `no view that has files runs`: a `calls` handler stands in for it. A call's `lane` and `cancel` are
+  applied as a terminal does.
+- **A program run to its end** is `test.run({ args = { "--help" }, stdin = "…", env = { … } })`: it runs with no
+  view, as from a shell (a `serve` runs its `fallback`), and gives `{ code, stdout, stderr }`. Its
+  clock is the test's too, and goes to the next of its timers where it has nothing else to wait for
+  (`time.sleep(60)` returns at once), so `programs` and `now` work as they do for `test.open`.
 - **What the page prints** (`print`, `warn`) is `page:logged()`: the lines in order, each `{ level =, text = }`, as
   the page said them to its program, whichever program that is; they are not among `page:calls()`. A
   program of the app's own writes them to its log behind `view: `, which `page:log()` reads.
@@ -547,7 +564,7 @@ end)
   written (`get_by_role("checkbox", { name = "Item 1", exact = true })`).
 - **Doing**: `click`, `double_click`, `right_click`, `hover`, `drag_to`, `wheel`, `fill`, and `press("cmd+f")`,
   `type`, `paste`, `compose` for the keyboard; `advance`, `step`, `idle` for the clock, which
-  only the test moves (the page's; the program's is the machine's); `idle` goes on until nothing moves that
+  only the test moves (the page's, and a Lua program's); `idle` goes on until nothing moves that
   comes to an end, and does not wait for what spins. `fill(text)` writes into the field a locator
   finds, however it finds it, and the page is told it as when a person types it; a locator that finds
   no field, or two, is refused with what it found.

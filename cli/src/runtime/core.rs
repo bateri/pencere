@@ -32,6 +32,8 @@ use crate::files::Files;
 /// the terminal is under the view while it is up; otherwise the app's output.
 pub struct Log {
     file: RefCell<Option<std::fs::File>>,
+    /// Where the words go, where there is no file, instead of the standard error: a test's.
+    sink: Option<super::world::Sink>,
 }
 
 impl Log {
@@ -42,33 +44,47 @@ impl Log {
         };
         Ok(Self {
             file: RefCell::new(file),
+            sink: None,
         })
+    }
+
+    /// The same, with the words that have no file going to `sink` and not to the standard error.
+    #[must_use]
+    pub fn into_sink(mut self, sink: Option<super::world::Sink>) -> Self {
+        self.sink = sink;
+        self
+    }
+
+    fn say(&self, text: &str) {
+        match self.file.borrow_mut().as_mut() {
+            Some(file) => {
+                let _ = writeln!(file, "{text}");
+            }
+            None => match &self.sink {
+                Some(sink) => {
+                    let mut held = sink
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    held.extend_from_slice(text.as_bytes());
+                    held.push(b'\n');
+                }
+                // Written, not `eprintln!`ed: a terminal that is closed is not a reason to panic.
+                None => {
+                    let _ = writeln!(std::io::stderr().lock(), "{text}");
+                }
+            },
+        }
     }
 
     /// What `print` says: to the log, or to the standard error where there is none (the standard output is the
     /// program's own, what `io.write` says, and a filter's data).
     pub fn print(&self, text: &str) {
-        match self.file.borrow_mut().as_mut() {
-            Some(file) => {
-                let _ = writeln!(file, "{text}");
-            }
-            // Written, not `eprintln!`ed: a terminal that is closed is not a reason to panic.
-            None => {
-                let _ = writeln!(std::io::stderr().lock(), "{text}");
-            }
-        }
+        self.say(text);
     }
 
     /// What the runner says is wrong.
     pub fn error(&self, text: &str) {
-        match self.file.borrow_mut().as_mut() {
-            Some(file) => {
-                let _ = writeln!(file, "{text}");
-            }
-            None => {
-                let _ = writeln!(std::io::stderr().lock(), "{text}");
-            }
-        }
+        self.say(text);
     }
 }
 
@@ -385,7 +401,7 @@ impl Core {
         every: Option<Duration>,
         func: Function,
     ) -> Option<u64> {
-        let due = Instant::now().checked_add(after)?;
+        let due = self.world.instant_now().checked_add(after)?;
         let id = self.id();
         self.timers.borrow_mut().push(Timer {
             id,
@@ -406,7 +422,7 @@ impl Core {
             return Some(false);
         };
         let delay = delay.unwrap_or(timer.delay);
-        timer.due = Instant::now().checked_add(delay)?;
+        timer.due = self.world.instant_now().checked_add(delay)?;
         timer.delay = delay;
         if timer.every.is_some() {
             timer.every = Some(delay);
@@ -426,7 +442,7 @@ impl Core {
     }
 
     fn fire_timers(&self) {
-        let now = Instant::now();
+        let now = self.world.instant_now();
         let mut due = Vec::new();
         {
             let mut timers = self.timers.borrow_mut();
@@ -474,6 +490,18 @@ impl Core {
     }
 
     // ---- the turn --------------------------------------------------------------------
+
+    /// Whether nothing but timers could wake the loop: no program, no input, no watch, no transfer, no
+    /// work on a thread, no view.
+    fn only_timers_are_pending(&self) -> bool {
+        self.children.borrow().is_empty()
+            && self.stdin.borrow().is_none()
+            && self.stdin_want.borrow().is_none()
+            && self.watches.borrow().is_empty()
+            && self.transfers.borrow().is_empty()
+            && self.jobs.borrow().is_empty()
+            && self.serve.borrow().is_none()
+    }
 
     /// Whether anything is left that could wake the loop.
     pub fn is_waiting(&self) -> bool {
@@ -549,7 +577,19 @@ impl Core {
             timeout = Duration::ZERO;
         }
         if let Some(due) = self.next_timer() {
-            timeout = timeout.min(due.saturating_duration_since(Instant::now()));
+            timeout = timeout.min(due.saturating_duration_since(self.world.instant_now()));
+        }
+        // A test's clock moves without waking the loop: it is looked at often. And where the test's
+        // program has nothing to wait for but its timers, the clock is taken on to the first of them.
+        if self.world.has_clock() {
+            timeout = timeout.min(Duration::from_millis(10));
+            if self.world.can_jump()
+                && self.only_timers_are_pending()
+                && let Some(due) = self.next_timer()
+            {
+                self.world.jump_to(due);
+                timeout = Duration::ZERO;
+            }
         }
         if reaping {
             // A process that closed its pipes is waited for by looking; there is nothing to poll.

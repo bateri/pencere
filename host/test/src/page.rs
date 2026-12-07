@@ -33,9 +33,18 @@ pub struct Open {
     pub log: Option<std::path::PathBuf>,
     /// Where the pictures of the test go.
     pub shots: Rc<dyn Fn(&str) -> std::path::PathBuf>,
+    /// The time of the app's own program, which moves with the page's.
+    pub time: Option<crate::program::Time>,
 }
 
 impl Open {
+    /// The program's clock is where the page's is.
+    pub fn sync_time(&mut self) {
+        if let (Some(time), Some(page)) = (&self.time, &self.page) {
+            time.set(page.now());
+        }
+    }
+
     /// Lets go of the page and of the program that served it.
     pub fn close(&mut self) {
         // The page first: it holds the conversation with the program, which the program's end waits
@@ -93,6 +102,7 @@ impl Handle {
             .as_mut()
             .ok_or_else(|| words("the page is over: the test that opened it has ended"))?;
         let done = f(page);
+        open.sync_time();
         open.let_serve_end(&done);
         done.map_err(|error| trouble(&error))
     }
@@ -110,6 +120,7 @@ impl Handle {
             .as_mut()
             .ok_or_else(|| words("the page is over: the test that opened it has ended"))?;
         let done = page.tick();
+        open.sync_time();
         open.let_serve_end(&done);
         match done {
             Err(Error::Closed(why)) => {
@@ -1027,7 +1038,28 @@ impl UserData for Handle {
         methods.add_method("refresh", |_, this, ()| this.act(Headless::refresh));
         methods.add_method("settle", |_, this, ()| this.act(Headless::settle));
         methods.add_method("advance", |_, this, seconds: f64| {
-            this.act(|page| page.advance(seconds))
+            // The program's clock goes on with the page's, at most a second to a step: a timer of
+            // the program that falls due on the way is seen by the page at its time.
+            let time = this.0.try_borrow().ok().and_then(|open| open.time.clone());
+            let mut left = seconds;
+            // A time that is none is the page's to refuse.
+            let mut first = true;
+            while first || left > 0.0 {
+                first = false;
+                let step = if seconds.is_finite() {
+                    left.min(1.0)
+                } else {
+                    seconds
+                };
+                this.act(|page| {
+                    if let Some(time) = &time {
+                        time.set(page.now() + step);
+                    }
+                    page.advance(step)
+                })?;
+                left -= step;
+            }
+            Ok(())
         });
         methods.add_method("step", |_, this, ()| this.act(Headless::step));
         methods.add_method("idle", |_, this, ()| this.act(Headless::idle));

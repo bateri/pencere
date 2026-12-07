@@ -1412,7 +1412,14 @@ end
 -- to. `options` say the page's program (`calls`, a stand-in of handlers, or the app's own: the
 -- command's README, "Testing an app") and how the page is shown (`size`, `scale`, `terminal_look`,
 -- `reduce_motion`, `host` …). A handler of `calls` that raises a table `{ code =, message = }`
--- answers its call with that failure.
+-- answers its call with that failure. The app's own program is run with the variables of `env` and
+-- nothing of the test process's, and reads the time the test moves (`page:advance`), from `now`
+-- (seconds since 1970, the machine's by default); while the page waits for the program to answer a
+-- call, the program's time goes on a hundred times as fast as the machine's, so that a handler that
+-- sleeps or has a timeout is answered in a test's time. `programs` answers for the programs it
+-- starts, as in `test.run`. What the program does with the page's files (`files.receive`,
+-- `files.send`) is not played here: it fails with "no view that has files runs", and a `calls`
+-- handler stands in for it.
 function M.open(options)
 	options = options or {}
 	local merged = {}
@@ -1448,6 +1455,25 @@ function M.open(options)
 		fail(plain(raw))
 	end
 	return setmetatable({ raw = guarded(raw), within = merged.within or 5 }, Page)
+end
+
+-- test.run(options): the app's program run to its end, as a subcommand is from a shell, with no
+-- view (a `serve` runs its `fallback`), and what it left: `{ code, stdout, stderr }`. `options` say
+-- what it is run with: `args`, `stdin` (a text it reads to the end), `env` (its variables, and
+-- nothing of the test process's), `cwd`, and `now` (the time its clock begins at, seconds since
+-- 1970, the machine's by default). `programs = { name = function(argv, input) … end }` answers for
+-- the programs it starts: the function gives `{ stdout =, stderr =, code = }` (a text is what it
+-- says on its standard output; a program the table does not name is started as it is). The
+-- program's clock is the test's: where it has nothing to wait for but its timers, they fall due at
+-- once and the clock stands where they were (`time.sleep(60)` returns, and `time.now()` is 60 seconds
+-- on). A program that does not end within `options.within` seconds (30 by default) is ended and the
+-- test fails.
+function M.run(options)
+	local ok, result = pcall(native.run, options or {})
+	if not ok then
+		fail(plain(result))
+	end
+	return result
 end
 
 -- ---- expect ----------------------------------------------------------------------------------

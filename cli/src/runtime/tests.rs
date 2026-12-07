@@ -1706,6 +1706,75 @@ fn a_test_stands_in_for_the_clock_and_the_names_of_the_machine() {
     assert_eq!(printed, "1000\ttrue\tthe-host\tthe-user\n");
 }
 
+#[test]
+fn a_program_run_to_its_end_for_a_test_has_its_own_output_and_input_a_clock_that_goes_to_its_timers_and_programs_that_are_functions()
+ {
+    let out: super::Sink = std::sync::Arc::default();
+    let err: super::Sink = std::sync::Arc::default();
+    let seen: std::sync::Arc<std::sync::Mutex<Vec<String>>> = std::sync::Arc::default();
+    let moved = std::sync::Arc::new(std::sync::Mutex::new(1_000.0_f64));
+    let (read, set) = (moved.clone(), moved.clone());
+    let (collect, answers) = (out.clone(), err.clone());
+    let heard = seen.clone();
+    let (exit, printed) = run_with(
+        &[(
+            "app.lua",
+            r#"
+            local pencere = require("pencere")
+            local line = pencere.io.read_line()
+            pencere.io.write("said " .. line .. "\n")
+            pencere.io.ewrite("warned\n")
+            local began = pencere.time.now()
+            pencere.time.sleep(60)
+            print("slept", math.floor(pencere.time.now() - began + 0.5))
+            local ran = pencere.process.run { "docker", "ps", "-a" }
+            print("docker", ran.stdout, ran.stderr, ran.code)
+        "#,
+        )],
+        move |mut config| {
+            config.env = Some(super::Env {
+                clock: Some(super::Clock::jumping(
+                    move || *read.lock().expect("a clock"),
+                    move |to| *set.lock().expect("a clock") = to,
+                )),
+                cwd: std::env::temp_dir(),
+                stdout: Some(collect),
+                stderr: Some(answers),
+                stdin: Some(b"hello\nrest\n".to_vec()),
+                programs: Some(super::Programs {
+                    names: vec!["docker".to_owned()],
+                    run: std::sync::Arc::new(move |argv, input| {
+                        heard.lock().expect("a list").push(format!(
+                            "{} {}",
+                            argv.join(" "),
+                            input.len()
+                        ));
+                        super::Stood {
+                            stdout: b"two".to_vec(),
+                            stderr: b"warn".to_vec(),
+                            code: 4,
+                        }
+                    }),
+                }),
+                ..super::Env::default()
+            });
+            config
+        },
+    );
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.lock().expect("a sink")),
+        "said hello\n"
+    );
+    assert!(String::from_utf8_lossy(&err.lock().expect("a sink")).contains("warned\n"));
+    assert!(printed.contains("slept\t60"), "{printed}");
+    assert!(printed.contains("docker\ttwo\twarn\t4"), "{printed}");
+    assert_eq!(
+        *seen.lock().expect("a list"),
+        vec!["docker ps -a 0".to_owned()]
+    );
+}
+
 // ---- what a failure is, and what is a mistake of the one who calls ---------------------------
 
 #[test]

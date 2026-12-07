@@ -2275,3 +2275,250 @@ end)
     let (code, text) = tap(&app, &[]);
     assert_eq!(code, 0, "{text}");
 }
+
+const SUBCOMMANDS: &str = r#"local pencere = require("@pencere")
+local time = pencere.time
+local what = pencere.args[1]
+if what == "--help" then
+	pencere.io.write("usage: demo [--help]\n")
+	pencere.exit(0)
+elseif what == "echo" then
+	local line = pencere.io.read_line()
+	pencere.io.write(string.upper(line) .. "\n")
+	pencere.io.ewrite("seen " .. tostring(pencere.env.get("SECRET_KEY")) .. "/" .. tostring(pencere.env.get("FROM_TEST")) .. "\n")
+	pencere.exit(3)
+elseif what == "sleep" then
+	local began = time.now()
+	time.sleep(60)
+	pencere.io.write(string.format("%d\n", math.floor(time.now() - began + 0.5)))
+elseif what == "docker" then
+	local ran = pencere.process.run { "docker", "ps", "-a" }
+	pencere.io.write(string.format("%s|%d\n", ran.stdout, ran.code))
+else
+	pencere.serve { fallback = function() pencere.io.write("no view here\n") end }
+end
+"#;
+
+#[test]
+fn a_program_is_run_to_its_end_with_its_input_and_its_environment_alone_and_what_it_left_is_given()
+{
+    let app = App::new(
+        "subcommands",
+        &[
+            ("src/program/app.lua", SUBCOMMANDS),
+            ("src/view/page.lua", "-- a page\n"),
+            (
+                "test/run_test.lua",
+                r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("the program says its help and ends well", function()
+	local ran = test.run({ args = { "--help" } })
+	expect(ran.code):to_be(0)
+	expect(ran.stdout):to_be("usage: demo [--help]\n")
+end)
+
+test("it reads the input it was given and finds the environment the test gave it, and no other", function()
+	local ran = test.run({ args = { "echo" }, stdin = "hello\nrest\n", env = { FROM_TEST = "yes" } })
+	expect(ran.code):to_be(3)
+	expect(ran.stdout):to_be("HELLO\n")
+	expect(ran.stderr):to_be("seen nil/yes\n")
+end)
+
+test("a program with no view says its text", function()
+	expect(test.run({}).stdout):to_be("no view here\n")
+end)
+
+test("a program that sleeps returns when the clock of the test goes on, and not a minute later", function()
+	local ran = test.run({ args = { "sleep" }, now = 1000 })
+	expect(ran.stdout):to_be("60\n")
+end)
+
+test("a program it starts is a function of the test", function()
+	local seen
+	local ran = test.run({
+		args = { "docker" },
+		programs = {
+			docker = function(argv, input)
+				seen = table.concat(argv, " ")
+				return { stdout = "two containers", code = 4 }
+			end,
+		},
+	})
+	expect(seen):to_be("docker ps -a")
+	expect(ran.stdout):to_be("two containers|4\n")
+end)
+"#,
+            ),
+        ],
+    );
+    // A variable of the process that runs the test is not the program's.
+    let (code, text) = app.run_with(&["--reporter", "tap"], &[("SECRET_KEY", "leaked")]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("1..5"), "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn the_clock_and_the_programs_of_the_app_are_the_tests_while_its_page_is_open() {
+    let app = App::template("page-time");
+    let _ = std::fs::remove_file(app.dir.join("test/page_test.lua"));
+    app.write(
+        "src/program/app.lua",
+        r#"local pencere = require("@pencere")
+pencere.time.after(60, function() print("late") end)
+print("docker said " .. pencere.process.run({ "docker", "ps" }).stdout)
+pencere.serve {
+	calls = {
+		hello = function(params)
+			return { message = "Hello " .. pencere.process.run({ "docker", "ps" }).stdout }
+		end,
+	},
+}
+"#,
+    );
+    app.write(
+        "test/time_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+local function open()
+	return test.open({ programs = { docker = function() return "fake-docker" end } })
+end
+
+test("a program the app starts when it starts and one it starts later are the test's", function()
+	local page = open()
+	expect(page:log()):to_contain("docker said fake-docker")
+	page:get_by_role("button", { name = "Greet" }):click()
+	expect(page):to_say("Hello fake-docker")
+end)
+
+test("what the program set for later falls due when the page's time has gone on", function()
+	local page = open()
+	expect(page:log()).never:to_contain("late")
+	page:advance(59)
+	expect(page:log()).never:to_contain("late")
+	page:advance(1)
+	page:wait_for(function()
+		return page:log():find("late", 1, true) ~= nil
+	end)
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("1..2"), "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn the_calls_of_a_page_are_served_by_the_lane_and_the_cancel_rules_the_terminal_applies() {
+    let app = App::template("lane-cancel");
+    let _ = std::fs::remove_file(app.dir.join("test/page_test.lua"));
+    app.write(
+        "src/program/app.lua",
+        r#"local pencere = require("@pencere")
+pencere.serve {
+	calls = {
+		first = { lane = "disk", run = function()
+			print("first start")
+			pencere.time.sleep(2)
+			print("first end")
+			return { text = "first" }
+		end },
+		second = { lane = "disk", run = function()
+			print("second start")
+			return { text = "second" }
+		end },
+		free = function()
+			print("free")
+			return { text = "free" }
+		end,
+		dropped = { lane = "disk", cancel = true, run = function(_, call)
+			print("dropped start")
+			return { text = "dropped" }
+		end },
+	},
+}
+"#,
+    );
+    app.write(
+        "src/view/page.lua",
+        r#"local b = pencere
+local ui = b.Ui.new()
+local shown = "Nothing yet"
+local started = {}
+local calls = {}
+
+local function ask(method)
+	calls[method] = b.call(method, nil, function(result)
+		shown = shown .. " " .. result.text
+		return true
+	end)
+end
+
+local actions = {
+	both = function() ask("first") ask("second") ask("free") end,
+	dropped = function()
+		ask("first")
+		ask("dropped")
+		b.cancel(calls.dropped)
+	end,
+}
+
+local function button(id, label)
+	return b.div():press(id):px(10):py(6):child(b.text(label))
+end
+
+return {
+	render = function()
+		return b.div():size_full():gap(8)
+			:child(b.text(shown))
+			:child(button("both", "Both"))
+			:child(button("dropped", "Dropped"))
+	end,
+	handle = function(event)
+		if event.type == "press" then
+			ui:press(b.layout, event)
+		elseif event.type == "release" then
+			local id = ui:release(b.layout, event)
+			if id and actions[id] then
+				actions[id]()
+				return true
+			end
+		end
+	end,
+}
+"#,
+    );
+    app.write(
+        "test/lane_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("the calls of one lane end in the order they were made and the others do not wait for them", function()
+	local page = test.open()
+	page:get_by_text("Both"):click()
+	page:advance(3)
+	page:wait_for(function() return page:log():find("second start", 1, true) ~= nil end)
+	local log = page:log()
+	local at = function(what) return log:find(what, 1, true) end
+	expect(at("free") < at("first end")):to_be(true)
+	expect(at("first end") < at("second start")):to_be(true)
+	expect(page):to_say("free")
+	expect(page):to_say("second")
+end)
+
+test("a call the page gives up while it waits in a lane is not run when its turn comes", function()
+	local page = test.open()
+	page:get_by_text("Dropped"):click()
+	page:advance(3)
+	expect(page:log()):to_contain("first end")
+	expect(page:log()).never:to_contain("dropped start")
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("1..2"), "{text}");
+}
