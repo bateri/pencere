@@ -1,5 +1,5 @@
 -- The view of {{name}}: a page of the kit's page API, which the terminal draws in its own font and
--- theme. It talks to app.lua with `pencere.call` (ask once) and `pencere.subscribe` (listen).
+-- theme. It talks to app.luau with `pencere.call` (ask once) and `pencere.subscribe` (listen).
 -- A terminal that is updated starts the page anew while the program runs on: lib/kept.lua leaves the
 -- greeting with the program and takes it back, so that the person sees the page as it was.
 
