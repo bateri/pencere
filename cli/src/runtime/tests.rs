@@ -2286,39 +2286,77 @@ use talk::Talk;
 
 #[test]
 fn a_call_the_view_gives_up_runs_to_its_end_unless_it_is_cancel_and_then_stops_at_its_next_wait() {
+    // Nothing here is timed against the machine: each handler waits for what the test is about. One
+    // call answers when both handlers have begun (a call given up before the loop took it is not run
+    // at all), and another when both have seen the view give them up.
     let mut app = Talk::start(
         r#"
         local pencere = require("pencere")
         local time = pencere.time
+        local began = 0
+        local kept, stopped, heard = false, false, false
         pencere.serve {
             page = "page.lua",
             calls = {
                 keeps = function(params, call)
-                    time.sleep(0.2)
+                    began += 1
+                    -- Told that the view gave it up, and not stopped: it goes on to its end.
+                    while not call.cancelled do
+                        time.sleep(0.01)
+                    end
+                    time.sleep(0.01)
                     print("keeps finished", call.cancelled)
+                    kept = true
                     return {}
                 end,
                 stops = { cancel = true, run = function(params, call)
-                    call:on_cancel(function() print("stops heard") end)
-                    time.sleep(0.2)
-                    print("stops finished")
-                    return {}
+                    call:on_cancel(function()
+                        heard = true
+                        print("stops heard")
+                    end)
+                    began += 1
+                    local ok, why = pcall(time.sleep, 30)
+                    print("stops", ok, type(why) == "table" and why.code)
+                    stopped = true
+                    error(why, 0)
                 end },
+                begun = function()
+                    while began < 2 do
+                        time.sleep(0.01)
+                    end
+                    return {}
+                end,
+                both = function()
+                    while not (kept and stopped and heard) do
+                        time.sleep(0.01)
+                    end
+                    return {}
+                end,
             },
         }
         "#,
     );
     app.say(&serde_json::json!({ "call": { "id": 1, "method": "keeps" } }));
     app.say(&serde_json::json!({ "call": { "id": 2, "method": "stops" } }));
-    std::thread::sleep(Duration::from_millis(100));
+    app.say(&serde_json::json!({ "call": { "id": 3, "method": "begun" } }));
+    let begun = app.response(3);
+    assert!(begun.get("error").is_none(), "{begun}");
     app.say(&serde_json::json!({ "cancel": { "id": 1 } }));
     app.say(&serde_json::json!({ "cancel": { "id": 2 } }));
-    std::thread::sleep(Duration::from_millis(500));
+    app.say(&serde_json::json!({ "call": { "id": 4, "method": "both" } }));
+    let both = app.response(4);
+    assert!(both.get("error").is_none(), "{both}");
     let (exit, printed) = app.finish();
     assert_eq!(exit, Exit::Done(0), "{printed}");
     assert!(printed.contains("keeps finished\ttrue"), "{printed}");
     assert!(printed.contains("stops heard"), "{printed}");
-    assert!(!printed.contains("stops finished"), "{printed}");
+    assert!(printed.contains("stops\tfalse\tcancelled"), "{printed}");
+    // The hook the handler left runs after the one that stops it, which ends the handler first.
+    assert!(
+        printed.find("stops\tfalse").expect("stopped")
+            < printed.find("stops heard").expect("heard"),
+        "{printed}"
+    );
 }
 
 #[test]

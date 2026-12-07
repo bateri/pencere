@@ -600,7 +600,9 @@ pub fn handle(core: &Core, event: Event) {
         Event::Work { id, ended } => super::work::on_done(core, lua, id, ended),
         Event::WorkProgress { id } => super::work::on_progress(core, lua, id),
         Event::CallCancelled(id) => {
-            if let Some(hook) = core.call_cancels.borrow_mut().remove(&id) {
+            // Taken out before it runs: the hook may end the handler, whose answer looks at the hooks.
+            let hook = core.call_cancels.borrow_mut().remove(&id);
+            if let Some(hook) = hook {
                 core.callback(hook, Vec::new());
             }
         }
@@ -697,20 +699,28 @@ fn on_call(core: &Core, lua: &Lua, event: CallEvent) {
     let reply = Rc::new(RefCell::new(Some(event.reply)));
     // The loop of a page's test knows by this that an answer is owed (`Core::owes_the_view`).
     let owed = Owed::new(event.call.clone());
-    core.owing.borrow_mut().push(owed.clone());
+    {
+        // What was answered or given up is forgotten as the next call comes, so an app that runs for
+        // days does not keep a list of every call it took.
+        let mut owing = core.owing.borrow_mut();
+        owing.retain(|call| !call.answered.get() && !call.call.is_cancelled());
+        owing.push(owed.clone());
+    }
     let built = (|| -> mlua::Result<(Table, Vec<Value>)> {
         let params = from_json(lua, &event.params)?;
         let with_nulls = nulls_of(lua, &event.params)?;
         let call = lua.create_userdata(CallHandle {
             call: event.call,
             core: core.rc(),
+            hooks: Rc::clone(&owed.hooks),
         })?;
         let answer = Rc::clone(&reply);
         let settled = owed.clone();
+        let held = core.rc();
         let done = lua.create_function(move |lua, value: Value| {
             let result =
                 to_json(lua, &value).map_err(|why| ViewError::with_message("internal", why));
-            settled.answered.set(true);
+            settled.settle(&held);
             if let Some(answer) = answer.borrow_mut().take() {
                 answer.send(result);
             }
@@ -718,8 +728,9 @@ fn on_call(core: &Core, lua: &Lua, event: CallEvent) {
         })?;
         let answer = Rc::clone(&reply);
         let settled = owed.clone();
+        let held = core.rc();
         let fail = lua.create_function(move |_, error: Value| {
-            settled.answered.set(true);
+            settled.settle(&held);
             if let Some(answer) = answer.borrow_mut().take() {
                 answer.send::<serde_json::Value>(Err(view_error(&error)));
             }
@@ -750,6 +761,8 @@ fn on_call(core: &Core, lua: &Lua, event: CallEvent) {
 pub struct Owed {
     pub call: Call,
     pub answered: Rc<std::cell::Cell<bool>>,
+    /// The `on_cancel` hooks its handler left, by the ids they are kept under.
+    hooks: Rc<RefCell<Vec<u64>>>,
 }
 
 impl Owed {
@@ -757,6 +770,22 @@ impl Owed {
         Self {
             call,
             answered: Rc::new(std::cell::Cell::new(false)),
+            hooks: Rc::new(RefCell::new(Vec::new())),
+        }
+    }
+
+    /// The handler answered: the call is owed nothing. Where the view still wanted the answer, its
+    /// `on_cancel` hooks are let go of, so an app that runs for days does not keep the hook of every
+    /// call it answered. Where the view gave the call up, each hook is told so and lets go of itself
+    /// as it runs (`Event::CallCancelled`), also the ones the handler's end comes before.
+    fn settle(&self, core: &Core) {
+        self.answered.set(true);
+        if self.call.is_cancelled() {
+            return;
+        }
+        let mut hooks = core.call_cancels.borrow_mut();
+        for id in self.hooks.borrow_mut().drain(..) {
+            hooks.remove(&id);
         }
     }
 }
@@ -931,6 +960,8 @@ pub(super) fn view_error(error: &Value) -> ViewError {
 struct CallHandle {
     call: Call,
     core: Rc<Core>,
+    /// The ids of the hooks `on_cancel` left, which the answer lets go of ([`Owed::settle`]).
+    hooks: Rc<RefCell<Vec<u64>>>,
 }
 
 impl UserData for CallHandle {
@@ -953,6 +984,7 @@ impl UserData for CallHandle {
         methods.add_method("on_cancel", |_, this, hook: Function| {
             let id = this.core.id();
             this.core.call_cancels.borrow_mut().insert(id, hook);
+            this.hooks.borrow_mut().push(id);
             let events = this.core.events.clone();
             this.call.on_cancel(move || {
                 events.send(Event::CallCancelled(id));

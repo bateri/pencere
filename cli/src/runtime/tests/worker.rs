@@ -321,8 +321,10 @@ fn two_interpreters_run_two_calls_at_the_same_time() {
                 function() return w:call("busy", { seconds = 0.5 }) end,
             })
             -- Each says from when to when it computed: the two overlap if they ran at the same time.
+            -- (Each counted its half second on the other clock, the one that only goes on: the day's
+            -- clock is not held to the last digit of it.)
             local a, b = done[1], done[2]
-            print(a.to - a.from >= 0.5, b.to - b.from >= 0.5, a.from < b.to and b.from < a.to)
+            print(a.to - a.from >= 0.4, b.to - b.from >= 0.4, a.from < b.to and b.from < a.to)
             -- The app ends with its workers running: they are stopped, and not waited for.
             task.spawn(function()
                 w:call("busy", { seconds = 60 })
