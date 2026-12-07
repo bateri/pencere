@@ -653,6 +653,9 @@ do
 		end,
 	}
 end
+-- http.request and net.reachable wait: the connection is made, and the body read, off the loop.
+module.http = { request = waiting("http.request", 1, native.net.request) }
+module.net = { reachable = waiting("net.reachable", 3, native.net.reachable) }
 module.base64 = guard(native.base64, "base64")
 module.hex = guard(native.hex, "hex")
 module.random = guard(native.random, "random")

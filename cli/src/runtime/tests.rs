@@ -2140,6 +2140,8 @@ fn an_event_a_queue_and_a_backoff_wake_wait_and_space_what_waits_on_them() {
 
 // ---- calls and topics: a view played by the test --------------------------------------------------
 
+mod net;
+
 mod talk {
     use std::os::unix::process::ExitStatusExt as _;
     use std::time::Duration;

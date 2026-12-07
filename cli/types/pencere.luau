@@ -56,6 +56,9 @@ export type Code =
 	| "bad-params"
 	| "internal"
 	| "database"
+	| "no-host"
+	| "refused"
+	| "tls"
 
 --- What is raised where a function fails on the machine. `tostring` of it is `message`.
 export type Failure = {
@@ -89,6 +92,8 @@ local image = {}
 local pdf = {}
 local sqlite = {}
 local sys = {}
+local http = {}
+local net = {}
 local url = {}
 local io = {}
 local text = {}
@@ -113,6 +118,8 @@ pencere.image = image
 pencere.pdf = pdf
 pencere.sqlite = sqlite
 pencere.sys = sys
+pencere.http = http
+pencere.net = net
 pencere.url = url
 pencere.io = io
 pencere.text = text
@@ -1936,6 +1943,70 @@ end
 --- The sockets that wait for a connection (`tcp`) or are bound and not connected (`udp`).
 --- @yields
 function sys.listening(options: SysListeningOptions?): { SysSocket }
+	return nothing
+end
+
+-- ---- http and net ------------------------------------------------------------------------------
+
+export type HttpRequestOptions = {
+	--- An `http://` or `https://` address; with `unix`, a path (`"/v1.43/info"`) will do. No part of the address is
+	--- made of the environment: no proxy is used.
+	url: string,
+	--- Default `"GET"`.
+	method: string?,
+	--- Names and values; they are sent as they are (a `Content-Length` of a body is made).
+	headers: { [string]: string }?,
+	--- The body to send.
+	body: string?,
+	--- Send the file as the body, read as it goes (not both `body` and `body_file`).
+	body_file: string?,
+	--- Seconds for the whole call. None by default (a connection that is not made in 30 seconds fails).
+	timeout: number?,
+	--- How many times a redirect is followed: default 5; 0 gives the 3xx as the answer.
+	redirects: number?,
+	--- The most bytes a body kept in memory may be: default 64 MiB. Past it, `too-large`.
+	max_body: number?,
+	--- Write the body to this file (made of a part beside it and put in its place when it is whole, so that a call
+	--- given up leaves no part): the body is then not kept. Only an answer that is a success (2xx) is written; the
+	--- body of any other is kept and given in `body`, and the file is left as it was.
+	into: string?,
+	--- Called with each piece of the body as it comes, on the loop's thread, in order; the pieces are not kept
+	--- (with a success, `body` is absent). It answers `false` to stop the call, which raises `stopped`.
+	on_chunk: ((chunk: string) -> boolean?)?,
+	--- The path of a socket of the file system: the server is reached on it, whatever the address says of the host
+	--- (Docker's, for one). Only `http`.
+	unix: string?,
+	--- A PEM file of the certificates `https` is checked against, instead of the machine's own.
+	ca_file: string?,
+}
+
+export type HttpResponse = {
+	--- The status. It is data, never a failure: a 404 is an answer.
+	status: number,
+	--- Names in lower case; a name that came more than once has its values joined with `, `.
+	headers: { [string]: string },
+	--- The bytes of the body (absent when it went to `into` or to `on_chunk`).
+	body: string?,
+}
+
+--- Makes the call and gives the answer. What fails is the connection: `no-host` (the name has no address),
+--- `refused`, `tls` (the server is not the one the roots vouch for; on a machine that has no roots it says
+--- to give `ca_file`), `timeout`, `too-large` (more than `max_body`), `stopped`, and the file's own codes for
+--- `body_file` and `into`.
+--- @yields
+--- @error Failure -- `no-host`, `refused`, `tls`, `timeout`, `too-large`, `cancelled`, `stopped`, `invalid`, `io`
+function http.request(options: HttpRequestOptions): HttpResponse
+	return nothing
+end
+
+export type NetReachableOptions = {
+	--- Seconds to wait for a connection: default 1.
+	timeout: number?,
+}
+
+--- Whether a connection to the door is made within the time (a name that has no address is `false`).
+--- @yields
+function net.reachable(host: string, port: number, options: NetReachableOptions?): boolean
 	return nothing
 end
 

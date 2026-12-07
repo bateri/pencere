@@ -48,6 +48,11 @@ pencere-images = { path = "../kit/images", version = "0.4.1" }
 # has the same version. No loadable extension: the build leaves that out, and a program cannot make the
 # database load code. `column_decltype` gives a column the type its table declared (no crate is added by it).
 rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "column_decltype"] }
+# The network: an HTTP client over rustls with the `ring` provider, and the roots of the machine's own list
+# (no list of roots is built in: a machine that has none is told to give `ca_file`).
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8.5"
 # The terminal's own screen for the app's page (feature `terminal`). Neither the code generator nor
 # anything else the page's interpreter needs at run time is in it: the interpreter is compiled by the
 # build (`precompile`), and a PDF in a page is read (`pdf`) because the runner does not know what an

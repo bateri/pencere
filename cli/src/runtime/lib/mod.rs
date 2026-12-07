@@ -2,8 +2,8 @@
 //! the clock, and the doors to the loop (timers, processes, the view).
 //!
 //! The standard library is small on purpose: what an app needs to show what is on the machine it
-//! runs on. There is no network client in it (a program that wants one runs `curl`, and the user
-//! sees which one). An app runs with the rights of the person who started it, as any program
+//! runs on. Its network is a client (`http`, `ws`) and a check that a door is open (`net`): no server, no
+//! plain sockets. An app runs with the rights of the person who started it, as any program
 //! does; nothing here is a sandbox, and the README says so.
 
 mod data;
@@ -14,6 +14,7 @@ mod hash;
 mod image;
 mod io;
 mod json;
+mod net;
 mod os;
 mod path;
 mod pdf;
@@ -49,6 +50,7 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     native.set("pdf", pdf::natives(lua, core)?)?;
     native.set("sqlite", sqlite::natives(lua, core)?)?;
     native.set("sys", sys::natives(lua, core)?)?;
+    native.set("net", net::natives(lua, core)?)?;
     native.set("os", os::natives(lua, &core.world)?)?;
     native.set("io", io::natives(lua, core)?)?;
     crate::runtime::transfer::natives(lua, core, &native)?;

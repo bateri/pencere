@@ -43,6 +43,10 @@ pub const CODES: &[&str] = &[
     "internal",
     // a slice's own
     "database",
+    // the network
+    "no-host",
+    "refused",
+    "tls",
 ];
 
 /// A failure of the library: what is raised, before it is a table.

@@ -650,8 +650,10 @@ The app I want:
 
 - **An app is a program.** It runs with the rights of whoever starts it, as any program does:
   it reads and writes files, starts programs, and sees the environment. Nothing in it is
-  sandboxed; the _view_ is (it reaches nothing but its program). There is no network client in the
-  standard library — a program that wants the network runs `curl`, and the person can see which.
+  sandboxed; the _view_ is (it reaches nothing but its program). The network is the program's too:
+  the standard library has an HTTP client (`http.request`), web sockets (`ws.connect`) and a check that
+  a door is open (`net.reachable`), checked against the machine's own certificates (or a PEM file the call
+  names); the view still reaches nothing of it.
 - **Other languages need nothing of this to run.** The protocol is bytes; the TypeScript SDK
   (`@pencere/sdk`, `deno compile`) and the Rust library (`pencere`) are the same program in other
   words, and `pencere new --lang ts|rust` starts one. For a Rust program `dev` and `build` are a
