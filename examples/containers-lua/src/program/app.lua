@@ -95,9 +95,9 @@ local function show_text()
 		print("containers-lua: " .. tostring(list.message or list))
 		return
 	end
-	print(string.format("%-12s %-26s %-10s %s", "NAME", "IMAGE", "STATE", "PORTS"))
+	pencere.io.write(string.format("%-12s %-26s %-10s %s\n", "NAME", "IMAGE", "STATE", "PORTS"))
 	for _, c in ipairs(list) do
-		print(string.format("%-12s %-26s %-10s %s", c.name, c.image, c.state, c.ports))
+		pencere.io.write(string.format("%-12s %-26s %-10s %s\n", c.name, c.image, c.state, c.ports))
 	end
 end
 

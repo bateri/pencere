@@ -18,7 +18,7 @@ for _, argument in ipairs(pencere.args) do
 end
 
 local function say_what_it_is()
-	print("browser-lua: an address line and a browser, in a terminal that hosts pencere views and their browsers")
+	pencere.io.write("browser-lua: an address line and a browser, in a terminal that hosts pencere views and their browsers\n")
 end
 
 if text then

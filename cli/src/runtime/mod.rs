@@ -390,11 +390,15 @@ fn start(core: &Rc<Core>, modules: Vec<Module>) -> mlua::Result<()> {
         .load(include_str!("prelude.lua"))
         .set_name("=prelude")
         .call(native)?;
+    let entry = core.files.entry().unwrap_or("app.lua");
     let script = core
         .files
-        .read("app.lua")
-        .map_err(|why| mlua::Error::runtime(format!("app.lua cannot be read: {why}")))?;
-    let main = lua.load(script).set_name("@app.lua").into_function()?;
+        .read(entry)
+        .map_err(|why| mlua::Error::runtime(format!("{entry} cannot be read: {why}")))?;
+    let main = lua
+        .load(script)
+        .set_name(format!("@{entry}"))
+        .into_function()?;
     begin.call::<()>(main)
 }
 

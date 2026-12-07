@@ -12,8 +12,12 @@ type Template = &'static [(&'static str, &'static str)];
 /// and the pictures in `src/assets/`; what a tool makes goes to `dist/`, never under `src/`.
 const LUA: Template = &[
     (
-        "src/program/app.lua",
-        include_str!("../templates/lua/src/program/app.lua"),
+        "src/program/app.luau",
+        include_str!("../templates/lua/src/program/app.luau"),
+    ),
+    (
+        "src/program/.luaurc",
+        include_str!("../templates/lua/src/program/luaurc"),
     ),
     (
         "src/view/page.lua",
@@ -39,8 +43,12 @@ const LUA: Template = &[
 /// is the SDK's, as the build took it.
 const LUA_WEB: Template = &[
     (
-        "src/program/app.lua",
-        include_str!("../templates/lua-web/src/program/app.lua"),
+        "src/program/app.luau",
+        include_str!("../templates/lua-web/src/program/app.luau"),
+    ),
+    (
+        "src/program/.luaurc",
+        include_str!("../templates/lua/src/program/luaurc"),
     ),
     (
         "src/view/index.html",
@@ -183,6 +191,13 @@ pub fn make(into: &Path, name: &str, lang: &str, page: Option<&str>) -> Result<u
         fs::write(&target, text.replace("{{name}}", name))
             .map_err(|why| format!("{}: {why}", target.display()))?;
     }
+    // A Lua program has the reference of the library beside it, for the editor: the alias of
+    // `src/program/.luaurc` points at it, and `pencere dev` keeps it in step.
+    if lang == "lua" {
+        crate::types_cmd::write_into(into)
+            .map_err(|why| format!("{}/.pencere/types: {why}", into.display()))?;
+        return Ok(template.len() + 1);
+    }
     Ok(template.len())
 }
 
@@ -316,7 +331,7 @@ mod tests {
             let count = make(&into, "demo-app", lang, None).expect("a project");
             assert!(count >= 4, "{lang}");
             let text = fs::read_to_string(into.join(match lang {
-                "lua" => "src/program/app.lua",
+                "lua" => "src/program/app.luau",
                 "ts" => "src/program/main.ts",
                 _ => "src/program/main.rs",
             }))
@@ -331,7 +346,7 @@ mod tests {
         let web = dir.join("web");
         make(&web, "demo-web", "lua", Some("web")).expect("a project with a web page");
         for file in [
-            "src/program/app.lua",
+            "src/program/app.luau",
             "src/view/index.html",
             "src/view/app.js",
             "src/view/pencere-page.js",

@@ -17,7 +17,7 @@ for _, argument in ipairs(pencere.args) do
 end
 
 local function say_what_it_is()
-	print("ui-lua: the components of the kit's library, in a terminal that hosts pencere views")
+	pencere.io.write("ui-lua: the components of the kit's library, in a terminal that hosts pencere views\n")
 end
 
 if text then

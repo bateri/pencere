@@ -3,10 +3,14 @@
 An app for [pencere](https://github.com/bateri/pencere): a program that shows a view in the pane of
 the terminal it runs in. The program is Lua; the view is a web page.
 
-- `src/program/` is the program (`app.lua` and the modules it requires), `src/view/` the web page it
+- `src/program/` is the program (`app.luau` and the modules it requires), `src/view/` the web page it
   shows (`index.html` is its entry), `src/assets/` the pictures the program names as `assets/…`.
 - `pencere dev` runs it in this pane, and again when a file under `src/` changes.
 - `pencere build` makes one executable of it, `dist/{{name}}`.
+- `.pencere/types/pencere.luau` is the reference of the library, for an editor that runs
+  [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp): `src/program/.luaurc` names it `@pencere`,
+  which `app.luau` requires. `pencere dev` and `pencere types` write it again; it is not kept in git.
+  An editor without it shows no hints, and the program runs the same.
 
 What each does, in full: [the command's README](https://pencere.dev/kit/command).
 

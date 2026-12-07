@@ -36,7 +36,7 @@ pub enum Change {
 /// again.
 pub fn classify(path: &str, pages: &[String]) -> Change {
     let of_the_view = pages.iter().any(|page| page == path) || path.starts_with("view/");
-    if path.ends_with(".lua") && !of_the_view {
+    if (path.ends_with(".lua") || path.ends_with(".luau")) && !of_the_view {
         Change::Program(path.to_owned())
     } else {
         Change::View(path.to_owned())
@@ -251,6 +251,10 @@ pub fn command(args: &[String]) -> ExitCode {
             }
         },
     };
+    // The editor's types of the library are the ones of this runner, whichever wrote them before.
+    if let Err(why) = crate::types_cmd::write_into(project.root()) {
+        eprintln!("pencere: .pencere/types: {why}");
+    }
     let log = log.unwrap_or_else(|| root.join(".pencere/log"));
     if let Some(parent) = log.parent()
         && let Err(why) = std::fs::create_dir_all(parent)
@@ -381,6 +385,10 @@ mod tests {
         assert_eq!(
             classify("api/files.lua", &pages),
             Change::Program("api/files.lua".into())
+        );
+        assert_eq!(
+            classify("app.luau", &pages),
+            Change::Program("app.luau".into())
         );
         // What the page requires is in `view/` too, and is the page's.
         assert_eq!(

@@ -39,6 +39,7 @@ pencere build              # dist/hello, one file
 pencere build --target x86_64-unknown-linux-musl     # the same app for a Linux machine
 pencere build --no-terminal                          # the smaller kind, see "Building an app"
 pencere test               # its tests: the page under a host with no screen (see Testing an app)
+pencere types              # write .pencere/types/pencere.luau, the reference an editor reads (dev does too)
 ```
 
 `pencere new` makes the project in another language, or with another view:
@@ -136,7 +137,7 @@ attach all of its files to the release.
 ```
 hello/
   src/
-    program/    the program: app.lua, and the modules it requires
+    program/    the program: app.luau (or app.lua), and the modules it requires
     view/       the page: page.lua (a page of the kit) or index.html and its scripts (a web page)
     assets/     the pictures and icons the app ships
   README.md  .gitignore
@@ -148,7 +149,7 @@ make once the app is built (and the shape `pencere dev` reads them in):
 
 | in the project           | in the app           | the app names it                                                        |
 | ------------------------ | -------------------- | ----------------------------------------------------------------------- |
-| `src/program/app.lua`    | `app.lua`            | the script that starts the app                                          |
+| `src/program/app.luau`   | `app.luau`           | the script that starts the app (`app.lua` is the same)                  |
 | `src/program/api/x.lua`  | `api/x.lua`          | `require("api.x")`                                                      |
 | `src/view/page.lua`      | `view/page.lua`      | nothing: `serve` shows what `view/` has                                 |
 | `src/view/screens/x.lua` | `view/screens/x.lua` | `require("./screens/x")`, in the page                                   |
@@ -172,7 +173,7 @@ A page that a tool builds (a React page, say) is packed from where it is built, 
 `src/view/`: `pencere build --web dist/view`. The name of the app, which is the executable's and
 the one the app's own messages carry, is that of the directory unless `--name` says another.
 
-`pencere build <dir>` takes a directory that is not laid out so, the simple form: an `app.lua`
+`pencere build <dir>` takes a directory that is not laid out so, the simple form: an `app.luau` (or `app.lua`)
 with the modules, a `page.lua` or a `web/` directory, and `assets/`, as they lie in the directory,
 and `serve` finds them there. It is what to write for an app of a script and a page.
 
@@ -187,11 +188,14 @@ draws and answers keys at once, and reaches nothing but its program. The page as
 `topics` of `serve`. So a page that needs a file or a command asks its program for it.
 
 `pencere new` starts an app like the first one of [the repository's README](https://github.com/bateri/pencere/blob/main/README.md#a-first-app-in-three-languages),
-in Lua: the program is `src/program/app.lua` and the page it shows `src/view/page.lua`.
+in Lua: the program is `src/program/app.luau` and the page it shows `src/view/page.lua`.
 
-`require("pencere")` is all an app has. Each function, option and failure is told in
-[`types/pencere.luau`](types/pencere.luau), a file of Luau types with the words for each; the tests check
-that it says what the runner gives, name for name.
+`require("@pencere")` is all an app has (`require("pencere")`, which apps written before took, gives the same).
+Each function, option and failure is told in [`types/pencere.luau`](types/pencere.luau), a file of Luau types
+with the words for each; the tests check that it says what the runner gives, name for name. `pencere new` and
+`pencere types` write it to `.pencere/types/pencere.luau`, which `src/program/.luaurc` names `@pencere`, for an
+editor that runs luau-lsp: it completes and shows what each function takes where that file is found. The
+program's own modules (`require("api.x")`) are not found by an editor, and the program does not need it to.
 
 |                                          |                                                                                                                              |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -222,7 +226,7 @@ ends in order: `task.spawn(fn)` gives a task with `:wait()`, `:cancel()` and `.d
 `task.settle`, `task.race` and `task.timeout` wait for several; `task.event`, `task.queue` and `task.backoff`
 are what tasks wait on or are spaced by. A task that is cancelled has `cancelled` raised at the wait it is in
 and at every wait after, so a `pcall` cannot swallow it, and what it waited for is let go of with it (a program
-is ended, a part of a file is removed); `task.shield(fn)` runs what must be finished. When `app.lua` returns,
+is ended, a part of a file is removed); `task.shield(fn)` runs what must be finished. When the program's file returns,
 or the app says `exit`, what is pending is cancelled and waited for, and then the app ends.
 
 An entry of `calls` is a function, or a table that asks for more: `run`, `params` (a `pencere.schema`: what the
@@ -260,7 +264,7 @@ be done (no terminal at all, no page of the kit, `tui = false`, an app of the ot
 `fallback` run. A web page may reach the
 network only where `access` says (`connect`, `resources`, `frames`, `base` as lists of origins, and
 `permissions` such as `"camera"`), and the person is asked first. `pencere new <name> --page web`
-makes a Lua program with a web page: `src/program/app.lua`, `src/view/index.html`,
+makes a Lua program with a web page: `src/program/app.luau`, `src/view/index.html`,
 `src/view/app.js` and `src/view/pencere-page.js`, which is the SDK's bridge between a page and its
 program, one file with no dependencies (it is the SDK's, taken when the command is built, not
 written by hand). There is no npm and no build step. `pencere dev` shows the page again when a file
@@ -389,7 +393,7 @@ decide this itself, with a flag or a mode of its own, and not guess it from whet
 terminals (a pipeline and a program started by another program look alike from inside).
 
 ```lua
-local pencere = require("pencere")
+local pencere = require("@pencere")
 local chunks, done = {}, false
 pencere.io.read_stdin(function(bytes)           -- as it arrives: pieces of up to 64 KiB, exactly as written
   chunks[#chunks + 1] = bytes                   -- the view is up and answering while the data comes
@@ -442,7 +446,7 @@ there, because the name says which terminal answered and not what is installed w
 The page is not told; it asks the program with a `call` of its own.
 
 ```lua
-local pencere = require("pencere")
+local pencere = require("@pencere")
 
 local function beside(command)
 	-- `bateri split -- COMMAND` runs COMMAND in a pane beside this one.

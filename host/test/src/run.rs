@@ -196,7 +196,7 @@ pub fn run(options: &Options, exe: &Path) -> ExitCode {
     };
     let Some(root) = options.root.clone().or_else(|| find_root(&cwd)) else {
         eprintln!(
-            "pencere-test: no app here: a directory with src/program/app.lua (or an app.lua) is the app whose tests run, here or above"
+            "pencere-test: no app here: a directory with src/program/app.lua (or an app.lua, or an app.luau) is the app whose tests run, here or above"
         );
         return ExitCode::from(1);
     };

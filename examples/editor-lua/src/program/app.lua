@@ -17,7 +17,7 @@ for _, argument in ipairs(pencere.args) do
 end
 
 local function say_what_it_is()
-	print("editor-lua: an editor of SQL, in a terminal that hosts pencere views")
+	pencere.io.write("editor-lua: an editor of SQL, in a terminal that hosts pencere views\n")
 end
 
 if text then

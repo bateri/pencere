@@ -50,6 +50,6 @@ pencere.serve({
 		end,
 	},
 	fallback = function()
-		print("files-lua: this terminal shows no views")
+		pencere.io.write("files-lua: this terminal shows no views\n")
 	end,
 })

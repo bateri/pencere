@@ -58,10 +58,10 @@ The same program: a view, one call it answers, and one topic it feeds. Whichever
 it is one file to hand to someone, and `pencere new <name> --lang lua|ts|rust` starts it for you.
 
 **Lua**, run by the `pencere` command (`pencere build` makes one executable of it). The program is
-`src/program/app.lua`, the view `src/view/page.lua` and the pictures `src/assets/`:
+`src/program/app.luau`, the view `src/view/page.lua` and the pictures `src/assets/`:
 
 ```lua
-local pencere = require("pencere")
+local pencere = require("@pencere")
 
 pencere.serve { -- shows src/view/: page.lua, a script of the kit's page API, drawn by the terminal
   calls = { hello = function(params) return { message = "Hello, " .. params.name .. "!" } end },

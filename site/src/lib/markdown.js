@@ -5,6 +5,7 @@
 // where the page's links go (src/lib/documents.js), to the Markdown of the page where there is one.
 import { PAGES, elementPath } from "../docs.js";
 import catalog from "../data/catalog.json";
+import { FILE as REFERENCE, reference } from "./reference.js";
 import { API, testApi } from "./testapi.js";
 import { REPO } from "./code.js";
 import { linker } from "./documents.js";
@@ -232,6 +233,58 @@ export const CATALOGUE = [
           "",
         ].join("\n"),
     })),
+  // The reference of the Lua library, as types/pencere.luau says each function where it is defined.
+  {
+    path: "sdk/lua/reference",
+    words: "The Lua reference",
+    group: "The program",
+    description:
+      "Every function, option, handle and failure code of the library a pencere app written in Lua has, with whether it waits and what it raises.",
+    markdown: () => {
+      const { intro, parts } = reference();
+      const raises = (errors) =>
+        errors
+          .map((error) => ` Raises \`${error.kind}\`${error.says ? `: ${error.says}` : ""}.`)
+          .join("");
+      const marks = (entry) =>
+        `${entry.yields ? " Waits." : ""}${entry.blocks ? " Holds the app." : ""}`;
+      return [
+        "# The Lua reference",
+        "",
+        `${intro.lead} Every function, option, handle and failure code, as ${REFERENCE} says each where it is defined.`,
+        ...parts.flatMap((part) => [
+          "",
+          `## ${part.name}`,
+          "",
+          ...part.functions.map((fn) =>
+            `- \`${fn.signature}\`${fn.says ? `: ${fn.says}` : ":"}${marks(fn)}${raises(fn.errors)}`.replace(
+              /\s+/g,
+              " ",
+            ),
+          ),
+          ...part.types.flatMap((type) => [
+            "",
+            `### ${type.name}`,
+            "",
+            ...(type.says ? [type.says, ""] : []),
+            ...(type.kind === "alias" ? [`\`${type.alias}\``, ""] : []),
+            ...(type.kind === "union"
+              ? [type.values.map((value) => `\`${value}\``).join(", "), ""]
+              : []),
+            ...(type.kind === "record"
+              ? type.fields.map((field) =>
+                  `- \`${field.name}: ${field.type}\`${field.says ? `: ${field.says}` : ""}${marks(field)}${raises(field.errors)}`.replace(
+                    /\s+/g,
+                    " ",
+                  ),
+                )
+              : []),
+          ]),
+        ]),
+        "",
+      ].join("\n");
+    },
+  },
   // The test API, as api.lua describes each function where it is defined.
   {
     path: "kit/test-api",

@@ -156,6 +156,7 @@ fn files_of(job: &Job) -> Result<Files, String> {
     }
     // The program's own entry is not a module: the entry here runs the tests.
     files.remove("app.lua");
+    files.remove("app.luau");
     let tests = job.root.join("test");
     collect(&tests, &tests, &mut files)?;
     let module = module_of(&job.root, &job.path);

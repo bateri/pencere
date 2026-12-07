@@ -52,7 +52,14 @@ fn the_lua_projects_are_made_with_the_layout_and_build_into_dist_and_run() {
         let (made, said) = pencere(&directory, &["new", "hello", "--page", page]);
         assert!(made, "{said}");
         let project = directory.join("hello");
-        for file in ["src/program/app.lua", entry, "README.md", ".gitignore"] {
+        for file in [
+            "src/program/app.luau",
+            "src/program/.luaurc",
+            ".pencere/types/pencere.luau",
+            entry,
+            "README.md",
+            ".gitignore",
+        ] {
             assert!(project.join(file).is_file(), "{page}: {file}");
         }
         // Nothing but the layout is at the top: the sources are in `src/`.
@@ -66,8 +73,7 @@ fn the_lua_projects_are_made_with_the_layout_and_build_into_dist_and_run() {
             .stdin(Stdio::null())
             .output()
             .expect("the app runs");
-        // `print` is the standard error's.
-        let text = String::from_utf8_lossy(&ran.stderr).into_owned();
+        let text = String::from_utf8_lossy(&ran.stdout).into_owned();
         assert!(ran.status.success(), "{page}: {text}");
         assert!(text.contains("Hello, world!"), "{page}: {text}");
         let _ = fs::remove_dir_all(&directory);

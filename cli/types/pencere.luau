@@ -1,6 +1,7 @@
---!nonstrict
+--!strict
 --[[
-The library an app of the `pencere` runner has: `local pencere = require("pencere")`.
+The library an app of the `pencere` runner has: `local pencere = require("@pencere")` (an app written before
+took `require("pencere")`, which gives the same).
 
 This file is the reference. It is Luau, so an editor that reads it can complete and check what an
 app writes against it, and the tests of the runner check that it says what the runner gives, name
@@ -236,10 +237,12 @@ function task.event(): Event
 	return nothing
 end
 
+--- A queue that runs the work given to it one after another (or `concurrency` at a time).
 function task.queue(options: TaskQueueOptions?): Queue
 	return nothing
 end
 
+--- Waits that grow: each `wait` is longer than the one before, up to `longest`; `reset` starts over.
 function task.backoff(options: TaskBackoffOptions?): Backoff
 	return nothing
 end
@@ -263,6 +266,7 @@ function schema.integer(options: SchemaNumberOptions?): Schema
 	return nothing
 end
 
+--- A number, at least `min` and at most `max`.
 function schema.number(options: SchemaNumberOptions?): Schema
 	return nothing
 end
@@ -278,6 +282,7 @@ function schema.enum(values: { any }): Schema
 	return nothing
 end
 
+--- A list whose items are all `item`, with at least `min` and at most `max` of them.
 function schema.array(item: Schema | (() -> Schema), options: SchemaArrayOptions?): Schema
 	return nothing
 end
@@ -429,7 +434,7 @@ export type Call = {
 	--- Tells the view how far the call is, with a note.
 	progress: (self: Call, done: number, total: number?, note: string?) -> (),
 	--- Runs the function when the view gives the call up (at once, if it has).
-	on_cancel: (self: Call, hook: () -> ()) -> (),
+	on_cancel: (self: Call, hook: () -> ...any) -> ...any,
 }
 
 export type SubscriptionPushOptions = {
@@ -454,7 +459,7 @@ export type Subscription = {
 	--- there is none, and nothing more is pushed.
 	close: (self: Subscription, failure: { code: string, message: string? }?) -> (),
 	--- Runs the function when the subscription ends: the view cancelled it, or is over.
-	on_end: (self: Subscription, cleanup: () -> ()) -> (),
+	on_end: (self: Subscription, cleanup: () -> ...any) -> ...any,
 }
 
 --- A schema: what a value must be, made by the constructors of `schema`.
@@ -463,7 +468,7 @@ export type Schema = { kind: string }
 --- What a call of the view is, besides a function: the handler and what is asked of the call.
 export type ServeCallOptions = {
 	--- The handler, given the checked parameters and the call.
-	run: (params: any, call: Call) -> any,
+	run: (params: any, call: Call) -> ...any,
 	--- What the parameters must be: the view whose call is not so is answered `bad-params`, with where
 	--- it is wrong and never what was there. A `null` is absent unless the schema says `nullable`.
 	params: Schema | (() -> Schema) | nil,
@@ -477,7 +482,7 @@ export type ServeCallOptions = {
 export type ServeTopicOptions = {
 	--- The handler, given the checked parameters and the subscription; it is cancelled when the
 	--- subscription ends.
-	run: (params: any, subscription: Subscription) -> (),
+	run: (params: any, subscription: Subscription) -> ...any,
 	params: Schema | (() -> Schema) | nil,
 }
 
@@ -486,10 +491,12 @@ export type ServeOptions = {
 	access: Access?,
 	--- The directory of the assets of the page.
 	assets: string?,
-	--- What the view may ask, by name: a value, or `error({ code =, message = })`.
-	calls: { [string]: ((params: any, call: Call) -> any) | ServeCallOptions }?,
+	--- What the view may ask, by name: each is a function `(params, call: Call) -> value` (a value, or
+	--- `error({ code =, message = })`), or a table of `ServeCallOptions`. (Typed `any` in the entries: the checker
+	--- takes no table whose members are a function or a table, and refuses what is right.)
+	calls: { [string]: any }?,
 	--- Runs, once the terminal is the shell's again, where the view cannot be shown: the app's text.
-	fallback: ((outcome: ServeOutcome) -> ())?,
+	fallback: ((outcome: ServeOutcome) -> ...any)?,
 	--- For a program in a pipeline: the view is shown on the controlling terminal, and stdin and
 	--- stdout stay the data's.
 	filter: boolean?,
@@ -498,7 +505,7 @@ export type ServeOptions = {
 	--- Pictures for each background and size.
 	icons: { Icon }?,
 	--- Called with the terminal when it is first known, and again when another one is.
-	on_host: ((host: Host) -> ())?,
+	on_host: ((host: Host) -> ...any)?,
 	--- The page of the kit, a path in the packed app.
 	page: string?,
 	--- The name of the program, as the terminal shows it.
@@ -510,7 +517,8 @@ export type ServeOptions = {
 	--- The title of the view.
 	title: string?,
 	--- What the view may subscribe to, by name.
-	topics: { [string]: ((params: any, subscription: Subscription) -> ()) | ServeTopicOptions }?,
+	--- Each is a function `(params, subscription: Subscription)` or a table of `ServeTopicOptions`.
+	topics: { [string]: any }?,
 	--- Draw the page as pictures in the terminal the app was started in where it speaks the Kitty
 	--- graphics protocol. Default true; `false` keeps it from that.
 	tui: boolean?,
@@ -608,7 +616,7 @@ export type FilesReceiveOptions = {
 
 export type FilesSendOptions = {
 	--- Told how many bytes have gone; it cannot stop the saving.
-	progress: ((bytes: number) -> ())?,
+	progress: ((bytes: number) -> ...any)?,
 }
 
 --- Gives the view a file to draw, read once, and returns the name it draws it by (`"sha256:…"`),
@@ -669,6 +677,7 @@ function app.read(path: string): string
 	return nothing
 end
 
+--- Whether the app came with a file at the path (as `app.read` takes it).
 function app.exists(path: string): boolean
 	return false
 end
@@ -1182,7 +1191,7 @@ end
 --- Calls the function with the files that changed under the directory. The system tells; nothing is
 --- polled.
 --- @error Failure -- `not-found`, `denied`, `io`
-function fs.watch(dir: string, on_change: (changes: { Change }) -> (), options: FsWatchOptions?): Watch
+function fs.watch(dir: string, on_change: (changes: { Change }) -> ...any, options: FsWatchOptions?): Watch
 	return nothing
 end
 
@@ -1428,6 +1437,7 @@ export type Hasher = {
 	hex: (self: Hasher) -> string,
 }
 
+--- A hasher that is given the data in pieces with `update`; `hex` gives the digest.
 --- @error string -- another algorithm: `"sha256"` or `"sha512"`
 function hash.new(algorithm: string): Hasher
 	return nothing
@@ -1517,6 +1527,7 @@ export type UrlParts = {
 	fragment: string?,
 }
 
+--- The parts of an address, as the text has them.
 --- @error Failure -- `invalid`, with `at`: a text with no scheme, a port that is no number from 0 to 65535, a `[` with no `]`
 function url.parse(text: string): UrlParts
 	return nothing
@@ -1592,7 +1603,8 @@ function io.read_line(prompt: string?, options: IoReadLineOptions?): string?
 end
 
 --- Reads what has come of the standard input, up to `n` bytes (64 KiB by default): at least one byte, waiting
---- until there is one; nil where the input has ended.
+--- until there is one; nil where the input has ended (an input that cannot be read, a closed descriptor or
+--- a read that fails, counts as ended).
 --- @yields
 --- @error string -- the input is being read by `read_stdin`, or another task waits for it
 function io.read(n: number?): string?
@@ -1609,7 +1621,7 @@ end
 --- Gives the standard input as it arrives, without holding the app: `on_data` is given each piece
 --- (up to 64 KiB, exactly as written), and `on_end` once when the input ends. One reading at a time.
 --- @error string -- the input is being read already
-function io.read_stdin(on_data: (bytes: string) -> (), on_end: (() -> ())?): Reading
+function io.read_stdin(on_data: (bytes: string) -> ...any, on_end: (() -> ...any)?): Reading
 	return nothing
 end
 
@@ -1803,9 +1815,9 @@ export type ProcessSpawnOptions = {
 	max_output: number?,
 	--- Called when it ends: its status, the signal that ended it, whether `max_output` did, and whether
 	--- `timeout` did.
-	on_exit: ((code: number?, signal: string?, overflowed: boolean, timed_out: boolean) -> ())?,
-	on_stderr: ((line: string) -> ())?,
-	on_stdout: ((line: string) -> ())?,
+	on_exit: ((code: number?, signal: string?, overflowed: boolean, timed_out: boolean) -> ...any)?,
+	on_stderr: ((line: string) -> ...any)?,
+	on_stdout: ((line: string) -> ...any)?,
 	--- `"end"` ends a program that says more than `max_output` (the default); `"cut"` leaves it running and
 	--- drops what is over, and `overflowed` says it.
 	overflow: string?,
@@ -1836,9 +1848,9 @@ export type ProcessRunOptions = {
 	env: { [string]: string }?,
 	input: string?,
 	max_output: number?,
-	on_exit: ((code: number?, signal: string?) -> ())?,
-	on_stderr: ((line: string) -> ())?,
-	on_stdout: ((line: string) -> ())?,
+	on_exit: ((code: number?, signal: string?) -> ...any)?,
+	on_stderr: ((line: string) -> ...any)?,
+	on_stdout: ((line: string) -> ...any)?,
 	overflow: string?,
 	raw: boolean?,
 	session: boolean?,
@@ -1945,7 +1957,7 @@ end
 --- Calls the function when the app is sent the signal (`"term"`, `"hup"`, `"int"`, `"usr1"` or `"usr2"`), with its name. The
 --- first signal is the app's to answer; where a view is served it ends it (`ended = "signal"`) and the lines
 --- after `serve` run; a second signal of the kind ends the app at once.
-function process.on_signal(name: string, fn: (name: string) -> ()): SignalHook
+function process.on_signal(name: string, fn: (name: string) -> ...any): SignalHook
 	return nothing
 end
 
@@ -2007,13 +2019,13 @@ end
 
 --- Calls the function once after the seconds.
 --- @error string -- a time that is negative or further off than the clock can say
-function time.after(seconds: number, fn: () -> ()): Timer
+function time.after(seconds: number, fn: () -> ...any): Timer
 	return nothing
 end
 
 --- Calls the function every so many seconds.
 --- @error string -- a time that is not above 0 or further off than the clock can say
-function time.every(seconds: number, fn: () -> ()): Timer
+function time.every(seconds: number, fn: () -> ...any): Timer
 	return nothing
 end
 

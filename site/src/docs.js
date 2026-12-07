@@ -530,6 +530,13 @@ export const PAGES = [
       "The pencere command: installing it, making, running, testing, building and releasing an app.",
   },
   {
+    path: "sdk/lua/reference",
+    words: "The Lua reference",
+    area: "apps",
+    group: "The program",
+    reads: ["cli/types/pencere.luau"],
+  },
+  {
     path: "kit/test-api",
     words: "The test API",
     area: "apps",

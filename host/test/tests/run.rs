@@ -15,7 +15,7 @@ const RUNNER: &str = env!("CARGO_BIN_EXE_pencere-test");
 const PAGE: &str = include_str!("../../../cli/templates/lua/src/view/page.lua");
 const KEPT: &str = include_str!("../../../cli/templates/lua/src/view/lib/kept.lua");
 const ICON: &str = include_str!("../../../cli/templates/lua/src/assets/icon.svg");
-const PROGRAM: &str = include_str!("../../../cli/templates/lua/src/program/app.lua");
+const PROGRAM: &str = include_str!("../../../cli/templates/lua/src/program/app.luau");
 const TEMPLATE_TEST: &str = include_str!("../../../cli/templates/lua/test/page_test.lua");
 
 struct App {
@@ -43,7 +43,9 @@ impl App {
     /// The app the templates make, and the test of it they come with.
     fn template(name: &str) -> Self {
         let app = Self::new(name, &[]);
-        app.write("src/program/app.lua", &PROGRAM.replace("{{name}}", "demo"));
+        // The template's program is `app.luau`, and the stand-in `new` made is not the entry beside it.
+        std::fs::remove_file(app.dir.join("src/program/app.lua")).expect("the stand-in program");
+        app.write("src/program/app.luau", &PROGRAM.replace("{{name}}", "demo"));
         app.write("src/view/page.lua", &PAGE.replace("{{name}}", "demo"));
         app.write("src/view/lib/kept.lua", KEPT);
         app.write("src/assets/icon.svg", ICON);

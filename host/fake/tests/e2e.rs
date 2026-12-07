@@ -2180,7 +2180,7 @@ fn an_app_made_by_new_and_built_is_a_program_that_shows_a_view() {
     let (status, said) = pencere(&directory, &["new", "greeter", "--lang", "lua"]);
     assert!(status.success(), "pencere new: {said}");
     let project = directory.join("greeter");
-    assert!(project.join("src/program/app.lua").is_file());
+    assert!(project.join("src/program/app.luau").is_file());
     let (status, said) = pencere(&project, &["build"]);
     assert!(status.success(), "pencere build: {said}");
     // Builds go to `dist/`, beside the sources and not among them.

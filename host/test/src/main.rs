@@ -33,7 +33,7 @@ usage:
   pencere-test [FILE[:LINE] | DIR]... [--grep TEXT] [--jobs N] [--timeout SECONDS]
                [--reporter pretty|tap] [--junit FILE] [--artifacts DIR] [--root DIR]
 
-Runs the *_test.lua files of the app's test/ (the app is the directory with src/program/app.lua, here
+Runs the *_test.lua files of the app's test/ (the app is the directory with src/program/app.luau or app.lua, here
 or above), or the files and directories given; FILE:LINE runs the test that starts on that line.
   --grep TEXT        only the tests whose name has TEXT in it
   --jobs N           files run at once (default: the cores, at most 8)

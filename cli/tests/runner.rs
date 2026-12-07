@@ -500,3 +500,47 @@ pencere.io.write(table.concat(names, ",") .. "|" .. tostring(read.command) .. "|
     assert!(String::from_utf8_lossy(&help.stdout).contains("Usage: app"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_program_in_luau_requires_the_library_as_at_pencere_and_its_modules_by_their_names() {
+    let dir = std::env::temp_dir().join(format!("pencere-luau-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("app/api")).expect("a directory");
+    fs::write(
+        dir.join("app/app.luau"),
+        "local pencere = require(\"@pencere\")\nlocal greet = require(\"api.greet\")\npencere.io.write(greet.hello(pencere.name) .. \"\\n\")\n",
+    )
+    .expect("a program");
+    fs::write(
+        dir.join("app/api/greet.luau"),
+        "local greet = {}\nfunction greet.hello(name: string): string\n\treturn \"hello from \" .. name\nend\nreturn greet\n",
+    )
+    .expect("a module");
+    let built = Command::new(env!("CARGO_BIN_EXE_pencere"))
+        .arg("build")
+        .arg(dir.join("app"))
+        .arg("-o")
+        .arg(dir.join("greeter"))
+        .output()
+        .expect("the runner builds");
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let ran = Command::new(dir.join("greeter"))
+        .output()
+        .expect("the app runs");
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&ran.stdout),
+        "hello from app\n",
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -1,0 +1,165 @@
+---
+// The reference of the Lua library: every function, option, handle and failure code of
+// `require("@pencere")`, each as cli/types/pencere.luau says it where it is defined
+// (src/lib/reference.js). The page writes nothing of a function itself.
+import Kit from "../../../layouts/Kit.astro";
+import { reference } from "../../../lib/reference.js";
+import { inline } from "../../../lib/repo.js";
+
+const { intro, codes, parts } = reference();
+const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+---
+<Kit
+  title="The Lua reference: pencere"
+  description="Every function, option, handle and failure code of the library a pencere app written in Lua has, with whether it waits and what it raises."
+  path="sdk/lua/reference"
+>
+  <header>
+    <h1>The Lua reference</h1>
+    <p class="lead" set:html={inline(intro.lead)} />
+    <p>
+      The same file, <code>types/pencere.luau</code>, is what an editor that runs luau-lsp reads to complete and check a
+      program; <code>pencere new</code> and <code>pencere types</code> write it into a project. How a program is laid out and
+      what it can show is in <a href="/sdk/lua">A program in Lua</a>.
+    </p>
+  </header>
+
+  {intro.rest.map((words) => <p set:html={inline(words)} />)}
+  <dl class="tags">
+    {
+      intro.tags.map((entry) => (
+        <div>
+          <dt><code>{entry.tag}</code></dt>
+          <dd set:html={inline(entry.says)} />
+        </div>
+      ))
+    }
+  </dl>
+
+  <nav aria-label="Parts of the library">
+    <ul class="parts">
+      {parts.map((part) => <li><a href={`#${slug(part.name)}`}>{part.name}</a></li>)}
+    </ul>
+  </nav>
+
+  {
+    parts.map((part) => (
+      <section class="api">
+        <h2 id={slug(part.name)}>{part.name}</h2>
+        {part.functions.length > 0 && (
+          <dl>
+            {part.functions.map((fn) => (
+              <div>
+                <dt>
+                  <code>{fn.signature}</code>
+                  {fn.yields && <span class="mark">waits</span>}
+                  {fn.blocks && <span class="mark">holds the app</span>}
+                </dt>
+                <dd>
+                  <span set:html={inline(fn.says)} />
+                  {fn.params.map((param) => (
+                    <p class="note"><code>{param.name}</code>: <span set:html={inline(param.says)} /></p>
+                  ))}
+                  {fn.errors.map((error) => (
+                    <p class="note">Raises <code>{error.kind}</code>{error.says && <span>: <span set:html={inline(error.says)} /></span>}</p>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {part.types.map((type) => (
+          <div class="type">
+            <h3 id={`type-${type.name}`}><code>{type.name}</code></h3>
+            {type.says && <p set:html={inline(type.says)} />}
+            {type.kind === "alias" && <p><code>{type.alias}</code></p>}
+            {type.kind === "union" && (
+              <p class="values">{type.values.map((value) => <code>{value}</code>)}</p>
+            )}
+            {type.kind === "record" && type.fields.length > 0 && (
+              <dl>
+                {type.fields.map((field) => (
+                  <div>
+                    <dt>
+                      <code>{field.name}: {field.type}</code>
+                      {field.yields && <span class="mark">waits</span>}
+                      {field.blocks && <span class="mark">holds the app</span>}
+                    </dt>
+                    <dd>
+                      <span set:html={inline(field.says)} />
+                      {field.errors.map((error) => (
+                        <p class="note">Raises <code>{error.kind}</code>{error.says && <span>: <span set:html={inline(error.says)} /></span>}</p>
+                      ))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+        ))}
+      </section>
+    ))
+  }
+</Kit>
+
+<style>
+  .api h2 {
+    margin: 48px 0 12px;
+  }
+  .api h3 {
+    margin: 28px 0 8px;
+    font-size: 1.05rem;
+  }
+  dl {
+    margin: 0;
+    border-top: 1px solid var(--line);
+  }
+  dl > div {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.6fr);
+    gap: 6px 28px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  dt code {
+    font-size: 13px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  dd {
+    margin: 0;
+    color: var(--soft);
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  dd :global(code) {
+    font-size: 0.9em;
+  }
+  .note {
+    margin: 6px 0 0;
+  }
+  .mark {
+    margin-left: 8px;
+    padding: 1px 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    font-size: 12px;
+    color: var(--soft);
+  }
+  .parts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    padding: 0;
+    list-style: none;
+  }
+  .values code {
+    margin-right: 10px;
+    white-space: nowrap;
+  }
+  @media (max-width: 760px) {
+    dl > div {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

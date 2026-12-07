@@ -3,7 +3,7 @@
 -- whose files the page and `icon =` name as "assets/…". `pencere dev` runs it and runs it again
 -- when a file changes; `pencere build` makes one file of it, dist/{{name}}.
 
-local pencere = require("pencere")
+local pencere = require("@pencere")
 local time = pencere.time
 
 local outcome = pencere.serve {
@@ -32,8 +32,7 @@ local outcome = pencere.serve {
 	-- Where the page cannot be shown at all (no terminal, or the app was built with
 	-- `pencere build --no-terminal`): say it in text.
 	fallback = function()
-		print("{{name}}: this terminal shows no views, so here is the text.")
-		print("Hello, world!")
+		pencere.io.write("{{name}}: this terminal shows no views, so here is the text.\nHello, world!\n")
 	end,
 }
 

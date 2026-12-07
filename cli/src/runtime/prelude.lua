@@ -264,10 +264,11 @@ end
 
 local loaded = {}
 
--- `require("pencere")` is this module; any other name is a script of the app: "lib/util" or
--- "lib.util" is lib/util.lua (or lib/util/init.lua).
+-- `require("pencere")` is this module, and so is `require("@pencere")` (the name an editor resolves by
+-- an alias); any other name is a script of the app: "lib/util" or "lib.util" is lib/util.lua or
+-- lib/util.luau (or lib/util/init.lua, lib/util/init.luau).
 local function require_module(name)
-	if name == "pencere" then
+	if name == "pencere" or name == "@pencere" then
 		return module
 	end
 	if type(name) ~= "string" then
@@ -283,14 +284,16 @@ local function require_module(name)
 	if loaded[path] ~= nil then
 		return loaded[path]
 	end
-	local found = path .. ".lua"
-	local source = native.app_read(found)
-	if source == nil then
-		found = path .. "/init.lua"
-		source = native.app_read(found)
+	local found, source
+	for _, candidate in ipairs({ path .. ".lua", path .. ".luau", path .. "/init.lua", path .. "/init.luau" }) do
+		source = native.app_read(candidate)
+		if source ~= nil then
+			found = candidate
+			break
+		end
 	end
 	if source == nil then
-		error("no module " .. name .. " in the app (looked for " .. path .. ".lua and " .. path .. "/init.lua)", 2)
+		error("no module " .. name .. " in the app (looked for " .. path .. ".lua, " .. path .. ".luau, " .. path .. "/init.lua and " .. path .. "/init.luau)", 2)
 	end
 	loaded[path] = false
 	local chunk = native.load(source, found)

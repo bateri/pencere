@@ -23,8 +23,17 @@ pub const ASSETS: &str = "assets";
 /// The directory of the page, in the packed app.
 pub const VIEW: &str = "view";
 
-/// The script that starts the app, from the top of the packed app.
+/// The script that starts the app, from the top of the packed app, and the one a program written
+/// with Luau's own extension has instead.
 pub const PROGRAM: &str = "app.lua";
+const PROGRAM_LUAU: &str = "app.luau";
+
+/// The entry of the program that is in `dir`, if there is one: `app.lua`, or `app.luau`.
+fn entry_in(dir: &Path) -> Option<&'static str> {
+    [PROGRAM, PROGRAM_LUAU]
+        .into_iter()
+        .find(|name| dir.join(name).is_file())
+}
 
 /// The program, the page and the pictures, in a directory laid out as `pencere new` lays it.
 const PROGRAM_DIR: &str = "src/program";
@@ -139,7 +148,7 @@ pub fn belongs(path: &str) -> bool {
             return false;
         }
         if top && parts.peek().is_none() {
-            return part.ends_with(".lua");
+            return part.ends_with(".lua") || part.ends_with(".luau");
         }
         top = false;
     }
@@ -224,6 +233,13 @@ impl Files {
             Source::Dir(dir) if is_clean(path) => Some(dir.disk(path)),
             _ => None,
         }
+    }
+
+    /// The script that starts the app (`app.lua`, or `app.luau`), if it has one.
+    pub fn entry(&self) -> Option<&'static str> {
+        [PROGRAM, PROGRAM_LUAU]
+            .into_iter()
+            .find(|name| self.has(name))
     }
 
     /// Whether the app has the file.
@@ -335,8 +351,8 @@ impl Project {
     /// The app in `root`: laid out as `pencere new` lays it (`src/program/app.lua`), or the simple
     /// form (`app.lua`). `web` is the directory a web page is built into, in the laid out form.
     pub fn find(root: &Path, web: Option<&Path>) -> Result<Self, String> {
-        let laid = root.join(PROGRAM_DIR).join(PROGRAM).is_file();
-        let simple = root.join(PROGRAM).is_file();
+        let laid = entry_in(&root.join(PROGRAM_DIR)).is_some();
+        let simple = entry_in(root).is_some();
         if laid && simple {
             return Err(format!(
                 "{} has both {PROGRAM_DIR}/{PROGRAM} and {PROGRAM}: an app is written in one of the two forms",
@@ -346,7 +362,7 @@ impl Project {
         if !laid && !simple {
             return Err(format!(
                 "{} has no {PROGRAM_DIR}/{PROGRAM}: an app is a directory with one (`pencere new` makes one; \
-                 a directory with a {PROGRAM} in it is the simple form)",
+                 a directory with a {PROGRAM} in it is the simple form; {PROGRAM_LUAU} does as well as {PROGRAM})",
                 root.display()
             ));
         }
@@ -378,6 +394,11 @@ impl Project {
         } else {
             Files::in_dir(&self.root)
         }
+    }
+
+    /// The directory of the app.
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     /// The name of the directory: what the app is called unless it is told.

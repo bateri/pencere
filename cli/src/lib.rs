@@ -24,6 +24,7 @@ mod payload;
 mod runtime;
 mod sounds_cmd;
 mod test_cmd;
+mod types_cmd;
 mod upgrade;
 
 use std::process::ExitCode;
@@ -88,6 +89,9 @@ usage:
                                              --opens says that the program takes a path of a
                                              file, of a folder or of both as its last argument;
                                              nothing is uploaded
+  pencere types [DIR]                        write the file that tells an editor what
+                                             require(\"@pencere\") gives, .pencere/types/pencere.luau
+                                             (`dev` keeps it in step with this command)
   pencere test [FILE[:LINE] | DIR]... [--grep TEXT] [--jobs N] [--timeout SECONDS]
                [--reporter pretty|tap] [--junit FILE] [--artifacts DIR]
                                              run the tests of the app (test/*_test.lua, Lua) with its
@@ -101,11 +105,11 @@ usage:
                                              --check only says whether there is a newer one
   pencere --version
 
-An app is a directory with the program in src/program/ (app.lua and its modules), the page in
+An app is a directory with the program in src/program/ (app.lua or app.luau, and its modules), the page in
 src/view/ (page.lua, or index.html for a web page) and the pictures in src/assets/. Builds go to
 dist/. --web packs the page from the directory a tool built it into (dist/view) instead of
 src/view/; --name names the executable and the app in the messages it prints (the directory's name
-unless told). A directory with an app.lua in it is an app too, the simple form: its files are packed
+unless told). A directory with an app.lua (or app.luau) in it is an app too, the simple form: its files are packed
 as they lie.
 
 An app built by `pencere build` runs by itself:
@@ -152,6 +156,7 @@ fn command(args: Vec<String>) -> ExitCode {
         "sounds" => sounds_cmd::command(&rest),
         "dist" => dist::command(&rest),
         "test" => test_cmd::command(&rest),
+        "types" => types_cmd::command(&rest),
         "upgrade" => upgrade::command(&rest),
         "--version" | "-V" | "version" => {
             println!("pencere {}", env!("CARGO_PKG_VERSION"));

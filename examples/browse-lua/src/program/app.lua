@@ -31,6 +31,6 @@ pencere.serve({
 	},
 	topics = { changes = app.topics.changes },
 	fallback = function()
-		print("browse-lua: this terminal shows no views")
+		pencere.io.write("browse-lua: this terminal shows no views\n")
 	end,
 })

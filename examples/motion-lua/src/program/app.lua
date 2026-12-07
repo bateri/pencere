@@ -17,7 +17,7 @@ for _, argument in ipairs(pencere.args) do
 end
 
 local function say_what_it_is()
-	print("motion-lua: how a change of a page moves, in a terminal that hosts pencere views")
+	pencere.io.write("motion-lua: how a change of a page moves, in a terminal that hosts pencere views\n")
 end
 
 if text then
