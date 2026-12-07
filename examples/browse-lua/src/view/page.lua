@@ -18,6 +18,8 @@ local focused = nil
 local renaming = ""
 local watching = nil
 local searching = 0
+-- The number the program gave the last name put in the trash, for `undo`.
+local trashed = nil
 
 local function say(err)
 	if err.code == "exists" then
@@ -73,9 +75,22 @@ end
 
 local function trash()
 	if selected then
-		b.call("trash", { path = join(listing.dir, selected.name) }, function(_, err)
-			note = err and say(err) or ("Moved " .. selected.name .. " to the trash")
+		local name = selected.name
+		b.call("trash", { path = join(listing.dir, name) }, function(result, err)
+			trashed = result and result.id or nil
+			note = err and say(err) or ("Moved " .. name .. " to the trash")
 			selected = nil
+			show(listing.dir)
+			return true
+		end)
+	end
+end
+
+local function undo()
+	if trashed then
+		b.call("untrash", { id = trashed }, function(_, err)
+			note = err and say(err) or "Put it back"
+			trashed = nil
 			show(listing.dir)
 			return true
 		end)
@@ -129,7 +144,9 @@ return {
 				:child(b.div():text_field(SEARCH):w(180):h(22):px(8):rounded(6):bg("raised1")
 					:child(b.text("Search")))
 				:child(b.div():id("trash"):press("trash"):px(10):py(5):rounded(6):bg(ui.hover == "trash" and "raised3" or "raised2")
-					:child(b.text("Trash"))))
+					:child(b.text("Trash")))
+				:child(b.div():id("undo"):press("undo"):px(10):py(5):rounded(6):bg(ui.hover == "undo" and "raised3" or "raised2")
+					:child(b.text("Undo"))))
 		for _, entry in ipairs(found or (listing and listing.entries) or {}) do
 			page:child(found and b.text(entry.path or entry.name) or row(entry))
 		end
@@ -157,6 +174,8 @@ return {
 				show(listing.up)
 			elseif released == "trash" then
 				trash()
+			elseif released == "undo" then
+				undo()
 			elseif released and string.sub(released, 1, 4) == "row " and listing then
 				local name = string.sub(released, 5)
 				for _, entry in ipairs(listing.entries) do

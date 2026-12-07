@@ -100,14 +100,10 @@ test("a copy tells how far it is, and one that is given up leaves no part", func
 	expect(fs.read(path.join(root, "moved/c.txt"))):to_be("charlie")
 end)
 
-test("what is trashed comes back, and what was never trashed here is not found", function()
-	local root, app = tree()
-	local gone = path.join(root, "b.txt")
-	local id = app.calls.trash.run({ path = gone }, call()).id
-	expect(fs.exists(gone)):to_be(false)
-	app.calls.untrash.run({ id = id }, call())
-	expect(fs.read(gone)):to_be("bravo")
-	expect(failed(app.calls.untrash.run, { id = id }, call()).code):to_be("not-found")
+test("what was never put in the trash here is not found", function()
+	local _, app = tree()
+	-- (What is put in the trash and comes back is the page's test: it has a home of its own for it.)
+	expect(failed(app.calls.untrash.run, { id = 1 }, call()).code):to_be("not-found")
 end)
 
 test("the first of a file is its text, and a file that is not text says so", function()

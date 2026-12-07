@@ -134,8 +134,8 @@ fn answer(core: &Core, ended: bool) {
     };
     if let Some(echo) = &want.echo {
         show_echo(echo);
-        // The person's own end of line was not shown.
-        let _ = std::io::Write::write_all(&mut std::io::stdout().lock(), b"\n");
+        // The person's own end of line was not shown (on the standard error, where the prompt was).
+        let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), b"\n");
     }
     let taken: Option<Vec<u8>> = {
         let mut held = pending();
