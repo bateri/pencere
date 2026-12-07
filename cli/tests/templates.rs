@@ -55,7 +55,7 @@ fn the_lua_projects_are_made_with_the_layout_and_build_into_dist_and_run() {
         for file in [
             "src/program/app.luau",
             "src/program/.luaurc",
-            ".pencere/types/pencere.luau",
+            ".pencere/types/program.luau",
             entry,
             "README.md",
             ".gitignore",

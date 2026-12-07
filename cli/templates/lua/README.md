@@ -10,7 +10,7 @@ the terminal it runs in.
 - `pencere dev` runs it in this pane, and again when a file under `src/` changes.
 - `pencere build` makes one executable of it, `dist/{{name}}`.
 - `pencere test` runs the tests in `test/` against the page, under a host with no screen.
-- `.pencere/types/pencere.luau` is the reference of the library, for an editor that runs
+- `.pencere/types/program.luau` is the reference of the library, for an editor that runs
   [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp): `src/program/.luaurc` names it `@pencere`,
   which `app.luau` requires. `pencere dev` and `pencere types` write it again; it is not kept in git.
   An editor without it shows no hints, and the program runs the same.

@@ -1,5 +1,5 @@
 //! `pencere types`: the file that tells an editor what `require("@pencere")` gives, written into the
-//! project (`.pencere/types/pencere.luau`), where the `.luaurc` of `src/program/` points an alias.
+//! project (`.pencere/types/program.luau`), where the `.luaurc` of `src/program/` points an alias.
 //!
 //! The file is the library's reference, the one the runner is tested against: a program's editor
 //! completes from it, shows its comments on hover and warns of a wrong argument.
@@ -10,10 +10,10 @@ use std::process::ExitCode;
 use crate::files::Project;
 
 /// The reference of the library, as this version of the runner has it.
-pub const REFERENCE: &str = include_str!("../types/pencere.luau");
+pub const REFERENCE: &str = include_str!("../types/program.luau");
 
 /// Where it is in a project.
-const FILE: &str = ".pencere/types/pencere.luau";
+const FILE: &str = ".pencere/types/program.luau";
 
 /// Writes the reference into the project at `root`, unless it is there as it is (a file that is not
 /// touched is not a change to the editor's analysis). Where it was written.
@@ -70,7 +70,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pencere-types-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let written = write_into(&dir).expect("the reference is written");
-        assert_eq!(written, dir.join(".pencere/types/pencere.luau"));
+        assert_eq!(written, dir.join(".pencere/types/program.luau"));
         assert_eq!(
             std::fs::read_to_string(&written).expect("a file"),
             REFERENCE

@@ -1,4 +1,4 @@
-// The reference of the Lua library (`require("@pencere")`), as cli/types/pencere.luau says it where
+// The reference of the Lua library (`require("@pencere")`), as cli/types/program.luau says it where
 // each function is defined: the comment above a function or a type is what it does, `@yields` says it
 // waits, `@error` the failure it raises and the codes it raises it with, and a field of a record has the
 // comment above it. A `-- ---- name ---` line opens a part of the library. The runner's own tests hold
@@ -6,7 +6,7 @@
 // declared.
 import { read } from "./repo.js";
 
-export const FILE = "cli/types/pencere.luau";
+export const FILE = "cli/types/program.luau";
 
 // What a line of the file is, said once.
 const PART = /^-- ---- (.+?) -+$/;

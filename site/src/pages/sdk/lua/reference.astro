@@ -1,6 +1,6 @@
 ---
 // The reference of the Lua library: every function, option, handle and failure code of
-// `require("@pencere")`, each as cli/types/pencere.luau says it where it is defined
+// `require("@pencere")`, each as cli/types/program.luau says it where it is defined
 // (src/lib/reference.js). The page writes nothing of a function itself.
 import Kit from "../../../layouts/Kit.astro";
 import { reference } from "../../../lib/reference.js";
@@ -18,7 +18,7 @@ const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").re
     <h1>The Lua reference</h1>
     <p class="lead" set:html={inline(intro.lead)} />
     <p>
-      The same file, <code>types/pencere.luau</code>, is what an editor that runs luau-lsp reads to complete and check a
+      The same file, <code>types/program.luau</code>, is what an editor that runs luau-lsp reads to complete and check a
       program; <code>pencere new</code> and <code>pencere types</code> write it into a project. How a program is laid out and
       what it can show is in <a href="/sdk/lua">A program in Lua</a>.
     </p>

@@ -91,7 +91,7 @@ usage:
                                              file, of a folder or of both as its last argument;
                                              nothing is uploaded
   pencere types [DIR]                        write the file that tells an editor what
-                                             require(\"@pencere\") gives, .pencere/types/pencere.luau
+                                             require(\"@pencere\") gives, .pencere/types/program.luau
                                              (`dev` keeps it in step with this command)
   pencere test [FILE[:LINE] | DIR]... [--grep TEXT] [--jobs N] [--timeout SECONDS]
                [--reporter pretty|tap] [--junit FILE] [--artifacts DIR]

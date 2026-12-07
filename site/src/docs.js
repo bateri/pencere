@@ -534,7 +534,7 @@ export const PAGES = [
     words: "The Lua reference",
     area: "apps",
     group: "The program",
-    reads: ["cli/types/pencere.luau"],
+    reads: ["cli/types/program.luau"],
   },
   {
     path: "kit/test-api",

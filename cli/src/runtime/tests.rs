@@ -1288,7 +1288,7 @@ fn the_requests_of_the_view_reach_the_loop_in_the_order_the_view_made_them() {
 // ---- the reference says what the runner gives --------------------------------------------------
 
 /// The reference of the library, as the tests read it.
-const REFERENCE: &str = include_str!("../../types/pencere.luau");
+const REFERENCE: &str = include_str!("../../types/program.luau");
 
 /// The handles the runner makes as tables, each with the code that makes one.
 const TABLE_HANDLES: &[(&str, &str)] = &[

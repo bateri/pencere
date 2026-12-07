@@ -233,7 +233,7 @@ export const CATALOGUE = [
           "",
         ].join("\n"),
     })),
-  // The reference of the Lua library, as types/pencere.luau says each function where it is defined.
+  // The reference of the Lua library, as types/program.luau says each function where it is defined.
   {
     path: "sdk/lua/reference",
     words: "The Lua reference",

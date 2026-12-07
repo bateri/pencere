@@ -39,7 +39,7 @@ pencere build              # dist/hello, one file
 pencere build --target x86_64-unknown-linux-musl     # the same app for a Linux machine
 pencere build --no-terminal                          # the smaller kind, see "Building an app"
 pencere test               # its tests: the page under a host with no screen (see Testing an app)
-pencere types              # write .pencere/types/pencere.luau, the reference an editor reads (dev does too)
+pencere types              # write .pencere/types/program.luau, the reference an editor reads (dev does too)
 ```
 
 `pencere new` makes the project in another language, or with another view:
@@ -191,9 +191,9 @@ draws and answers keys at once, and reaches nothing but its program. The page as
 in Lua: the program is `src/program/app.luau` and the page it shows `src/view/page.lua`.
 
 `require("@pencere")` is all an app has (`require("pencere")`, which apps written before took, gives the same).
-Each function, option and failure is told in [`types/pencere.luau`](types/pencere.luau), a file of Luau types
+Each function, option and failure is told in [`types/program.luau`](types/program.luau), a file of Luau types
 with the words for each; the tests check that it says what the runner gives, name for name. `pencere new` and
-`pencere types` write it to `.pencere/types/pencere.luau`, which `src/program/.luaurc` names `@pencere`, for an
+`pencere types` write it to `.pencere/types/program.luau`, which `src/program/.luaurc` names `@pencere`, for an
 editor that runs luau-lsp: it completes and shows what each function takes where that file is found. The
 program's own modules (`require("api.x")`) are not found by an editor, and the program does not need it to.
 
