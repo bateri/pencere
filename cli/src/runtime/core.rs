@@ -104,6 +104,8 @@ pub enum Exit {
 struct Timer {
     id: u64,
     due: Instant,
+    /// How long it waits when it is started or reset without a time of its own.
+    delay: Duration,
     every: Option<Duration>,
     func: Function,
 }
@@ -381,10 +383,28 @@ impl Core {
         self.timers.borrow_mut().push(Timer {
             id,
             due,
+            delay: after,
             every,
             func,
         });
         Some(id)
+    }
+
+    /// Makes a timer that is waiting wait again from now, for `delay` (what it had, by default; a timer that
+    /// runs again takes it for the time between its runs). Whether it was waiting; `None` where the moment
+    /// is further off than the clock can say.
+    pub fn reset_timer(&self, id: u64, delay: Option<Duration>) -> Option<bool> {
+        let mut timers = self.timers.borrow_mut();
+        let Some(timer) = timers.iter_mut().find(|timer| timer.id == id) else {
+            return Some(false);
+        };
+        let delay = delay.unwrap_or(timer.delay);
+        timer.due = Instant::now().checked_add(delay)?;
+        timer.delay = delay;
+        if timer.every.is_some() {
+            timer.every = Some(delay);
+        }
+        Some(true)
     }
 
     pub fn cancel_timer(&self, id: u64) -> bool {

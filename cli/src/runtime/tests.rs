@@ -3378,3 +3378,191 @@ fn an_app_is_told_of_the_signal_it_asked_for_and_the_rest_of_process_says_what_i
         "true\n1\thup\ttrue\ntrue\tfalse\nfalse\nfalse\ntrue\tnil\n'a b' 'it'\\''s' plain ''\nnumber\ttrue\ttrue\n"
     );
 }
+
+#[test]
+fn a_date_is_read_as_a_time_and_written_back_as_one_in_either_zone() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local time = pencere.time
+        -- What `docker ps` and `docker inspect` write of the same moment, and the forms around them.
+        print(time.parse("2026-10-25 13:57:05 +0300 +03"), time.parse("2026-10-25T10:57:05Z"))
+        print(time.parse("2026-10-24T19:46:22+03:00"), time.parse("20261024T164622Z"), time.parse("2026-10-24"))
+        print(time.parse("2026-10-24T16:46:22.5Z"), time.parse("2026-10-24 16:46"))
+        print(time.iso(1792860382), time.iso(1792860382.25, { utc = true, fractions = 3 }))
+        local local_text = time.iso(1792860382, { utc = false })
+        print(string.match(local_text, "^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%d[%+%-]%d%d:%d%d$") ~= nil)
+        print(time.parse(local_text), time.offset(1792860382) == time.offset(1792860382.5))
+        for _, bad in ipairs({ "tomorrow", "2026-02-30", "2026-10-24T25:00:00Z", "2026-10-24 13:57:05 MSK" }) do
+            local ok, failure = pcall(time.parse, bad)
+            print(ok, failure.code, failure.at ~= nil)
+        end
+        print(pcall(time.iso, 1e12))
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let wrong_year = printed.lines().last().unwrap_or_default();
+    assert!(
+        wrong_year.starts_with("false\ttime.iso: the time is not in the years 0000 to 9999"),
+        "{printed}"
+    );
+    assert_eq!(
+        printed.lines().take(10).collect::<Vec<_>>().join("\n"),
+        "1792925825\t1792925825\n1792860382\t1792860382\t1792800000\n1792860382.5\t1792860360\n\
+         2026-10-24T16:46:22Z\t2026-10-24T16:46:22.250Z\ntrue\n1792860382\ttrue\n\
+         false\tinvalid\ttrue\nfalse\tinvalid\ttrue\nfalse\tinvalid\ttrue\nfalse\tinvalid\ttrue"
+    );
+}
+
+#[test]
+fn a_timer_that_is_reset_waits_its_time_again_and_one_that_has_gone_off_is_not_started() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local time = pencere.time
+        local at
+        local timer = time.after(0.4, function() at = time.monotonic() end)
+        time.sleep(0.25)
+        local reset = time.monotonic()
+        print(timer:reset())
+        while not at do time.sleep(0.05) end
+        -- Not after the 0.15 s that were left of the first wait: after all of a new one.
+        print(at - reset >= 0.39, timer:active(), timer:reset())
+        local often = time.every(5, function() end)
+        print(often:reset(1), often:active(), pcall(often.reset, often, 0))
+        print(often:stop(), often:reset())
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert!(
+        printed.starts_with("true\ntrue\tfalse\tfalse\ntrue\ttrue\tfalse\t"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("the time between two runs is more than 0 seconds")
+            && printed.ends_with("true\tfalse\n"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn json_keeps_a_null_in_a_list_and_the_order_it_was_asked_to_and_says_where_a_text_is_wrong() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local json = pencere.json
+        print(json.encode(json.decode("[1,null,3]")))
+        local ordered = json.decode('{"b":1,"a":{"z":null,"y":[]},"b":2}', { ordered = true })
+        print(json.encode(ordered), table.concat(json.keys(ordered), ","))
+        ordered.c = true
+        print(json.encode(ordered), json.encode({ b = 1, a = 2 }))
+        print(json.encode({ a = { 1, 2 }, b = json.object(), c = "é" }, { indent = true }))
+        print(json.encode({ 1, { x = 1 } }, { indent = 1 }))
+        local kept = json.decode('{"a":null,"b":1}', { null = true })
+        print(kept.a == json.null, json.decode('{"a":null,"b":1}').a, json.encode(json.decode('{"a":null}')))
+        print(json.decode('{ // one\n "a": 1 /* two */ }', { comments = true }).a)
+        local values = json.lines('{"a":1}\n\n[2]\nnull')
+        print(#values, values[1].a, values[2][1], values[3] == json.null)
+        print(json.encode(json.decode("3.5e2")), json.encode(0.1))
+        for _, bad in ipairs({ '{"a":1} // x', '{"a" tru}', '{"a":1' }) do
+            local ok, failure = pcall(json.decode, bad)
+            print(ok, failure.code, failure.at ~= nil)
+        end
+        local ok, failure = pcall(json.lines, '1\n{\n')
+        print(ok, failure.code, failure.at >= 3)
+        print(pcall(json.decode, "1", { nul = true }))
+        print(pcall(json.encode, 1, true))
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let (head, errors) = printed.split_at(printed.find("false\tinvalid").unwrap_or(0));
+    assert_eq!(
+        head,
+        "[1,null,3]\n{\"b\":2,\"a\":{\"y\":[]}}\tb,a\n{\"b\":2,\"a\":{\"y\":[]},\"c\":true}\t{\"a\":2,\"b\":1}\n\
+         {\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": {},\n  \"c\": \"é\"\n}\n[\n 1,\n {\n  \"x\": 1\n }\n]\n\
+         true\tnil\t{}\n1\n3\t1\t2\ttrue\n350\t0.1\n"
+    );
+    assert!(
+        errors.starts_with(
+            "false\tinvalid\ttrue\nfalse\tinvalid\ttrue\nfalse\tinvalid\ttrue\nfalse\tinvalid\ttrue\n"
+        ) && errors.contains("json.decode: `nul` is not an option of it")
+            && errors.contains("json.encode"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn text_is_lowered_trimmed_cut_into_lines_measured_and_given_a_key_that_sorts_as_compare_does() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local text = pencere.text
+        print(text.lower("İ") == "i\u{307}", text.upper("Straße"), text.lower("ΑΣ"), text.lower("a\xffB") == "a\xffb")
+        print(text.valid("ab\xffcd"))
+        print(text.valid("é"))
+        print("[" .. text.trim("  \t é \n") .. "]", #text.trim("\u{a0}x\xff \n"), #text.trim(" \n "))
+        print(table.concat(text.lines("a\r\nb\rc\n\nd"), "|"), #text.lines(""), #text.lines("x\n"))
+        print(text.width("abc"), text.width("日本"), text.width("e\u{301}"), text.width("a\xffb"))
+        local names = { "file10", "b.txt", "A.txt", "file9", "_x", "file09b", "Zeta", "alpha", "10", "9", "é", "File9" }
+        local by_compare, by_key = table.clone(names), table.clone(names)
+        table.sort(by_compare, function(a, b) return text.compare(a, b, true) < 0 end)
+        table.sort(by_key, function(a, b) return text.sort_key(a) < text.sort_key(b) end)
+        print(table.concat(by_key, " "))
+        print(table.concat(by_key, " ") == table.concat(by_compare, " "))
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "true\tSTRASSE\tας\ttrue\nfalse\t2\ntrue\t2\n[é]\t2\t0\na|b|c||d\t0\t1\n3\t4\t1\t3\n\
+         _x 9 10 A.txt alpha b.txt File9 file9 file09b file10 Zeta é\ntrue\n"
+    );
+}
+
+#[test]
+fn a_pattern_gives_its_groups_its_matches_its_lines_and_replaces_and_splits_by_them() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local regex = pencere.regex
+        local date = regex.new("(?P<y>\\d{4})-(\\d\\d)(-(\\d\\d))?")
+        local m = date:match("on 2026-10-25.")
+        print(m.first, m.last, m[1], m[2], m[3], m[4], m.names.y)
+        local n = date:match("2026-10")
+        print(n[3], n[4], date:match("nothing"), date:match("x2026-10", 2)[1])
+        local text = "1999-01 2026-10-25 x 2000-02"
+        print(#date:matches(text, { limit = 2 }), #date:matches(text), date:matches(text)[2].first)
+        print(regex.new("a*"):replace("baaac", "-"))
+        print(regex.new("(\\w+)@(\\w+)"):replace("me@home you@work", "$2:$1"))
+        print(regex.new("\\d+"):replace("a1 b22 c333", function(found) return "<" .. found.first .. ">" end, { limit = 2 }))
+        print(regex.new("x"):replace("axb", function() return nil end))
+        print(table.concat(regex.new(",\\s*"):split("a, b,c,,d"), "|"), table.concat(regex.new(","):split("a,b,c", 2), "|"))
+        local found = {}
+        for _, line in ipairs(regex.new("^b+$"):lines("a\nbb\r\nb\rzz\nbbb")) do
+            found[#found + 1] = line.line .. ":" .. line.first .. "-" .. line.last
+        end
+        print(table.concat(found, " "), #regex.new("b"):lines("b\nb\nb", { limit = 2 }))
+        print(regex.new("^b", { multi_line = true }):find("a\nb"), regex.new("^b"):find("a\nb"))
+        print(regex.new("a.b", { dot_all = true }):find("a\nb"), regex.new("a.b"):find("a\nb"))
+        print(regex.new("(c)at", { whole_word = true }):match("concat cat").first)
+        print(pcall(function() return regex.new("a"):matches("\xff") end))
+        print(pcall(function() return regex.new("a"):matches("a", { limt = 1 }) end))
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let mut lines = printed.lines();
+    let expected = [
+        "4\t13\t2026\t10\t-25\t25\t2026",
+        "false\tfalse\tnil\t2026",
+        "2\t3\t9",
+        "-b-c-\t3",
+        "home:me work:you\t2",
+        "a<2> b<5> c333\t2",
+        "axb\t1",
+        "a|b|c||d\ta|b,c",
+        "2:1-2 3:1-1 5:1-3\t2",
+        "3\tnil\tnil",
+        "1\tnil\tnil",
+        "8",
+    ];
+    for line in expected {
+        assert_eq!(lines.next(), Some(line), "{printed}");
+    }
+    assert!(
+        lines.next().is_some_and(|line| line.contains("not UTF-8"))
+            && lines
+                .next()
+                .is_some_and(|line| line.contains("regex.matches")),
+        "{printed}"
+    );
+}

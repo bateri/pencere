@@ -386,14 +386,15 @@ end
 
 -- The functions of the module are wrapped so that the app reads the failure as a table or the
 -- words of its mistake, and the place it called from.
-local function guarded(fn, name, max)
+local function guarded(fn, name, max, level)
+	level = level or 2
 	return function(...)
 		if max and select("#", ...) > max then
-			too_many(name, max, 2)
+			too_many(name, max, level)
 		end
 		local results = table.pack(pcall(fn, ...))
 		if not results[1] then
-			error(translated(results[2], name), 2)
+			error(translated(results[2], name), level)
 		end
 		return table.unpack(results, 2, results.n)
 	end
@@ -412,11 +413,12 @@ local ARITY = {
 	["fs.cwd"] = 0, ["fs.is_part"] = 1, ["fs.watch"] = 3,
 	["path.dirname"] = 1, ["path.basename"] = 1, ["path.extension"] = 1, ["path.absolute"] = 1,
 	["env.get"] = 1, ["env.all"] = 0,
-	["json.encode"] = 2, ["json.decode"] = 1, ["json.object"] = 0,
+	["json.encode"] = 2, ["json.decode"] = 2, ["json.object"] = 0, ["json.lines"] = 2, ["json.keys"] = 1,
 	["hash.sha256"] = 1,
 	["os.home"] = 0, ["os.tmpdir"] = 0, ["os.hostname"] = 0, ["os.username"] = 0,
 	["io.write"] = 1, ["io.ewrite"] = 1, ["io.is_terminal"] = 1, ["io.read_line"] = 1,
-	["text.compare"] = 3, ["text.valid"] = 1, ["text.lossy"] = 1, ["text.units"] = 3, ["text.index"] = 3,
+	["text.compare"] = 3, ["text.valid"] = 1, ["text.lossy"] = 1, ["text.lower"] = 1, ["text.upper"] = 1,
+		["text.trim"] = 1, ["text.lines"] = 1, ["text.width"] = 1, ["text.sort_key"] = 1, ["text.units"] = 3, ["text.index"] = 3,
 	["text.wire_size"] = 1, ["text.wire_fit"] = 3, ["text.to_wire"] = 1, ["text.from_wire"] = 1,
 	["regex.new"] = 2, ["regex.escape"] = 1,
 	["app.list"] = 1, ["app.exists"] = 1, ["time.after"] = 2, ["time.every"] = 2,
@@ -445,7 +447,8 @@ local function handle(raw, name, methods)
 			method_name, most = method[1], method[2]
 		end
 		local full = name .. ":" .. method_name
-		local call = guarded(raw[method_name], full)
+		-- One frame more between the app and `guarded`: the mistake is told at the app's line.
+			local call = guarded(raw[method_name], full, nil, 3)
 		object[method_name] = function(_, ...)
 			limit(full, most, ...)
 			return call(raw, ...)
@@ -610,7 +613,9 @@ module.regex = guard(native.regex, "regex")
 do
 	local new = module.regex.new
 	module.regex.new = function(...)
-		return handle(new(...), "pattern", { { "find", 2 } })
+		return handle(new(...), "pattern", {
+			{ "find", 2 }, { "match", 2 }, { "matches", 2 }, { "lines", 2 }, { "replace", 3 }, { "split", 2 },
+		})
 	end
 end
 module.args = native.args
@@ -636,12 +641,15 @@ module.time = {
 	monotonic = native.monotonic,
 	after = function(...)
 		local timer = guarded(native.after, "time.after", 2)(...)
-		return handle(timer, "timer", { "cancel", "stop", "active" })
+		return handle(timer, "timer", { "cancel", "stop", "active", { "reset", 1 } })
 	end,
 	every = function(...)
 		local timer = guarded(native.every, "time.every", 2)(...)
-		return handle(timer, "timer", { "cancel", "stop", "active" })
+		return handle(timer, "timer", { "cancel", "stop", "active", { "reset", 1 } })
 	end,
+	parse = guarded(native.parse, "time.parse", 1),
+	iso = guarded(native.iso, "time.iso", 2),
+	offset = guarded(native.offset, "time.offset", 1),
 	-- Waits, and the app goes on with other things meanwhile.
 	sleep = function(seconds, ...)
 		limit("time.sleep", 1, ...)

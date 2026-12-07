@@ -53,7 +53,8 @@ const RUN: &[&str] = &[
 ];
 const HANDOFF: &[&str] = &["argv", "cwd", "env"];
 const WATCH: &[&str] = &["recursive"];
-const REGEX: &[&str] = &["ignore_case", "whole_word"];
+const REGEX: &[&str] = &["dot_all", "ignore_case", "multi_line", "whole_word"];
+const DECODE: &[&str] = &["comments", "null", "ordered"];
 const REMOVE: &[&str] = &["progress", "recursive"];
 const REPLACE: &[&str] = &["replace"];
 const RECEIVE: &[&str] = &["path", "progress", "replace", "size"];
@@ -93,6 +94,13 @@ pub const FUNCTIONS: &[(&str, &[&str])] = &[
     ),
     ("fs.open", &["exclusive", "mode"]),
     ("regex.new", REGEX),
+    ("regex.matches", &["limit"]),
+    ("regex.lines", &["limit"]),
+    ("regex.replace", &["limit"]),
+    ("json.decode", DECODE),
+    ("json.lines", DECODE),
+    ("json.encode", &["indent", "sort"]),
+    ("time.iso", &["fractions", "utc"]),
     ("files.receive", RECEIVE),
     ("files.send", SEND),
 ];

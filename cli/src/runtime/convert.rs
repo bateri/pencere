@@ -26,6 +26,45 @@ pub fn object_marker(lua: &Lua) -> mlua::Result<Table> {
     Ok(marker)
 }
 
+/// What a table says of being an object.
+pub enum Mark {
+    /// Nothing: a list when its keys are 1, 2, 3 …, else an object.
+    Plain,
+    /// An object, whatever is in it (`json.object()`).
+    Object,
+    /// An object read in order: the list part of its metatable is the names of its members as they came.
+    Ordered(Table),
+}
+
+/// The metatable of an object that keeps the order of its members: `order` is what its list part holds.
+pub fn ordered_marker(lua: &Lua, order: &[String]) -> mlua::Result<Table> {
+    let marker = lua.create_table_with_capacity(order.len(), 1)?;
+    marker.set("__metatable", "json.object")?;
+    for (index, name) in order.iter().enumerate() {
+        marker.raw_set(index + 1, name.as_str())?;
+    }
+    Ok(marker)
+}
+
+/// How `table` is marked, against the shared marker of an object with nothing said of its order.
+pub fn mark_of(table: &Table, marker: &Table) -> Mark {
+    let Some(meta) = table.metatable() else {
+        return Mark::Plain;
+    };
+    if meta.equals(marker).unwrap_or(false) {
+        return Mark::Object;
+    }
+    match meta.raw_get::<Option<mlua::String>>("__metatable") {
+        Ok(Some(name)) if &*name.as_bytes() == b"json.object" => Mark::Ordered(meta),
+        _ => Mark::Plain,
+    }
+}
+
+/// The text of a number as JSON writes it: a whole number without a fraction.
+pub fn number_text(n: f64) -> Result<String, String> {
+    number(n).map(|json| json.to_string())
+}
+
 /// The JSON of a Lua value.
 pub fn to_json(lua: &Lua, value: &Value) -> Result<Json, String> {
     let marker = object_marker(lua).map_err(|e| e.to_string())?;
@@ -51,9 +90,7 @@ fn convert(value: &Value, marker: &Table, depth: usize) -> Result<Json, String> 
             Json::String(text.to_owned())
         }
         Value::Table(table) => {
-            let is_object = table
-                .metatable()
-                .is_some_and(|meta| meta.equals(marker).unwrap_or(false));
+            let is_object = !matches!(mark_of(table, marker), Mark::Plain);
             let length = table.raw_len();
             let mut entries = 0usize;
             for pair in table.pairs::<Value, Value>() {

@@ -1211,8 +1211,10 @@ dependencies = [
  "pencere-tui",
  "pencere-wire",
  "regex",
+ "serde",
  "serde_json",
  "sha2",
+ "unicode-width",
 ]
 
 [[package]]

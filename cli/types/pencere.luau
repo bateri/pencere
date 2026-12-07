@@ -1183,17 +1183,67 @@ end
 export type Null = typeof(setmetatable({}, {} :: { __type: "json.null" }))
 json.null = (0 :: any) :: Null
 
---- The text of a value. A table with only a list in it is an array; an empty table is `[]`, and
---- `json.object()` is `{}`. A text that is not UTF-8 is refused: `text.to_wire` it first.
---- @param pretty Indented, one member to a line. Default false.
+export type JsonEncodeOptions = {
+	--- `true` for two spaces to a level, or a number of spaces from 1 to 16, one member to a line. Default
+	--- false: no space at all.
+	indent: (boolean | number)?,
+	--- Write the members of an object by the order of their names. Default true. An object that was read
+	--- with `ordered` is written in the order it was read in, whatever this is; with it false the members
+	--- of any other table come in the order the table gives them, which is none to rely on.
+	sort: boolean?,
+}
+
+--- The text of a value, with no space in it. A table with only a list in it is an array; an empty table is
+--- `[]`, and `json.object()` is `{}`. A number with no fraction is written without one (`3`, not `3.0`;
+--- `-0` is `0`), and one of 2^53 or more is written as the double it is. A text that is not UTF-8 is
+--- refused: `text.to_wire` it first. The time it takes grows with the size of the value.
 --- @error Failure -- `invalid`
-function json.encode(value: any, pretty: boolean?): string
+function json.encode(value: any, options: JsonEncodeOptions?): string
 	return nothing
 end
 
---- The value a text says. `null` is `nil`.
---- @error Failure -- `invalid`, with `at` the byte it could not read
-function json.decode(text: string): any
+export type JsonDecodeOptions = {
+	--- Keep a member that is `null` as `json.null` (it is left out otherwise). Default false. A `null` in
+	--- a list is always `json.null`, so that the items after it keep their places.
+	null: boolean?,
+	--- Remember the order the members of each object came in, which `json.encode`, `json.keys` and the
+	--- text of an object written again keep. A key that comes twice keeps its first place and its last
+	--- value. Default false.
+	ordered: boolean?,
+	--- Read `// to the end of the line` and `/* between */` as white space. Default false.
+	comments: boolean?,
+}
+
+--- The value a text says. A `null` that is the whole text, or a member of an object, is `nil` (`json.null`
+--- with `null`); an object with no member is the one `json.object()` makes. A number is a double: an integer
+--- of 2^53 or more is not kept whole. The time it takes grows with the size of the text.
+--- @error Failure -- `invalid`, with `at` the byte (counted from 1) it could not read
+function json.decode(text: string, options: JsonDecodeOptions?): any
+	return nothing
+end
+
+export type JsonLinesOptions = {
+	--- As `json.decode`'s.
+	null: boolean?,
+	--- As `json.decode`'s.
+	ordered: boolean?,
+	--- As `json.decode`'s.
+	comments: boolean?,
+}
+
+--- The values of a text that has one JSON value to a line: a line that is empty is passed over, and the
+--- text may end with a line end or not. The options are `json.decode`'s and are the same for each line; a
+--- line that is not JSON raises `invalid`, with `at` the byte of the whole text (an app that must go on
+--- past a bad line splits the text with `text.lines` and reads each with `pcall`).
+--- @error Failure -- `invalid`
+function json.lines(text: string, options: JsonLinesOptions?): { any }
+	return nothing
+end
+
+--- The names of the members of an object: in the order it was read in when it was read with `ordered`
+--- (names that came after it are by name, after those), else by name. A name that is not text is left out.
+--- @error Failure -- `invalid`, where a name is not UTF-8
+function json.keys(object: { [string]: any }): { string }
 	return nothing
 end
 
@@ -1255,9 +1305,49 @@ function text.compare(a: string, b: string, tie: boolean?): number
 	return 0
 end
 
---- Whether the bytes are UTF-8.
-function text.valid(s: string): boolean
-	return false
+--- Whether the bytes are UTF-8, and how many bytes from the start are (all of them when it is).
+--- @return boolean -- whether all of it is UTF-8
+--- @return number -- the length of the longest start that is
+function text.valid(s: string): (boolean, number)
+	return false, 0
+end
+
+--- The text with its letters in small letters by Unicode's mapping, the one that is made of the whole
+--- word (`Σ` at the end of a word is `ς`, `İ` is `i̇`: an `i` and a combining dot). A byte that is not UTF-8
+--- stays as it is.
+function text.lower(s: string): string
+	return nothing
+end
+
+--- The text with its letters in capitals by Unicode's mapping (`ß` is `SS`). A byte that is not UTF-8 stays
+--- as it is.
+function text.upper(s: string): string
+	return nothing
+end
+
+--- The text without the white space at both ends (what Unicode says is white space: a space, a tab, a line
+--- end, `U+00A0` and the rest). A byte that is not UTF-8 is not white space.
+function text.trim(s: string): string
+	return nothing
+end
+
+--- The lines of the text, each without the end that closed it: `\n`, `\r\n` or a lone `\r`. A last line with no
+--- end counts, and the end of the last line does not make another, empty one; an empty text has none.
+function text.lines(s: string): { string }
+	return nothing
+end
+
+--- How many columns the text takes in a terminal: a wide character (CJK, most emoji) two, a combining mark and
+--- a control character none, any other one; a run of bytes that is not UTF-8 is one character.
+function text.width(s: string): number
+	return 0
+end
+
+--- Bytes that sort with `<` on strings as `text.compare(a, b, true)` orders the names: a list sorted by
+--- this key (compute it once for each name) is in the order people read them, and two names that read
+--- alike are told apart by their bytes.
+function text.sort_key(s: string): string
+	return nothing
 end
 
 --- The text with each run of bytes that is not UTF-8 replaced by U+FFFD.
@@ -1305,15 +1395,67 @@ end
 export type RegexNewOptions = {
 	--- Default false.
 	ignore_case: boolean?,
-	--- No letter, digit or `_` beside the match. Default false.
+	--- No letter, digit or `_` beside the match: a match that is a part of a word is passed over. Default false.
 	whole_word: boolean?,
+	--- `^` and `$` are the edges of each line, not only of the text. Default false.
+	multi_line: boolean?,
+	--- `.` matches a line end too. Default false.
+	dot_all: boolean?,
 }
 
---- A pattern a person typed.
+--- Where a match is, and what its groups took: `first` and `last` are bytes of the text (counting from 1, as
+--- `string.find`; `last` is `first - 1` for a match with nothing in it), `[n]` is the text of the group `n`
+--- or `false` for a group that took no part in the match, and `names` has the same for the groups with a name.
+export type Match = {
+	first: number,
+	last: number,
+	names: { [string]: string | boolean },
+	[number]: string | boolean,
+}
+
+export type RegexMatchesOptions = {
+	--- At most this many (1 or more). Default all of them.
+	limit: number?,
+}
+
+export type RegexLinesOptions = {
+	--- At most this many lines (1 or more). Default all of them.
+	limit: number?,
+}
+
+export type RegexReplaceOptions = {
+	--- At most this many matches (1 or more). Default all of them.
+	limit: number?,
+}
+
+--- A line that has a match: its number (counting from 1) and where the first match in it is, in bytes of the
+--- line, as `Pattern.find` says it.
+export type LineMatch = {
+	line: number,
+	first: number,
+	last: number,
+}
+
+--- A pattern a person typed. Every method takes text that is UTF-8 (`text.valid`) and raises where it is not,
+--- and reads it in time that grows with the text.
 export type Pattern = {
 	--- The first and last byte (counting from 1) of the first match at or after `init` (a negative
 	--- `init` counts from the end), as `string.find` gives them; nil where there is none.
 	find: (self: Pattern, text: string, init: number?) -> (number?, number?),
+	--- The first match at or after `init`, with its groups; nil where there is none.
+	match: (self: Pattern, text: string, init: number?) -> Match?,
+	--- Each match, one after the other and not over one another (an empty match right after a match is not one).
+	matches: (self: Pattern, text: string, options: RegexMatchesOptions?) -> { Match },
+	--- Each line of the text (ended by `\n`, `\r\n` or a lone `\r`) that has a match in it: its number and where its first
+	--- match is in it. A line is searched alone, so `^` and `$` are its edges.
+	lines: (self: Pattern, text: string, options: RegexLinesOptions?) -> { LineMatch },
+	--- The text with each match replaced, and how many were. A replacement that is text says `$1` or `${name}` for
+	--- a group (`$$` for a `$`; a group that took no part is nothing); a function is given the `Match` and
+	--- answers the text that goes there (`nil` or `false` leaves the match as it is). The function cannot wait.
+	replace: (self: Pattern, text: string, replacement: string | (match: Match) -> string?, options: RegexReplaceOptions?) -> (string, number),
+	--- The pieces of the text between the matches (one more than the matches); with a `limit` of n, n pieces at
+	--- most, the last the rest of the text. A match with nothing in it splits between characters.
+	split: (self: Pattern, text: string, limit: number?) -> { string },
 }
 
 --- A pattern: groups, `|`, repeats, `\d \w \s \b`, `\p{L}`, `(?i)`; no back-references and no
@@ -1496,6 +1638,11 @@ export type Timer = {
 	cancel: (self: Timer) -> boolean,
 	stop: (self: Timer) -> boolean,
 	active: (self: Timer) -> boolean,
+	--- Waits again from now: for the time it had, or for `seconds` (which a timer that goes off every so often
+	--- takes for the time between its runs, and which is then more than 0). Whether it was waiting: one that
+	--- has gone off, or was stopped, is not started again (make another).
+	--- @error string -- a time that is negative or further off than the clock can say
+	reset: (self: Timer, seconds: number?) -> boolean,
 }
 
 --- Seconds since 1970.
@@ -1505,6 +1652,40 @@ end
 
 --- Seconds from a point that does not move back with the clock.
 function time.monotonic(): number
+	return 0
+end
+
+--- The time of a date as text, in seconds since 1970 (with the fraction of a second the text has): RFC 3339 and
+--- ISO 8601, `2026-10-24T19:46:22+03:00`, `2026-10-24T16:46:22.5Z`, `20261024T164622Z` and a date alone
+--- (`2026-10-24`, `20261024`, midnight). `T` may be a space, and a zone is `Z`, `+03:00`, `+0300` or `+03`, which
+--- may stand after a space and be followed by its name, as `date` and `docker ps` write it
+--- (`2026-10-25 13:57:05 +0300 +03`). A time without a zone is UTC: the library has no zone database, and
+--- what a person's date is called is formatted on the page. A second of 60 is read, and the year is
+--- four digits.
+--- @error Failure -- `invalid`, with `at` the byte (counted from 1) it could not read
+function time.parse(text: string): number
+	return 0
+end
+
+export type TimeIsoOptions = {
+	--- Write the time in UTC, with a `Z`; false writes it in the machine's zone, with its offset (`+03:00`,
+	--- and `+00:00` for UTC). Default true.
+	utc: boolean?,
+	--- Digits of the fraction of a second, 0 to 9. Default 0.
+	fractions: number?,
+}
+
+--- The time as text, `2026-10-24T16:46:22Z`.
+--- @error Failure -- `invalid`, for a time that is not in the years 0000 to 9999
+--- @error string -- `fractions` that is not a whole number from 0 to 9
+function time.iso(seconds: number, options: TimeIsoOptions?): string
+	return nothing
+end
+
+--- How far the machine's time zone is east of UTC at the time (now by default), in seconds: 10800 for
+--- `+03:00`. 0 where the system cannot say.
+--- @error Failure -- `invalid`, for a time that is not a number
+function time.offset(seconds: number?): number
 	return 0
 end
 

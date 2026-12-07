@@ -44,10 +44,79 @@ pub fn natives(lua: &Lua) -> mlua::Result<Table> {
         )?,
     )?;
 
-    // text.valid(s) -> whether s is UTF-8 text.
+    // text.valid(s) -> whether s is UTF-8 text, and how many bytes from its start are (all of them when it is).
     table.set(
         "valid",
-        lua.create_function(|_, s: mlua::String| Ok(std::str::from_utf8(&s.as_bytes()).is_ok()))?,
+        lua.create_function(|_, s: mlua::String| {
+            let bytes = s.as_bytes();
+            Ok(match std::str::from_utf8(&bytes) {
+                Ok(_) => (true, bytes.len()),
+                Err(why) => (false, why.valid_up_to()),
+            })
+        })?,
+    )?;
+
+    // text.lower(s), text.upper(s): the Unicode mapping of the letters, the one `str::to_lowercase` and
+    // `to_uppercase` give (a final sigma is `ς`, `ß` is `SS` in capitals, `İ` is `i̇`). Bytes that are not UTF-8
+    // stay as they are.
+    table.set(
+        "lower",
+        lua.create_function(|lua, s: mlua::String| {
+            lua.create_string(mapped(&s.as_bytes(), str::to_lowercase))
+        })?,
+    )?;
+    table.set(
+        "upper",
+        lua.create_function(|lua, s: mlua::String| {
+            lua.create_string(mapped(&s.as_bytes(), str::to_uppercase))
+        })?,
+    )?;
+
+    // text.trim(s) -> s without the white space (Unicode's) at its ends. A byte that is not UTF-8 is not white
+    // space.
+    table.set(
+        "trim",
+        lua.create_function(|lua, s: mlua::String| {
+            let bytes = s.as_bytes();
+            let (from, to) = trimmed(&bytes);
+            lua.create_string(bytes.get(from..to).unwrap_or_default())
+        })?,
+    )?;
+
+    // text.lines(s) -> the lines of s, each without the end that closed it (`\n`, `\r\n` or a lone `\r`); a last
+    // line that has no end counts, and the end of the last one does not make another, empty.
+    table.set(
+        "lines",
+        lua.create_function(|lua, s: mlua::String| {
+            let bytes = s.as_bytes();
+            let list = lua.create_table()?;
+            for (index, (from, to)) in line_spans(&bytes).into_iter().enumerate() {
+                list.raw_set(
+                    index + 1,
+                    lua.create_string(bytes.get(from..to).unwrap_or_default())?,
+                )?;
+            }
+            Ok(list)
+        })?,
+    )?;
+
+    // text.width(s) -> the columns s takes in a terminal: wide characters (CJK, emoji) two, combining marks and
+    // control characters none, a run of bytes that is not UTF-8 one (as the character it is made).
+    table.set(
+        "width",
+        lua.create_function(|_, s: mlua::String| {
+            use unicode_width::UnicodeWidthStr as _;
+            Ok(String::from_utf8_lossy(&s.as_bytes()).width())
+        })?,
+    )?;
+
+    // text.sort_key(s) -> bytes that sort, by `<` on strings, as `text.compare(a, b, true)` orders the names.
+    table.set(
+        "sort_key",
+        lua.create_function(|lua, s: mlua::String| {
+            let bytes = s.as_bytes();
+            lua.create_string(sort_key(&bytes))
+        })?,
     )?;
 
     // text.lossy(s) -> s with every byte that is not UTF-8 replaced by U+FFFD, as a decoder that
@@ -130,6 +199,93 @@ pub fn natives(lua: &Lua) -> mlua::Result<Table> {
     )?;
 
     Ok(table)
+}
+
+/// `bytes` with `change` made of each run that is UTF-8; the bytes that are not stay.
+fn mapped(bytes: &[u8], change: fn(&str) -> String) -> Vec<u8> {
+    let mut made = Vec::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        made.extend_from_slice(change(chunk.valid()).as_bytes());
+        made.extend_from_slice(chunk.invalid());
+    }
+    made
+}
+
+/// Where the text of `bytes` is, once its white space at both ends is not counted.
+fn trimmed(bytes: &[u8]) -> (usize, usize) {
+    let head = match std::str::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(why) => std::str::from_utf8(bytes.get(..why.valid_up_to()).unwrap_or_default())
+            .unwrap_or_default(),
+    };
+    let from = head.len() - head.trim_start().len();
+    let mut to = from;
+    let mut offset = 0;
+    for chunk in bytes.utf8_chunks() {
+        let valid = chunk.valid();
+        let kept = valid.trim_end().len();
+        if kept > 0 {
+            to = offset + kept;
+        }
+        offset += valid.len();
+        if !chunk.invalid().is_empty() {
+            offset += chunk.invalid().len();
+            to = offset;
+        }
+    }
+    (from, to.max(from))
+}
+
+/// The places of the lines of `bytes`: where each starts and where it ends, before the end that closed it.
+pub fn line_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let (mut from, mut at) = (0, 0);
+    while let Some(&byte) = bytes.get(at) {
+        if byte == b'\n' || byte == b'\r' {
+            spans.push((from, at));
+            at += if byte == b'\r' && bytes.get(at + 1) == Some(&b'\n') {
+                2
+            } else {
+                1
+            };
+            from = at;
+        } else {
+            at += 1;
+        }
+    }
+    if from < bytes.len() {
+        spans.push((from, bytes.len()));
+    }
+    spans
+}
+
+/// The key of `text.sort_key`: what `natural` compares, as bytes, and then the bytes themselves.
+fn sort_key(bytes: &[u8]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut key = Vec::with_capacity(bytes.len() * 2 + 1);
+    for piece in pieces(&text) {
+        match piece {
+            Piece::Number(digits) => {
+                let digits = digits.trim_start_matches('0');
+                key.push(2);
+                key.extend_from_slice(
+                    &u32::try_from(digits.len())
+                        .unwrap_or(u32::MAX)
+                        .to_be_bytes(),
+                );
+                key.extend_from_slice(digits.as_bytes());
+            }
+            Piece::Mark(ch) => {
+                key.push(if ch.is_alphabetic() { 3 } else { 1 });
+                let mut encoded = [0u8; 4];
+                key.extend_from_slice(ch.encode_utf8(&mut encoded).as_bytes());
+            }
+        }
+    }
+    // Two names that read the same are told apart by their bytes, as `compare`'s third argument does.
+    key.push(0);
+    key.extend_from_slice(bytes);
+    key
 }
 
 /// The mark: the character before one of the area `to_wire` gives to bytes, that is read as itself.

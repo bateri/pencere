@@ -44,6 +44,10 @@ pencere-host = { path = "../host/rust", version = "0.4.1" }
 # build (`precompile`), and a PDF in a page is read (`pdf`) because the runner does not know what an
 # app shows.
 pencere-tui = { path = "../host/tui", version = "0.4.1", default-features = false, features = ["precompile", "pdf"], optional = true }
+# `json.decode` reads the text into Lua values as it goes, to keep the members of an object in the order
+# they came in: serde_json without its `preserve_order` (the wire's bytes must not depend on it) gives them
+# sorted.
+serde = "1"
 serde_json = "1"
 libc = "0.2"
 # Signs the `app.json` of a release with the key `pencere key` makes. The key's bytes come from the
@@ -64,6 +68,8 @@ sha2 = "0.10"
 # and the one without must take the same patterns; the tables are about 100 KB of the runner that
 # is copied into every app.
 regex = { version = "1", default-features = false, features = ["std", "unicode"] }
+# How many columns a text takes in a terminal (`text.width`): the table the terminal's own screen uses.
+unicode-width = "0.2"
 
 [lints]
 workspace = true
