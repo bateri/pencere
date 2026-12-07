@@ -1417,13 +1417,19 @@ end
 -- (seconds since 1970, the machine's by default); while the page waits for the program to answer a
 -- call, the program's time goes on to the next of its timers for as long as nothing but timers could
 -- bring the answer, so that a handler that sleeps or has a timeout is answered in a test's time, and a
--- timer the answer does not wait for does not fall due on the way. While the handler waits for a program
--- the app started, a transfer or work on a thread (a file, the network, a worker) the time stands and
--- that is waited for as long as it takes, and the page's patience is what ends the wait. A sleep that
--- was taken on leaves the program's time ahead of the page's: `page:advance` moves it again once the
--- page's time has caught up. `programs` answers for the programs it starts, as in `test.run`. What the
--- program does with the page's files (`files.receive`, `files.send`) is not played here: it fails with "no view that has files runs", and a `calls`
--- handler stands in for it.
+-- timer the answer does not wait for does not fall due on the way. An answer takes it on by ten minutes
+-- at most (a wait that nothing ends does not run it away), and from there it goes on with the machine's.
+-- While the handler waits for a program the app started, a transfer, a read of the standard input or
+-- work on a thread (a file, the network) the time stands and that is waited for as long as it takes (a
+-- `task.timeout` around it does not fall due: give the work its own limit, which is the machine's time);
+-- while it waits for nothing but a worker the time goes on with the machine's, so that what the worker
+-- waits for is waited for, and the app's own timers fall due as the machine's do (a worker waited for
+-- beside a program or a transfer stands, as they do). What ends a wait that is too long is the test's
+-- own time. A sleep that was taken on leaves the program's time ahead of
+-- the page's: `page:advance` moves it again once the page's time has caught up. `programs` answers for
+-- the programs it starts, as in `test.run`. What the program does with the page's files
+-- (`files.receive`, `files.send`) is not played here: it fails with "no view that has files runs",
+-- and a `calls` handler stands in for it.
 function M.open(options)
 	options = options or {}
 	local merged = {}

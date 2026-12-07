@@ -2426,11 +2426,28 @@ fn the_clock_of_the_program_goes_on_for_an_answer_that_waits_for_nothing_but_tim
             .expect("mkfifo")
             .success()
     );
+    // The wait starts when the reader opens the file (the writer's open waits for it), not when the test does.
     let writing = slow.clone();
     std::thread::spawn(move || {
+        use std::io::Write as _;
+        let Ok(mut pipe) = std::fs::OpenOptions::new().write(true).open(writing) else {
+            return;
+        };
         std::thread::sleep(std::time::Duration::from_millis(1500));
-        let _ = std::fs::write(writing, "hi");
+        let _ = pipe.write_all(b"hi");
     });
+    app.write("quiet/keep", "");
+    app.write(
+        "src/program/sleeper.lua",
+        r#"local pencere = require("@pencere")
+local sleeper = {}
+function sleeper.nap(params)
+	pencere.time.sleep(params.seconds)
+	return "worked"
+end
+return sleeper
+"#,
+    );
     app.write(
         "src/program/app.lua",
         &r#"local pencere = require("@pencere")
@@ -2440,8 +2457,21 @@ pencere.time.every(1, function()
 	print("tick " .. ticks)
 end)
 pencere.time.after(60, function() print("late") end)
+local sleeper = pencere.worker.start("sleeper")
 pencere.serve {
 	calls = {
+		worker = function()
+			return { message = sleeper:call("nap", { seconds = 0.05 }) }
+		end,
+		watch = function()
+			local began, ticked = os.time(), ticks
+			local event = pencere.task.event()
+			-- Nothing is ever put in this directory: nothing tells the watch.
+			pencere.fs.watch("quiet", function() event:fire() end)
+			event:wait(603)
+			print("watched " .. (ticks - ticked) .. " ticks in " .. (os.time() - began) .. " s")
+			return { message = "watched" }
+		end,
 		nap = function()
 			local began = pencere.time.now()
 			pencere.time.sleep(30)
@@ -2489,6 +2519,8 @@ return {
 			:child(button("nap", "Nap"))
 			:child(button("read", "Read"))
 			:child(button("slow", "Slow"))
+			:child(button("worker", "Worker"))
+			:child(button("watch", "Watch"))
 	end,
 	handle = function(event)
 		if event.type == "press" then
@@ -2527,6 +2559,23 @@ test("a handler that waits for a file does not bring the timers the answer does 
 	end)
 end)
 
+test("a handler that waits for a worker that sleeps is answered in the machine's time", function()
+	local page = test.open()
+	page:get_by_text("Worker"):click()
+	expect(page):to_say("worked")
+end)
+
+test("a wait that nothing ends takes the clock on only so far", function()
+	local page = test.open()
+	page:get_by_text("Watch"):click()
+	expect(page):to_say("watched")
+	local ticks, real = page:log():match("watched (%d+) ticks in (%d+) s")
+	-- Ten minutes of the program's time by jumps, which take no time, and the three seconds left with
+	-- the machine's, which take three: not the 603 of them at once.
+	expect(tonumber(ticks) >= 600 and tonumber(ticks) <= 650):to_be(true)
+	expect(tonumber(real) >= 2):to_be(true)
+end)
+
 test("the ticks around a call that reads a file are the same each time", function()
 	local page = test.open()
 	page:get_by_text("Read"):click()
@@ -2546,7 +2595,7 @@ end)
     );
     let (code, text) = tap(&app, &[]);
     assert_eq!(code, 0, "{text}");
-    assert!(text.contains("1..3"), "{text}");
+    assert!(text.contains("1..5"), "{text}");
 }
 
 #[test]

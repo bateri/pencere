@@ -179,6 +179,8 @@ impl Cancel {
 /// A job the loop waits for: the function it calls when the job is over, its flag, and the app's
 /// `progress`.
 pub struct Job {
+    /// A call a worker does, which has a loop and a clock of its own to wait on (see [`workers_only`]).
+    worker: bool,
     done: Function,
     cancel: Cancel,
     progress: Option<Function>,
@@ -195,6 +197,12 @@ pub struct Hooks {
 }
 
 pub type Jobs = HashMap<u64, Job>;
+
+/// Whether the jobs there are, and there are some, are all calls a worker does: what a test's clock is let
+/// flow for, as a worker's own time is waited on.
+pub fn workers_only(jobs: &Jobs) -> bool {
+    !jobs.is_empty() && jobs.values().all(|job| job.worker)
+}
 
 /// A reply of one value.
 pub fn value<T: mlua::IntoLua + Send + 'static>(value: T) -> Reply {
@@ -227,7 +235,26 @@ pub fn start_with(
     hooks: Hooks,
     job: impl FnOnce(&Cancel) -> Ended + Send + 'static,
 ) -> u64 {
-    let (id, cancel) = register(core, done, hooks);
+    spawn(core, done, hooks, false, job)
+}
+
+/// As `start`, for a job that waits for a worker (`worker:opening`): what a test's clock is let flow for.
+pub fn start_for_worker(
+    core: &Core,
+    done: Function,
+    job: impl FnOnce(&Cancel) -> Ended + Send + 'static,
+) -> u64 {
+    spawn(core, done, Hooks::default(), true, job)
+}
+
+fn spawn(
+    core: &Core,
+    done: Function,
+    hooks: Hooks,
+    worker: bool,
+    job: impl FnOnce(&Cancel) -> Ended + Send + 'static,
+) -> u64 {
+    let (id, cancel) = register(core, done, hooks, worker);
     let events = core.events.clone();
     let flag = cancel.clone();
     let spawned = std::thread::Builder::new()
@@ -253,15 +280,16 @@ pub fn start_with(
 /// A job that is done by someone else, who tells how it ended (`Event::Work` with the number) and how far
 /// it has got (the flag): a worker's call. Gives the number and the flag.
 pub fn external(core: &Core, done: Function, hooks: Hooks) -> (u64, Cancel) {
-    register(core, done, hooks)
+    register(core, done, hooks, true)
 }
 
-fn register(core: &Core, done: Function, hooks: Hooks) -> (u64, Cancel) {
+fn register(core: &Core, done: Function, hooks: Hooks, worker: bool) -> (u64, Cancel) {
     let id = core.id();
     let cancel = Cancel::new(core.events.clone(), id);
     core.jobs.borrow_mut().insert(
         id,
         Job {
+            worker,
             done,
             cancel: cancel.clone(),
             progress: hooks.progress,
@@ -311,7 +339,7 @@ impl Lane {
         done: Function,
         job: impl FnOnce(&Cancel) -> Ended + Send + 'static,
     ) -> u64 {
-        let (id, cancel) = register(core, done, Hooks::default());
+        let (id, cancel) = register(core, done, Hooks::default(), false);
         let events = core.events.clone();
         let sent = self.sender.send(Box::new(move || {
             let ended = match cancel.why() {

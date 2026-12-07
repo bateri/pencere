@@ -91,6 +91,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Fixed
 
+- **`test.open` in `pencere test` answers a call that waits for time.** While the page waits, the app's clock goes on to its next timer, so a handler that sleeps or has a `task.timeout` is answered in the test's time; a handler that waits for a worker is answered too.
 - **A time too far off is an error, not a crash.** `time.after(1e19, f)` and `time.every` raise a failure where the clock cannot say the moment.
 - **An app that waits for nothing but a file for the view goes on.** `files.attach` and the other `files.*` transfers hold the app until they are answered.
 - **`io.read_line` followed by `io.read_stdin` loses nothing.** What a line was read past is the first thing the reading is given.

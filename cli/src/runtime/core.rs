@@ -231,6 +231,22 @@ const KILLED_GRACE: Duration = Duration::from_millis(250);
 /// that a program that says more than the app can follow does not fill the memory with it.
 const TURN_BYTES: usize = 256 * 1024;
 
+/// How much of a test's clock the loop of an app lets an answer take on, by jumping from timer to timer: ten
+/// minutes of the program's time. Past it the clock goes on with the machine's.
+const MOST_TAKEN_ON: f64 = 600.0;
+
+/// What the loop does with the clock of a test.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// Nothing moves it.
+    Stand,
+    /// Nothing but timers could end the wait: it is taken on to the first of them.
+    Jump,
+    /// Something is waited for that has a clock of its own that reads this one (a worker's call), or the
+    /// jumps there were are used up: it moves as the machine's does.
+    Flow,
+}
+
 /// The `serve` that is running: what its view's calls and topics are in Lua.
 pub struct ServeRun {
     pub calls: HashMap<String, Function>,
@@ -275,6 +291,11 @@ pub struct Core {
     pub transfers: RefCell<super::transfer::Transfers>,
     /// The jobs that run off the loop, by number.
     pub jobs: RefCell<super::work::Jobs>,
+    /// By how much the clock of a test was taken on, by jumps, since a call of the view was last owed
+    /// nothing (it is counted anew at the next call: `Core::turn` and `serve::on_call`).
+    pub taken_on: Cell<f64>,
+    /// Since when the clock of a test has been flowing with the machine's, while a worker's call is waited for.
+    flowing: Cell<Option<Instant>>,
     /// The calls of the view that handlers have taken and not answered.
     pub owing: RefCell<Vec<super::serve::Owed>>,
     /// The workers the app made, for its end to stop those that are still held.
@@ -335,6 +356,8 @@ impl Core {
             signals: RefCell::new(Vec::new()),
             transfers: RefCell::new(HashMap::new()),
             jobs: RefCell::new(HashMap::new()),
+            taken_on: Cell::new(0.0),
+            flowing: Cell::new(None),
             owing: RefCell::new(Vec::new()),
             workers: RefCell::new(Vec::new()),
             call_cancels: RefCell::new(HashMap::new()),
@@ -513,28 +536,35 @@ impl Core {
 
     // ---- the turn --------------------------------------------------------------------
 
-    /// Whether nothing but timers could wake the loop: no program, no input, no watch, no transfer, no
-    /// work on a thread, no view.
-    fn only_timers_are_pending(&self) -> bool {
-        self.children.borrow().is_empty()
-            && self.stdin.borrow().is_none()
-            && self.stdin_want.borrow().is_none()
-            && self.watches.borrow().is_empty()
+    /// What the loop does with the clock of a test, at this turn: see [`Step`].
+    fn clock_step(&self) -> Step {
+        let page = self.world.page_waits();
+        let quiet = self.children.borrow().is_empty()
             && self.transfers.borrow().is_empty()
-            && self.jobs.borrow().is_empty()
-            && self.serve.borrow().is_none()
-    }
-
-    /// Whether the loop of an app a page's test looks at may take its clock on: the page waits for an
-    /// answer, a call of the view is owed one that the view still wants, and what could bring it is
-    /// nothing but timers (no program, no transfer, no work on a thread: a watch or the standard input
-    /// are not waited for, they say nothing the answer needs).
-    fn may_take_the_clock_on(&self, page_waits: bool) -> bool {
-        page_waits
-            && self.children.borrow().is_empty()
-            && self.transfers.borrow().is_empty()
-            && self.jobs.borrow().is_empty()
-            && self.owes_the_view()
+            // A page's test: a watch or the registration of a reader of the standard input are not waited
+            // for, they say nothing the answer needs (a read that waits is); a program run to its end has
+            // nothing else to wait for.
+            && match page {
+                Some(waits) => waits && self.stdin_want.borrow().is_none() && self.owes_the_view(),
+                None => {
+                    self.stdin.borrow().is_none()
+                        && self.stdin_want.borrow().is_none()
+                        && self.watches.borrow().is_empty()
+                        && self.serve.borrow().is_none()
+                }
+            };
+        if !quiet {
+            return Step::Stand;
+        }
+        let jobs = self.jobs.borrow();
+        if jobs.is_empty() {
+            Step::Jump
+        } else if super::work::workers_only(&jobs) {
+            // A worker waits on a clock of its own that reads this one: it moves with the machine's.
+            Step::Flow
+        } else {
+            Step::Stand
+        }
     }
 
     /// Whether a call of the view has not been answered, and the view has not given it up. (What is
@@ -625,17 +655,52 @@ impl Core {
         // program has nothing to wait for but its timers, the clock is taken on to the first of them.
         if self.world.has_clock() {
             timeout = timeout.min(Duration::from_millis(10));
-            let may = match self.world.page_waits() {
-                // A page's test: only while the page waits for an answer the app owes.
-                Some(waits) => self.may_take_the_clock_on(waits),
-                None => self.only_timers_are_pending(),
+            if !self.owes_the_view() {
+                // Nothing is owed now: what the answers took on is counted anew at the next call. (Not
+                // by whether the page looks now: it looks again every few milliseconds of one wait.)
+                self.taken_on.set(0.0);
+            }
+            let step = if self.world.can_jump() {
+                self.clock_step()
+            } else {
+                Step::Stand
             };
-            if self.world.can_jump()
-                && may
-                && let Some(due) = self.next_timer()
-            {
-                self.world.jump_to(due);
-                timeout = Duration::ZERO;
+            let step = match (step, self.next_timer()) {
+                (Step::Jump, Some(due)) => {
+                    let by = due
+                        .saturating_duration_since(self.world.instant_now())
+                        .as_secs_f64();
+                    let room = MOST_TAKEN_ON - self.taken_on.get();
+                    // What an answer may take the clock on by is bounded: a wait that nothing ends (a
+                    // watch that is never told) does not run the program's time away, it takes what is
+                    // left of the room and goes on as the machine's does from there.
+                    if self.world.page_waits().is_none() || by <= room {
+                        self.taken_on.set(self.taken_on.get() + by);
+                        self.world.jump_to(due);
+                        timeout = Duration::ZERO;
+                        Step::Stand
+                    } else {
+                        self.taken_on.set(MOST_TAKEN_ON);
+                        if room > 0.0 {
+                            let left = Duration::from_secs_f64(room);
+                            self.world.jump_to(self.world.instant_now() + left);
+                        }
+                        Step::Flow
+                    }
+                }
+                (Step::Jump, None) => Step::Stand,
+                (other, _) => other,
+            };
+            if step == Step::Flow {
+                let now = Instant::now();
+                if let Some(before) = self.flowing.replace(Some(now)) {
+                    let by = now
+                        .saturating_duration_since(before)
+                        .min(Duration::from_millis(100));
+                    self.world.jump_to(self.world.instant_now() + by);
+                }
+            } else {
+                self.flowing.set(None);
             }
         }
         if reaping {

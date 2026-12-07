@@ -704,6 +704,10 @@ fn on_call(core: &Core, lua: &Lua, event: CallEvent) {
         // days does not keep a list of every call it took.
         let mut owing = core.owing.borrow_mut();
         owing.retain(|call| !call.answered.get() && !call.call.is_cancelled());
+        if owing.is_empty() {
+            // A call after one that is answered begins a wait of its own, though no turn saw none owed.
+            core.taken_on.set(0.0);
+        }
         owing.push(owed.clone());
     }
     let built = (|| -> mlua::Result<(Table, Vec<Value>)> {
@@ -756,7 +760,9 @@ fn on_call(core: &Core, lua: &Lua, event: CallEvent) {
 }
 
 /// A call of the view a handler has taken, until it is answered: a test's clock is taken on to the
-/// timers while the page waits for such a call and nothing else is pending.
+/// timers while the page waits for such a call and nothing else is pending. It is let go of when the
+/// handler's task ends (it answers then, however it ends) and when the view gives the call up or is over;
+/// a call that never ends and that the view never gives up stays as long as it runs, as it does for the page.
 #[derive(Clone)]
 pub struct Owed {
     pub call: Call,

@@ -718,7 +718,7 @@ impl UserData for Worker {
         methods.add_method("opening", |_, this, done: Function| {
             let readies = std::mem::take(&mut *this.ready.borrow_mut());
             let core = this.core()?;
-            Ok(work::start(&core, done, None, move |cancel| {
+            Ok(work::start_for_worker(&core, done, move |cancel| {
                 for ready in readies {
                     loop {
                         if let Some(why) = cancel.why() {

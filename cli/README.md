@@ -535,10 +535,15 @@ end)
   `now` (seconds since 1970; the machine's by default) and goes on with `page:advance`; while the page
   waits for the program to answer a call, the program's time goes on to its next timer for as long as
   nothing but timers could bring the answer, so that a handler that sleeps or has a timeout is
-  answered in a test's time, and a timer the answer does not wait for does not fall due on the way.
-  While the handler waits for a program the app started, a transfer or work on a thread (a file, the
-  network, a worker) the time stands, and the page's patience is what ends a wait that is too long; a
-  sleep that was taken on leaves the program's time ahead of the page's. `programs = { docker =
+  answered in a test's time, and a timer the answer does not wait for does not fall due on the way
+  (an answer takes it on by ten minutes at most, a wait that nothing ends does not run it away; from
+  there it goes on with the machine's). While the handler waits for a program the app started, a
+  transfer, a read of the standard input or work on a thread (a file, the network) the time stands,
+  and a `task.timeout` around it does not fall due: the work has its own limit, which is the machine's
+  time; while it waits for nothing but a worker the time goes on with the machine's, and the app's own
+  timers fall due as the machine's do (a worker waited for beside a program or a transfer stands, as
+  they do). What ends a wait that is too long is the test's own time; a sleep that was taken on
+  leaves the program's time ahead of the page's. `programs = { docker =
 function(argv, input) return { stdout = "…", code = 0 } end }` answers for the programs the
   program starts: a function is a fake `docker`, a name it does not give is started as it is. What the
   program does with the files of the page (`files.receive`, `files.send`) is not played, and fails with
