@@ -410,6 +410,12 @@ pencere.exit(keep and 0 or 1)
 held back by a slow writer or starved by a fast one. The function is called for each piece in order and
 should not wait. `reading:wait()` waits for the end of the input, for a program that shows no view;
 `reading:stop()` ends the reading early and tells the writer the pipe has no reader, as `head` does.
+
+A program that asks a person (or a pipe) a question waits for the answer without holding anything else:
+`io.read_line("name? ")` writes the prompt to the standard error and gives the line (nil where the input has
+ended), `io.read_line("password: ", { secret = true })` keeps what is typed from the screen, and `io.read(n)`
+gives what has come, up to `n` bytes. They and `io.read_stdin` take from one input: what one reads past what it was
+asked for, the next is given.
 `pencere.close_view()` ends the view when the program has what it came for: the terminal takes it
 down and gives the pane back, the `serve` that showed it returns, and the program writes its result
 to stdout with the pane its own again. Ask for it after the answer of the call that decided it has
@@ -470,8 +476,8 @@ the view sent after another is begun after it. Other `.lua` files
 of `src/program/` are modules (`require("api.files")` is `src/program/api/files.lua`), and the
 files of `assets/` go to the page of the kit with it.
 
-`print` and the errors of a built app go to the terminal, which is under the view while it is up:
-run it with `--log FILE` to read them in a file. `pencere dev` does that by itself (`.pencere/log`).
+`print` and the errors of a built app go to the standard error, which is the terminal and under the view while it is up
+(and not in what a filter writes to the next program of its pipeline): run it with `--log FILE` to read them in a file. `pencere dev` does that by itself (`.pencere/log`).
 What the page prints (`print` and `warn` in a script of `view/`) comes to the same place, behind `view: `
 (`view: warning: ` for `warn`), so that one file tells the program's words from the page's.
 

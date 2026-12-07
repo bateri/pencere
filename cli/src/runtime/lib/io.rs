@@ -3,14 +3,15 @@
 use std::io;
 use std::rc::Rc;
 
-use mlua::{Lua, Table, Value};
+use mlua::{Function, Lua, Table};
 
 use super::fail;
-use crate::runtime::world::World;
+use crate::runtime::core::Core;
 
 /// The app's text interface: for a terminal that shows no view, and a program that asks the person
 /// something. It is the terminal's, whatever `--log` does with `print`.
-pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
+pub(super) fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
+    let world = &core.world;
     let table = lua.create_table()?;
     // io.write(text): to the terminal, as it is (no newline after it).
     table.set(
@@ -55,26 +56,72 @@ pub(super) fn natives(lua: &Lua, world: &Rc<World>) -> mlua::Result<Table> {
             Ok(at.is_process() && unsafe { libc::isatty(fd) } == 1)
         })?,
     )?;
-    // io.read_line([prompt]) -> the line without its end, or nil at the end of the input.
+    // io.want(done, kind, count, prompt, secret): a wait for a line (`kind` "line") or for what has come, up to `count`
+    // bytes (`kind` "bytes"); `done` is given it, or nothing at the end of the input.
+    let hold = Rc::clone(core);
+    table.set(
+        "want",
+        lua.create_function(
+            move |_,
+                  (done, kind, count, prompt, secret): (
+                Function,
+                String,
+                Option<f64>,
+                Option<mlua::String>,
+                Option<bool>,
+            )| {
+                let count = match count {
+                    None => 64 * 1024,
+                    Some(count) if count.fract() == 0.0 && (1.0..=1.0e9).contains(&count) => {
+                        count as usize
+                    }
+                    Some(_) => {
+                        return Err(crate::runtime::fault(
+                            "io.read: the number of bytes is a whole number, 1 or more",
+                        ));
+                    }
+                };
+                crate::runtime::stdin::want(
+                    &hold,
+                    kind == "line",
+                    count,
+                    prompt
+                        .as_ref()
+                        .map(|prompt| prompt.as_bytes().to_vec())
+                        .as_deref(),
+                    secret.unwrap_or(false),
+                    done,
+                )
+            },
+        )?,
+    )?;
+    let hold = Rc::clone(core);
+    table.set(
+        "unwant",
+        lua.create_function(move |_, ()| {
+            crate::runtime::stdin::unwant(&hold);
+            Ok(())
+        })?,
+    )?;
+    // io.size() -> rows, columns of the terminal, nil where there is none.
     let at = Rc::clone(world);
     table.set(
-        "read_line",
-        lua.create_function(move |lua, prompt: Option<mlua::String>| {
-            use std::io::Write as _;
+        "size",
+        lua.create_function(move |_, ()| {
             if !at.is_process() {
-                return Ok(Value::Nil);
+                return Ok((None, None));
             }
-            if let Some(prompt) = prompt {
-                let mut out = io::stdout().lock();
-                let _ = out.write_all(&prompt.as_bytes());
-                let _ = out.flush();
+            for fd in [libc::STDOUT_FILENO, libc::STDERR_FILENO, libc::STDIN_FILENO] {
+                // SAFETY: asks a terminal how big it is; fills a structure of ours.
+                let (ok, size) = unsafe {
+                    let mut size: libc::winsize = std::mem::zeroed();
+                    (libc::ioctl(fd, libc::TIOCGWINSZ, &raw mut size) == 0, size)
+                };
+                if ok && size.ws_row > 0 && size.ws_col > 0 {
+                    return Ok((Some(size.ws_row), Some(size.ws_col)));
+                }
             }
-            let Some(line) = crate::runtime::stdin::read_line()
-                .map_err(|why| fail("io.read_line", "stdin", &why))?
-            else {
-                return Ok(Value::Nil);
-            };
-            Ok(Value::String(lua.create_string(line)?))
+            Ok((None, None))
         })?,
     )?;
     Ok(table)

@@ -97,6 +97,8 @@ enum Source {
 #[derive(Debug)]
 pub struct Files {
     source: Source,
+    /// The release the app was made for (`app.version`), when it is a built one that was.
+    version: Option<String>,
 }
 
 /// What reading a payload went wrong with.
@@ -153,6 +155,7 @@ impl Files {
                 top: root.into(),
                 named: Vec::new(),
             }),
+            version: None,
         }
     }
 
@@ -171,6 +174,7 @@ impl Files {
                     (ASSETS, root.join(ASSETS_DIR)),
                 ],
             }),
+            version: None,
         }
     }
 
@@ -178,6 +182,23 @@ impl Files {
     pub fn packed(files: BTreeMap<String, Vec<u8>>) -> Self {
         Self {
             source: Source::Packed(files),
+            version: None,
+        }
+    }
+
+    /// The release the app was made for, when it was made for one.
+    pub fn version(&self) -> Option<&str> {
+        self.version.as_deref()
+    }
+
+    /// The directory of the project the app is read from (what `pencere dev` is given), where it is not a
+    /// built one.
+    pub fn project(&self) -> Option<&Path> {
+        match &self.source {
+            Source::Dir(dir) if dir.named.is_empty() => Some(&dir.top),
+            // `src/program` of a project laid out as `pencere new` lays it.
+            Source::Dir(dir) => dir.top.parent().and_then(Path::parent),
+            Source::Packed(_) => None,
         }
     }
 
@@ -271,6 +292,10 @@ impl Files {
         let name = std::str::from_utf8(take(&mut at, name_len)?)
             .map_err(|_| Corrupt)?
             .to_owned();
+        let version_len = number(take(&mut at, 8)?)?;
+        let version = std::str::from_utf8(take(&mut at, version_len)?)
+            .map_err(|_| Corrupt)?
+            .to_owned();
         let count = number(take(&mut at, 8)?)?;
         let mut files = BTreeMap::new();
         for _ in 0..count {
@@ -286,9 +311,13 @@ impl Files {
             files.insert(path, data);
         }
         Ok((
-            Meta { name },
+            Meta {
+                name,
+                version: Some(version.clone()).filter(|version| !version.is_empty()),
+            },
             Self {
                 source: Source::Packed(files),
+                version: Some(version).filter(|version| !version.is_empty()),
             },
         ))
     }
@@ -377,10 +406,12 @@ impl Project {
 pub struct Meta {
     /// What it is called: the program's name the terminal shows.
     pub name: String,
+    /// The release it is of (`app.version`), when it was made for one.
+    pub version: Option<String>,
 }
 
 /// The first bytes of a payload: what it is, and the layout it has.
-const MAGIC: &[u8] = b"pencere-app\x01";
+const MAGIC: &[u8] = b"pencere-app\x02";
 
 /// The bytes of a payload: the name, then the files, each as its path and its data, with lengths
 /// that are 64-bit little-endian numbers.
@@ -389,6 +420,9 @@ pub fn pack(meta: &Meta, files: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
     let number = |n: usize| (n as u64).to_le_bytes();
     out.extend(number(meta.name.len()));
     out.extend(meta.name.as_bytes());
+    let version = meta.version.as_deref().unwrap_or_default();
+    out.extend(number(version.len()));
+    out.extend(version.as_bytes());
     out.extend(number(files.len()));
     for (path, data) in files {
         out.extend(number(path.len()));
@@ -439,6 +473,7 @@ mod tests {
         files.insert("assets/a.png".to_owned(), vec![0, 1, 2, 255]);
         let meta = Meta {
             name: "containers".into(),
+            version: Some("1.2.3".into()),
         };
         let (read, files_back) = Files::unpack(&pack(&meta, &files)).expect("a payload");
         assert_eq!(read, meta);
@@ -453,13 +488,28 @@ mod tests {
     fn a_payload_cut_short_or_with_a_bad_path_is_refused() {
         let mut files = BTreeMap::new();
         files.insert("app.lua".to_owned(), b"x".to_vec());
-        let bytes = pack(&Meta { name: "a".into() }, &files);
+        let bytes = pack(
+            &Meta {
+                name: "a".into(),
+                version: None,
+            },
+            &files,
+        );
         for end in 0..bytes.len() {
             assert!(Files::unpack(&bytes[..end]).is_err(), "{end}");
         }
         let mut bad = BTreeMap::new();
         bad.insert("../outside.lua".to_owned(), b"x".to_vec());
-        assert!(Files::unpack(&pack(&Meta { name: "a".into() }, &bad)).is_err());
+        assert!(
+            Files::unpack(&pack(
+                &Meta {
+                    name: "a".into(),
+                    version: None,
+                },
+                &bad,
+            ))
+            .is_err()
+        );
     }
 
     #[test]

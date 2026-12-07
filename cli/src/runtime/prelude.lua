@@ -414,9 +414,16 @@ local ARITY = {
 	["path.dirname"] = 1, ["path.basename"] = 1, ["path.extension"] = 1, ["path.absolute"] = 1,
 	["env.get"] = 1, ["env.all"] = 0,
 	["json.encode"] = 2, ["json.decode"] = 2, ["json.object"] = 0, ["json.lines"] = 2, ["json.keys"] = 1,
-	["hash.sha256"] = 1,
+	["hash.sha256"] = 1, ["hash.sha512"] = 1, ["hash.hmac"] = 3,
+	["base64.encode"] = 2, ["base64.decode"] = 2, ["hex.encode"] = 1, ["hex.decode"] = 1,
+	["random.bytes"] = 1, ["random.hex"] = 1, ["random.uuid"] = 0,
+	["url.encode"] = 2, ["url.decode"] = 1, ["url.query"] = 1, ["url.parse"] = 1,
+	["path.stem"] = 1, ["path.normalize"] = 1, ["path.relative"] = 2, ["path.is_absolute"] = 1,
+	["path.expand"] = 1, ["path.match"] = 2,
+	["os.uid"] = 0, ["os.gid"] = 0, ["os.user"] = 1, ["os.cores"] = 0, ["os.page_size"] = 0, ["os.clock_ticks"] = 0,
+	["io.size"] = 0, ["io.write"] = 1, ["io.ewrite"] = 1,
 	["os.home"] = 0, ["os.tmpdir"] = 0, ["os.hostname"] = 0, ["os.username"] = 0,
-	["io.write"] = 1, ["io.ewrite"] = 1, ["io.is_terminal"] = 1, ["io.read_line"] = 1,
+	["io.is_terminal"] = 1,
 	["text.compare"] = 3, ["text.valid"] = 1, ["text.lossy"] = 1, ["text.lower"] = 1, ["text.upper"] = 1,
 		["text.trim"] = 1, ["text.lines"] = 1, ["text.width"] = 1, ["text.sort_key"] = 1, ["text.units"] = 3, ["text.index"] = 3,
 	["text.wire_size"] = 1, ["text.wire_fit"] = 3, ["text.to_wire"] = 1, ["text.from_wire"] = 1,
@@ -551,9 +558,72 @@ end
 module.path = guard(native.path, "path")
 module.env = guard(native.env, "env")
 module.json = guard(native.json, "json")
-module.hash = guard(native.hash, "hash")
+-- hash.file waits (the file is read off the loop); hash.new gives a digest with `:update` and `:hex`.
+module.hash = {}
+for name, fn in pairs(native.hash) do
+	local full = "hash." .. name
+	if name == "file" then
+		module.hash.file = waiting(full, 2, fn)
+	elseif name == "new" then
+		local make = guarded(fn, full, 1)
+		module.hash.new = function(...)
+			return handle(make(...), "hasher", { { "update", 1 }, "hex" })
+		end
+	else
+		module.hash[name] = guarded(fn, full, ARITY[full])
+	end
+end
+module.base64 = guard(native.base64, "base64")
+module.hex = guard(native.hex, "hex")
+module.random = guard(native.random, "random")
+module.url = guard(native.url, "url")
+module.gzip = {
+	encode = waiting("gzip.encode", 1, native.gzip.encode),
+	decode = waiting("gzip.decode", 2, native.gzip.decode),
+}
 module.os = guard(native.os, "os")
-module.io = guard(native.io, "io")
+
+-- io.read and io.read_line wait for the input (the task is held, and the app goes on with other work); the
+-- reading is undone where the task is cancelled, and the terminal shows what is typed again.
+module.io = {}
+for name, fn in pairs(native.io) do
+	if name ~= "want" and name ~= "unwant" then
+		module.io[name] = guarded(fn, "io." .. name, ARITY["io." .. name])
+	end
+end
+local function wait_for_input(full, kind, count, prompt, secret)
+	local started, raised = true, nil
+	local value = suspend(function(done)
+		started, raised = pcall(native.io.want, done, kind, count, prompt, secret)
+		if not started then
+			done()
+		end
+	end, function()
+		native.io.unwant()
+	end)
+	if not started then
+		error(translated(raised, full), 3)
+	end
+	return value
+end
+-- io.read([n]) -> up to n bytes (what has come, at least one byte) or nil at the end of the input.
+module.io.read = function(count, ...)
+	limit("io.read", 1, ...)
+	return wait_for_input("io.read", "bytes", count)
+end
+-- io.read_line([prompt[, { secret = false }]]) -> the line without its end, or nil at the end of the input.
+module.io.read_line = function(prompt, options, ...)
+	limit("io.read_line", 2, ...)
+	local secret = false
+	if options ~= nil then
+		if type(options) ~= "table" then
+			error("io.read_line: the second argument is a table of options", 2)
+		end
+		check_options("io.read_line", options, 3)
+		secret = options.secret == true
+	end
+	return wait_for_input("io.read_line", "line", nil, prompt, secret)
+end
 
 -- io.read_stdin gives a reading with `:stop()`, `:active()` and `:wait()`; `wait` suspends until the input
 -- has ended or the reading was stopped.
@@ -619,6 +689,160 @@ do
 	end
 end
 module.args = native.args
+
+-- args.parse{ usage =, options = { name = { short =, takes = "flag" | "value", help = } }, commands = { name = spec } }
+-- reads the arguments of the app by the spec: `--name`, `--name=value`, `--name value`, `-n`, `-nvalue`, several
+-- short flags together (`-ab`), `--` to end the options. The first word that is a command of the spec chooses
+-- it, and the words after it are read by its spec as well as the spec before (an option of the one before may
+-- come after the command). A line that is wrong tells why and the usage on the standard error and ends the
+-- app with the status 2; `-h` and `--help` print the usage and end it with 0, unless the spec has an option of
+-- that name.
+do
+	local function usage_of(chain, specs)
+		local spec = specs[#specs]
+		if type(spec.usage) == "string" then
+			return spec.usage
+		end
+		local lines = { "Usage: " .. module.name .. (#chain > 0 and (" " .. table.concat(chain, " ")) or "")
+			.. (spec.commands and " <command>" or "") .. " [options] [arguments]", "" }
+		if spec.commands then
+			lines[#lines + 1] = "Commands:"
+			local names = {}
+			for name in pairs(spec.commands) do
+				names[#names + 1] = name
+			end
+			table.sort(names)
+			for _, name in ipairs(names) do
+				local help = spec.commands[name].help
+				lines[#lines + 1] = "  " .. name .. (help and ("  " .. help) or "")
+			end
+			lines[#lines + 1] = ""
+		end
+		local names = {}
+		for _, one in ipairs(specs) do
+			for name in pairs(one.options or {}) do
+				names[#names + 1] = name
+			end
+		end
+		table.sort(names)
+		if #names > 0 then
+			lines[#lines + 1] = "Options:"
+			for _, name in ipairs(names) do
+				local def
+				for _, one in ipairs(specs) do
+					def = def or (one.options or {})[name]
+				end
+				local left = "  " .. (def.short and ("-" .. def.short .. ", ") or "    ") .. "--" .. name
+					.. (def.takes == "value" and " <value>" or "")
+				lines[#lines + 1] = left .. (def.help and ("  " .. def.help) or "")
+			end
+		end
+		return table.concat(lines, "\n")
+	end
+
+	module.args.parse = function(spec, ...)
+		limit("args.parse", 1, ...)
+		if type(spec) ~= "table" then
+			error("args.parse takes a table: { options =, commands =, usage = }", 2)
+		end
+		local line = { table.unpack(native.args) }
+		local specs, chain = { spec }, {}
+		local options, positionals = {}, {}
+		local function find(name, long)
+			for index = #specs, 1, -1 do
+				for key, def in pairs(specs[index].options or {}) do
+					if (long and key == name) or (not long and def.short == name) then
+						return key, def
+					end
+				end
+			end
+		end
+		local function fail(message)
+			module.io.ewrite(module.name .. ": " .. message .. "\n\n" .. usage_of(chain, specs) .. "\n")
+			module.exit(2)
+		end
+		local function help()
+			module.io.write(usage_of(chain, specs) .. "\n")
+			module.exit(0)
+		end
+		local at, bare = 1, false
+		while at <= #line do
+			local word = line[at]
+			at += 1
+			if bare or word == "-" or string.sub(word, 1, 1) ~= "-" then
+				local current = specs[#specs]
+				if not bare and current.commands and #positionals == 0 then
+					local chosen = current.commands[word]
+					if chosen == nil then
+						fail("unknown command " .. word)
+					end
+					specs[#specs + 1] = chosen
+					chain[#chain + 1] = word
+				else
+					positionals[#positionals + 1] = word
+				end
+			elseif word == "--" then
+				bare = true
+			elseif string.sub(word, 1, 2) == "--" then
+				local name, value = string.match(word, "^%-%-([^=]+)=(.*)$")
+				name = name or string.sub(word, 3)
+				local key, def = find(name, true)
+				if def == nil then
+					if name == "help" then
+						help()
+					end
+					fail("unknown option --" .. name)
+				end
+				if def.takes == "value" then
+					if value == nil then
+						value = line[at]
+						at += 1
+					end
+					if value == nil then
+						fail("--" .. name .. " needs a value")
+					end
+					options[key] = value
+				else
+					if value ~= nil then
+						fail("--" .. name .. " takes no value")
+					end
+					options[key] = true
+				end
+			else
+				local letters, index = string.sub(word, 2), 1
+				while index <= #letters do
+					local letter = string.sub(letters, index, index)
+					local key, def = find(letter, false)
+					if def == nil then
+						if letter == "h" then
+							help()
+						end
+						fail("unknown option -" .. letter)
+					end
+					if def.takes == "value" then
+						local value = string.sub(letters, index + 1)
+						if value == "" then
+							value = line[at]
+							at += 1
+						end
+						if value == nil then
+							fail("-" .. letter .. " needs a value")
+						end
+						options[key] = value
+						break
+					end
+					options[key] = true
+					index += 1
+				end
+			end
+		end
+		return {
+			options = options,
+			positionals = positionals,
+			command = #chain > 0 and table.concat(chain, " ") or nil,
+		}
+	end
+end
 module.name = native.name
 
 -- app.read gives a file the app came with, by its path in the packed app.
@@ -634,6 +858,26 @@ module.app = {
 	end,
 	exists = guarded(native.app_has, "app.exists", 1),
 	list = guarded(native.app_list, "app.list", 1),
+	-- The release the app was made for, nil where it was not made for one.
+	version = native.app_version(),
+	command = guarded(native.app_command, "app.command", 0),
+	-- Where the app keeps what it keeps for the person; the folder is made where `make` says so.
+	dir = function(kind, options, ...)
+		limit("app.dir", 2, ...)
+		local make = false
+		if options ~= nil then
+			if type(options) ~= "table" then
+				error("app.dir: the second argument is a table of options", 2)
+			end
+			check_options("app.dir", options, 3)
+			make = options.make == true
+		end
+		local path = guarded(native.app_dir, "app.dir", 1)(kind)
+		if path ~= nil and make then
+			module.fs.mkdir(path, { parents = true, mode = tonumber("700", 8) })
+		end
+		return path
+	end,
 }
 
 module.time = {

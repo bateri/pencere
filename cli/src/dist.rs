@@ -261,6 +261,7 @@ fn run(options: &Options) -> Result<String, String> {
                     // one with a terminal in it, whichever kind this command is.
                     terminal: Some(true),
                     out: Some(&out),
+                    version: Some(&options.version),
                 })?;
                 built.push(describe_file(target, &file, &out, true)?);
             }

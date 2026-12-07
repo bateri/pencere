@@ -221,6 +221,9 @@ pub struct Request<'a> {
     /// The executable to write (`dist/<name>` for an app with the layout, `<name>` in the simple
     /// form, `-<target>` after the name for another target, when it is `None`).
     pub out: Option<&'a Path>,
+    /// The version of the release the app is made for, which the app reads as `app.version` (`pencere dist`
+    /// gives it; an app that is only built has none).
+    pub version: Option<&'a str>,
 }
 
 /// Makes the executable of the app in `request.dir`.
@@ -264,7 +267,13 @@ pub fn build(request: &Request) -> Result<(PathBuf, usize, u64), String> {
             .map_err(|why| format!("this program cannot be read to make a copy of it: {why}"))?,
         None => download(target, terminal)?,
     };
-    let packed = files::pack(&Meta { name }, &collected);
+    let packed = files::pack(
+        &Meta {
+            name,
+            version: request.version.map(str::to_owned),
+        },
+        &collected,
+    );
     let count = collected.len();
     let size = packed.len() as u64;
     // A runner that is itself an app would carry two.
@@ -378,6 +387,7 @@ pub fn command(args: &[String]) -> ExitCode {
     }
     let dir = dir.unwrap_or_else(|| PathBuf::from("."));
     let request = Request {
+        version: None,
         dir: &dir,
         web: web.as_deref(),
         name: name.as_deref(),

@@ -45,15 +45,16 @@ impl Log {
         })
     }
 
-    /// What `print` says.
+    /// What `print` says: to the log, or to the standard error where there is none (the standard output is the
+    /// program's own, what `io.write` says, and a filter's data).
     pub fn print(&self, text: &str) {
         match self.file.borrow_mut().as_mut() {
             Some(file) => {
                 let _ = writeln!(file, "{text}");
             }
-            // Written, not `println!`ed: a terminal that is closed is not a reason to panic.
+            // Written, not `eprintln!`ed: a terminal that is closed is not a reason to panic.
             None => {
-                let _ = writeln!(std::io::stdout().lock(), "{text}");
+                let _ = writeln!(std::io::stderr().lock(), "{text}");
             }
         }
     }
@@ -230,6 +231,8 @@ pub struct Core {
     pub children: RefCell<Vec<Child>>,
     /// The reading of standard input, while there is one.
     pub stdin: RefCell<Option<super::stdin::Stdin>>,
+    /// A task waits for a line or some bytes of the input (`io.read_line`, `io.read`).
+    pub stdin_want: RefCell<Option<super::stdin::Want>>,
     pub serve: RefCell<Option<ServeRun>>,
     pub sub_ends: RefCell<HashMap<u64, Vec<Function>>>,
     /// The directories being watched, by number: what to call, and the watch itself.
@@ -287,6 +290,7 @@ impl Core {
             next_id: Cell::new(1),
             children: RefCell::new(Vec::new()),
             stdin: RefCell::new(None),
+            stdin_want: RefCell::new(None),
             serve: RefCell::new(None),
             sub_ends: RefCell::new(HashMap::new()),
             watches: RefCell::new(HashMap::new()),
@@ -473,6 +477,7 @@ impl Core {
         !self.timers.borrow().is_empty()
             || !self.children.borrow().is_empty()
             || self.stdin.borrow().is_some()
+            || self.stdin_want.borrow().is_some()
             || !self.watches.borrow().is_empty()
             || !self.transfers.borrow().is_empty()
             || !self.jobs.borrow().is_empty()
@@ -536,8 +541,8 @@ impl Core {
             });
         }
         let mut timeout = wait;
-        if reading.is_some() && super::stdin::buffered() {
-            // What `io.read_line` read past its line is given to the reading without waiting.
+        if reading.is_some() && super::stdin::ready(self) {
+            // What was read past a line is given to the reading, or answers a wait, without waiting.
             timeout = Duration::ZERO;
         }
         if let Some(due) = self.next_timer() {
@@ -576,7 +581,7 @@ impl Core {
         }
         // A hang-up (the writer is gone) is read as well: the read says the input has ended.
         if reading.is_some()
-            && (super::stdin::buffered() || fds.last().is_some_and(|pollfd| pollfd.revents != 0))
+            && (super::stdin::ready(self) || fds.last().is_some_and(|pollfd| pollfd.revents != 0))
         {
             super::stdin::read(self);
         }
@@ -888,6 +893,7 @@ impl Core {
         drop(watches);
         *self.serve.borrow_mut() = None;
         *self.stdin.borrow_mut() = None;
+        super::stdin::unwant(self);
         self.transfers.borrow_mut().clear();
         self.jobs.borrow_mut().clear();
         self.call_cancels.borrow_mut().clear();

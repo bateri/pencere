@@ -6,6 +6,7 @@
 //! sees which one). An app runs with the rights of the person who started it, as any program
 //! does; nothing here is a sandbox, and the README says so.
 
+mod data;
 mod env;
 mod fs;
 mod handles;
@@ -39,11 +40,12 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     native.set("path", path::natives(lua, &core.world)?)?;
     native.set("env", env::natives(lua, &core.world)?)?;
     native.set("json", json::natives(lua)?)?;
-    native.set("hash", hash::natives(lua)?)?;
+    native.set("hash", hash::natives(lua, core)?)?;
     native.set("os", os::natives(lua, &core.world)?)?;
-    native.set("io", io::natives(lua, &core.world)?)?;
+    native.set("io", io::natives(lua, core)?)?;
     crate::runtime::transfer::natives(lua, core, &native)?;
     crate::runtime::work::natives(lua, core, &native)?;
+    data::natives(lua, core, &native)?;
     native.set("text", crate::runtime::text::natives(lua)?)?;
     native.set("regex", crate::runtime::pattern::natives(lua)?)?;
     let args = lua.create_table()?;
@@ -74,6 +76,63 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
             hold.files
                 .under(&directory)
                 .map_err(|why| fail("app.list", &directory, &why))
+        })?,
+    )?;
+    // app.version: the release the app was made for, nil where it was not made for one.
+    let hold = Rc::clone(core);
+    native.set(
+        "app_version",
+        lua.create_function(move |_, ()| Ok(hold.files.version().map(str::to_owned)))?,
+    )?;
+    // app.command(): the words that start this app again from a shell.
+    let hold = Rc::clone(core);
+    native.set(
+        "app_command",
+        lua.create_function(move |lua, ()| {
+            let exe = std::env::current_exe()
+                .map_err(|why| fail("app.command", "the executable", &why))?;
+            let argv = lua.create_table()?;
+            argv.push(lua.create_string(exe.as_os_str().as_bytes())?)?;
+            // An app that is run from its directory is run by the command that runs it there.
+            if let Some(project) = hold.files.project() {
+                argv.push("dev")?;
+                argv.push(lua.create_string(project.as_os_str().as_bytes())?)?;
+            }
+            Ok(argv)
+        })?,
+    )?;
+    // app.dir(kind): where the app keeps what it keeps for the person, below the folder the XDG
+    // variable names or the usual one under their home folder (on a Mac too); nil where there is no home.
+    let hold = Rc::clone(core);
+    native.set(
+        "app_dir",
+        lua.create_function(move |lua, kind: String| {
+            let (variable, below) = match kind.as_str() {
+                "config" => ("XDG_CONFIG_HOME", ".config"),
+                "data" => ("XDG_DATA_HOME", ".local/share"),
+                "cache" => ("XDG_CACHE_HOME", ".cache"),
+                "state" => ("XDG_STATE_HOME", ".local/state"),
+                other => {
+                    return Err(super::fault(format!(
+                        "app.dir: the kinds are \"config\", \"data\", \"cache\" and \"state\", not {other:?}"
+                    )));
+                }
+            };
+            let mut dir = match hold.world.var(variable).filter(|dir| dir.first() == Some(&b'/')) {
+                Some(dir) => dir,
+                None => {
+                    let Some(mut home) = hold.world.var("HOME").filter(|home| !home.is_empty())
+                    else {
+                        return Ok(None);
+                    };
+                    home.push(b'/');
+                    home.extend_from_slice(below.as_bytes());
+                    home
+                }
+            };
+            dir.push(b'/');
+            dir.extend_from_slice(hold.name.as_bytes());
+            Ok(Some(lua.create_string(dir)?))
         })?,
     )?;
     native.set(

@@ -31,50 +31,172 @@ pub fn buffered() -> bool {
     !pending().is_empty()
 }
 
-/// One read of the descriptor, waiting for it: how many bytes came, 0 at the end of the input.
-fn read_descriptor(chunk: &mut [u8]) -> std::io::Result<usize> {
-    loop {
-        // SAFETY: reads into a buffer of ours from a descriptor that is the process's own.
-        let got = unsafe { libc::read(libc::STDIN_FILENO, chunk.as_mut_ptr().cast(), chunk.len()) };
-        if let Ok(got) = usize::try_from(got) {
-            return Ok(got);
+/// What a task that waits for input wants: a line (`io.read_line`) or what has come, up to `count` bytes
+/// (`io.read`).
+pub struct Want {
+    line: bool,
+    count: usize,
+    done: Function,
+    /// What the terminal was before the answer was kept from the screen (`secret`), to be put back.
+    echo: Option<libc::termios>,
+}
+
+/// Starts a wait for input: `done` is called with the line, or the bytes, or nothing at the end of the input.
+/// One wait at a time, and not while `io.read_stdin` has the input.
+pub fn want(
+    core: &Rc<Core>,
+    line: bool,
+    count: usize,
+    prompt: Option<&[u8]>,
+    secret: bool,
+    done: Function,
+) -> mlua::Result<()> {
+    if core.stdin.borrow().is_some() {
+        return Err(super::fault(
+            "io.read: standard input is being read by `io.read_stdin` (it ends or is stopped first)",
+        ));
+    }
+    if core.stdin_want.borrow().is_some() {
+        return Err(super::fault(
+            "io.read: standard input is waited for by another task (one at a time)",
+        ));
+    }
+    // An app with an environment of its own has no standard input: it is empty.
+    if !core.world.is_process() {
+        core.add_timer(std::time::Duration::ZERO, None, done);
+        return Ok(());
+    }
+    if let Some(prompt) = prompt {
+        use std::io::Write as _;
+        // The prompt is for the person at the terminal: on the standard error it is not in what a filter writes.
+        let mut out = std::io::stderr().lock();
+        let _ = out.write_all(prompt);
+        let _ = out.flush();
+    }
+    let echo = if secret { hide_echo() } else { None };
+    *core.stdin_want.borrow_mut() = Some(Want {
+        line,
+        count,
+        done,
+        echo,
+    });
+    Ok(())
+}
+
+/// The terminal does not show what is typed; what it was before, where there is a terminal.
+fn hide_echo() -> Option<libc::termios> {
+    // SAFETY: reads and sets the attributes of descriptor 0, a structure of ours.
+    unsafe {
+        if libc::isatty(libc::STDIN_FILENO) != 1 {
+            return None;
         }
-        let error = std::io::Error::last_os_error();
-        if error.kind() != std::io::ErrorKind::Interrupted {
-            return Err(error);
+        let mut before: libc::termios = std::mem::zeroed();
+        if libc::tcgetattr(libc::STDIN_FILENO, &raw mut before) != 0 {
+            return None;
         }
+        let mut quiet = before;
+        quiet.c_lflag &= !libc::ECHO;
+        (libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw const quiet) == 0)
+            .then_some(before)
     }
 }
 
-/// `io.read_line`'s line from standard input, without its end; `None` at the end of the input.
-/// It waits for the line.
-pub fn read_line() -> std::io::Result<Option<Vec<u8>>> {
-    loop {
-        {
-            let mut held = pending();
+fn show_echo(before: &libc::termios) {
+    // SAFETY: sets the attributes of descriptor 0 to ones it had.
+    unsafe {
+        libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, before);
+    }
+}
+
+/// Gives up the wait (the task was cancelled, or the app is ending): the terminal shows what is typed again.
+pub fn unwant(core: &Core) {
+    if let Some(want) = core.stdin_want.borrow_mut().take()
+        && let Some(echo) = &want.echo
+    {
+        show_echo(echo);
+    }
+}
+
+/// Whether a wait can be answered with what was read already.
+fn answerable(core: &Core, ended: bool) -> bool {
+    let held = pending();
+    match core.stdin_want.borrow().as_ref() {
+        Some(want) if want.line => ended || held.contains(&b'\n'),
+        Some(_) => ended || !held.is_empty(),
+        None => false,
+    }
+}
+
+/// Answers the wait with what is read (the input has `ended` where the last read said so).
+fn answer(core: &Core, ended: bool) {
+    let Some(want) = core.stdin_want.borrow_mut().take() else {
+        return;
+    };
+    if let Some(echo) = &want.echo {
+        show_echo(echo);
+        // The person's own end of line was not shown.
+        let _ = std::io::Write::write_all(&mut std::io::stdout().lock(), b"\n");
+    }
+    let taken: Option<Vec<u8>> = {
+        let mut held = pending();
+        if want.line {
             if let Some(end) = held.iter().position(|byte| *byte == b'\n') {
                 let mut line: Vec<u8> = held.drain(..=end).collect();
                 while matches!(line.last(), Some(b'\n' | b'\r')) {
                     line.pop();
                 }
-                return Ok(Some(line));
+                Some(line)
+            } else if ended && !held.is_empty() {
+                // The input ended in a line with no end: it is a line too.
+                Some(std::mem::take(&mut *held))
+            } else {
+                None
             }
+        } else if held.is_empty() {
+            None
+        } else {
+            let take = held.len().min(want.count);
+            Some(held.drain(..take).collect())
         }
-        let mut chunk = vec![0u8; PIECE];
-        let got = read_descriptor(&mut chunk)?;
-        let mut held = pending();
-        if got == 0 {
-            // The input ended in a line with no end: it is a line too.
-            if held.is_empty() {
-                return Ok(None);
-            }
-            let mut line = std::mem::take(&mut *held);
-            while matches!(line.last(), Some(b'\n' | b'\r')) {
-                line.pop();
-            }
-            return Ok(Some(line));
+    };
+    let value = taken
+        .and_then(|bytes| piece_value(core.lua(), &bytes))
+        .unwrap_or(Value::Nil);
+    core.callback(want.done, vec![value]);
+}
+
+/// Whether the loop should go on without waiting: what was read is enough for a wait, or is the reading's.
+pub fn ready(core: &Core) -> bool {
+    (core.stdin.borrow().is_some() && buffered()) || answerable(core, false)
+}
+
+/// One turn of a wait for input (the loop found the descriptor readable, or there is enough already).
+fn serve_want(core: &Core) {
+    if answerable(core, false) {
+        answer(core, false);
+        return;
+    }
+    let mut chunk = vec![0u8; PIECE];
+    // SAFETY: reads into a buffer of ours from a descriptor that is the process's own; the loop found it
+    // readable, so this does not wait.
+    let got = loop {
+        let got = unsafe { libc::read(libc::STDIN_FILENO, chunk.as_mut_ptr().cast(), chunk.len()) };
+        if got >= 0 {
+            break got;
         }
-        held.extend_from_slice(chunk.get(..got).unwrap_or_default());
+        match std::io::Error::last_os_error().kind() {
+            std::io::ErrorKind::Interrupted => {}
+            std::io::ErrorKind::WouldBlock => return,
+            // An input that cannot be read is an input that has ended.
+            _ => break 0,
+        }
+    };
+    if got > 0 {
+        let at = usize::try_from(got).unwrap_or(0);
+        pending().extend_from_slice(chunk.get(..at).unwrap_or_default());
+    }
+    if answerable(core, got == 0) {
+        answer(core, got == 0);
     }
 }
 
@@ -149,15 +271,22 @@ fn close() {
 
 /// Whether the descriptor `poll` is to watch for standard input.
 pub fn watched(core: &Core) -> Option<libc::c_int> {
-    core.stdin.borrow().as_ref().map(|_| libc::STDIN_FILENO)
+    (core.stdin.borrow().is_some() || core.stdin_want.borrow().is_some())
+        .then_some(libc::STDIN_FILENO)
 }
 
 /// Reads what is waiting on standard input (the loop found it readable), and gives it to the app:
 /// a piece to `on_data`, or the end to `on_end`.
 pub fn read(core: &Core) {
-    let (on_data, on_end) = match core.stdin.borrow().as_ref() {
-        Some(reading) => (reading.on_data.clone(), reading.on_end.clone()),
-        None => return,
+    // The borrow ends before the app is called: it may start a reading itself.
+    let reading = core
+        .stdin
+        .borrow()
+        .as_ref()
+        .map(|reading| (reading.on_data.clone(), reading.on_end.clone()));
+    let Some((on_data, on_end)) = reading else {
+        serve_want(core);
+        return;
     };
     // What `io.read_line` read past its line comes first.
     let held: Vec<u8> = {

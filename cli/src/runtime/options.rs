@@ -101,6 +101,12 @@ pub const FUNCTIONS: &[(&str, &[&str])] = &[
     ("json.lines", DECODE),
     ("json.encode", &["indent", "sort"]),
     ("time.iso", &["fractions", "utc"]),
+    ("base64.encode", &["pad", "url"]),
+    ("base64.decode", &["url"]),
+    ("url.encode", &["keep"]),
+    ("gzip.decode", &["max"]),
+    ("io.read_line", &["secret"]),
+    ("app.dir", &["make"]),
     ("files.receive", RECEIVE),
     ("files.send", SEND),
 ];

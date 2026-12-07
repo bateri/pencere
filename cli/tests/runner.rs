@@ -54,9 +54,12 @@ fn an_app_built_from_the_runner_runs() {
         .output()
         .expect("the app runs");
     let said = String::from_utf8_lossy(&ran.stdout).into_owned();
+    let told = String::from_utf8_lossy(&ran.stderr).into_owned();
     let _ = fs::remove_dir_all(&dir);
-    assert!(ran.status.success(), "{said}");
-    assert_eq!(said, "hello from the app\t1\n");
+    assert!(ran.status.success(), "{told}");
+    // `print` is for the person: it is not in what a filter writes to the next program of its pipeline.
+    assert_eq!(said, "");
+    assert_eq!(told, "hello from the app\t1\n");
 }
 
 /// Whether a process exists (a zombie that nobody has waited for yet still does, for a moment).
@@ -362,5 +365,138 @@ fn a_cargo_package_is_not_built_with_or_without_a_terminal_by_the_command() {
     let (made, said) = build_with(&dir, &["--no-terminal"], &[]);
     assert!(!made);
     assert!(said.contains("--no-terminal"), "{said}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_app_waits_for_a_line_and_then_for_bytes_of_its_input_while_its_other_work_goes_on() {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let dir = std::env::temp_dir().join(format!("pencere-wait-test-{}", std::process::id()));
+    let app = built(
+        &dir,
+        "asker",
+        r#"local pencere = require("pencere")
+local ticks = 0
+local ticker = pencere.time.every(0.01, function() ticks += 1 end)
+local name = pencere.io.read_line("name? ")
+local bytes = pencere.io.read(100)
+local after = pencere.io.read()
+ticker:stop()
+pencere.io.write(string.format("%s|%s|%s|%s\n", tostring(name), tostring(bytes), tostring(after), tostring(ticks > 3)))
+"#,
+    );
+    let mut asker = Command::new(&app)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the app runs");
+    let mut input = asker.stdin.take().expect("its input");
+    // The app is waiting for the line when it has asked for it.
+    let mut asked = [0u8; 6];
+    std::io::Read::read_exact(
+        &mut asker.stderr.take().expect("its error output"),
+        &mut asked,
+    )
+    .expect("the prompt");
+    input.write_all(b"ada\n").expect("written");
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    input.write_all(b"rest").expect("written");
+    drop(input);
+    let output = asker.wait_with_output().expect("it ends");
+    let said = String::from_utf8_lossy(&output.stdout).into_owned();
+    let _ = fs::remove_dir_all(&dir);
+    // The prompt is on the standard error; the line, the bytes and the end of the input are what was given.
+    assert_eq!(said, "ada|rest|nil|true\n");
+    assert_eq!(&asked, b"name? ");
+}
+
+#[test]
+fn an_app_that_writes_to_a_pipe_nobody_reads_is_told_so_and_ends_by_its_own_hand() {
+    use std::process::Stdio;
+    let dir = std::env::temp_dir().join(format!("pencere-pipe-test-{}", std::process::id()));
+    let app = built(
+        &dir,
+        "writer",
+        r#"local pencere = require("pencere")
+local chunk = string.rep("x", 65536)
+for _ = 1, 1000 do
+	local ok, failure = pcall(pencere.io.write, chunk)
+	if not ok then
+		pencere.io.ewrite(tostring(failure.code) .. "\n")
+		pencere.exit(3)
+	end
+end
+"#,
+    );
+    let mut writer = Command::new(&app)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the app runs");
+    // Nobody reads: the reading end is closed at once.
+    drop(writer.stdout.take());
+    let output = writer.wait_with_output().expect("it ends");
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(said, "broken-pipe\n");
+    assert_eq!(output.status.code(), Some(3));
+}
+
+#[test]
+fn a_line_that_the_spec_does_not_have_is_told_with_the_usage_and_the_status_2() {
+    use std::process::Stdio;
+    let dir = std::env::temp_dir().join(format!("pencere-args-test-{}", std::process::id()));
+    let app = built(
+        &dir,
+        "tool",
+        r#"local pencere = require("pencere")
+local spec = {
+	options = {
+		verbose = { short = "v", help = "say more" },
+		name = { short = "n", takes = "value", help = "who" },
+	},
+	commands = { run = { help = "runs it", options = { fast = {} } } },
+}
+local read = pencere.args.parse(spec)
+local names = {}
+for key in pairs(read.options) do
+	names[#names + 1] = key .. "=" .. tostring(read.options[key])
+end
+table.sort(names)
+pencere.io.write(table.concat(names, ",") .. "|" .. tostring(read.command) .. "|" .. table.concat(read.positionals, ",") .. "\n")
+"#,
+    );
+    // The first `--` is the runner's own: it ends the options the runner reads, and the app is given the rest.
+    let run = |args: &[&str]| {
+        Command::new(&app)
+            .arg("--")
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .expect("the app runs")
+    };
+    let good = run(&["-vn", "ada", "run", "--fast", "--", "-x", "file"]);
+    assert_eq!(
+        String::from_utf8_lossy(&good.stdout),
+        "fast=true,name=ada,verbose=true|run|-x,file\n"
+    );
+    let bad = run(&["--nope"]);
+    assert_eq!(bad.status.code(), Some(2));
+    assert_eq!(String::from_utf8_lossy(&bad.stdout), "");
+    let told = String::from_utf8_lossy(&bad.stderr).into_owned();
+    assert!(
+        told.contains("unknown option --nope") && told.contains("Usage: app"),
+        "{told}"
+    );
+    assert!(
+        told.contains("--name <value>") && told.contains("run  runs it"),
+        "{told}"
+    );
+    let help = run(&["--help"]);
+    assert_eq!(help.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&help.stdout).contains("Usage: app"));
     let _ = fs::remove_dir_all(&dir);
 }

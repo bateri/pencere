@@ -70,6 +70,9 @@ sha2 = "0.10"
 regex = { version = "1", default-features = false, features = ["std", "unicode"] }
 # How many columns a text takes in a terminal (`text.width`): the table the terminal's own screen uses.
 unicode-width = "0.2"
+# `gzip` (both kinds of runner). The backend a kind has is the one the rest of its tree asks for (zlib-rs
+# with a terminal, miniz_oxide without); what is decoded is the same, the bytes that are encoded need not be.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [lints]
 workspace = true

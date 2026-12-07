@@ -76,6 +76,11 @@ local env = {}
 local os = {}
 local json = {}
 local hash = {}
+local base64 = {}
+local hex = {}
+local random = {}
+local gzip = {}
+local url = {}
 local io = {}
 local text = {}
 local regex = {}
@@ -91,6 +96,11 @@ pencere.env = env
 pencere.os = os
 pencere.json = json
 pencere.hash = hash
+pencere.base64 = base64
+pencere.hex = hex
+pencere.random = random
+pencere.gzip = gzip
+pencere.url = url
 pencere.io = io
 pencere.text = text
 pencere.regex = regex
@@ -314,8 +324,49 @@ end
 --- The name of the app, as it was started.
 pencere.name = ""
 
---- The arguments the app was started with, as bytes.
-pencere.args = {} :: { string }
+--- One option of `args.parse`.
+export type ArgsOption = {
+	--- A letter: `-n`.
+	short: string?,
+	--- `"flag"` (the default) is there or not (`true`); `"value"` takes the word after it (`--name value`,
+	--- `--name=value`, `-n value`, `-nvalue`).
+	takes: string?,
+	--- What the usage says of it.
+	help: string?,
+}
+
+--- What `args.parse` is asked to read the arguments by. The first word that is the name of a command chooses it,
+--- and the words after it are read by its spec as well as by this one.
+export type ArgsSpec = {
+	--- The usage, instead of the one made of the rest of the spec.
+	usage: string?,
+	--- What the usage says of the command, where this is one.
+	help: string?,
+	options: { [string]: ArgsOption }?,
+	commands: { [string]: ArgsSpec }?,
+}
+
+--- What `args.parse` read: the options that were given (`true` for a flag, the text for one that takes a
+--- value; the last of an option given twice), the words that are neither (in order), and the name of the command
+--- (`"remote add"` for a command inside a command).
+export type ArgsResult = {
+	options: { [string]: string | boolean },
+	positionals: { string },
+	command: string?,
+}
+
+--- The arguments the app was started with, as bytes, and the reader of them. A built app takes `--log FILE` itself,
+--- wherever it comes among them, until a `--`; the first `--` ends the options the runner reads and is not in the list.
+export type Args = {
+	[number]: string,
+	--- Reads the arguments by the spec. A line that is wrong (an option the spec does not have, a value that
+	--- is missing, a word that is no command where the spec has commands) says why and prints the usage on the
+	--- standard error, and ends the app with the status 2; `-h` and `--help` print the usage on the standard
+	--- output and end it with 0, unless the spec has an option of that name.
+	--- @error string -- a spec that is not a table
+	parse: (spec: ArgsSpec) -> ArgsResult,
+}
+pencere.args = {} :: Args
 
 --- Ends the app with this status (0 unless told), once what is pending has been cancelled and has
 --- ended. It does not return.
@@ -622,8 +673,35 @@ function app.exists(path: string): boolean
 	return false
 end
 
---- The names in a directory of the app.
+--- The names in a directory of the app (`""` is the top of it).
 function app.list(dir: string): { string }
+	return nothing
+end
+
+export type AppDirOptions = {
+	--- Make the folder (and those above it) where it is not there, for the person only. Default false: the path
+	--- is told and nothing is made.
+	make: boolean?,
+}
+
+--- Where the app keeps what it keeps for the person: `"config"`, `"data"`, `"cache"` or `"state"`, named by
+--- the app below the folder `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` or `XDG_STATE_HOME` says
+--- (where it is set to a path from the root), else `~/.config`, `~/.local/share`, `~/.cache` or
+--- `~/.local/state`, on a Mac too. Nil where there is no home folder. The folder is made only by `make`.
+--- @error string -- another kind
+--- @error Failure -- `denied`, `not-a-directory`, `io`: from making the folder
+--- @yields
+function app.dir(kind: string, options: AppDirOptions?): string?
+	return nothing
+end
+
+--- The release the app was made for (`pencere dist 1.2.3` gives it): nil where it was made for none, as an app
+--- that is run from its directory.
+app.version = nil :: string?
+
+--- The words that start this app again from a shell: its own file where it was built, the command that runs
+--- it where it is run from its directory.
+function app.command(): { string }
 	return nothing
 end
 
@@ -1123,20 +1201,58 @@ function path.dirname(path: string): string
 	return nothing
 end
 
---- The last part; `""` where there is none.
+--- The last part; `""` where there is none (`/` has none, nor has `..`).
 function path.basename(path: string): string
 	return nothing
 end
 
---- What follows the last dot of the last part; `""` where there is none.
+--- What follows the last dot of the last part (`gz` of `a.tar.gz`); `""` where there is none, and for a name that
+--- starts with its only dot (`.bashrc`) and one that ends in it (`a.`).
 function path.extension(path: string): string
 	return nothing
 end
 
---- The path from the root; a relative one is from `fs.cwd()`.
+--- The path from the root; a relative one is from `fs.cwd()`. A `..` in it is left where it is (`normalize` undoes it).
 --- @error Failure -- `io`
 function path.absolute(path: string): string
 	return nothing
+end
+
+--- The last part without what `extension` gives (`b.tar` of `a/b.tar.gz`); a name that starts with a dot is
+--- all stem (`.bashrc`). `""` where there is no last part.
+function path.stem(path: string): string
+	return nothing
+end
+
+--- The path without `.`, without doubled separators and without the `..` that undo a part before them, by the
+--- text alone (no link is followed, nothing is asked of the disk). `..` above the root of an absolute path is the
+--- root, above the start of a relative one it stays. `"."` where nothing is left.
+function path.normalize(path: string): string
+	return nothing
+end
+
+--- Whether the path begins at the root.
+function path.is_absolute(path: string): boolean
+	return false
+end
+
+--- How to get to `path` from the folder `from`, by the text (both made absolute from `fs.cwd()` and normalized
+--- first): `"../x"`, or `"."` for the same place.
+--- @error Failure -- `io`
+function path.relative(path: string, from: string): string
+	return nothing
+end
+
+--- `~` and `~/…` with the home folder of the person (`os.home()`) in the place of the tilde; any other path as
+--- it is (`~user` is not looked up). Nil for a path with a tilde where there is no home folder.
+function path.expand(path: string): string?
+	return nothing
+end
+
+--- Whether the whole of `path` is what the glob says: `*` is anything in one name (not a `/`), `**` anything
+--- that may have `/` in it, `?` one byte; every other byte is itself. The same globs `fs.walk` ignores by.
+function path.match(glob: string, path: string): boolean
+	return false
 end
 
 -- ---- env, os ---------------------------------------------------------------------------------
@@ -1162,7 +1278,7 @@ function os.home(): string?
 	return nothing
 end
 
---- The directory for temporary files.
+--- The directory for temporary files, as the system names it (it may end with a `/`).
 function os.tmpdir(): string
 	return nothing
 end
@@ -1175,6 +1291,37 @@ end
 --- The name of the person running the app, or nil where the system has none.
 function os.username(): string?
 	return nothing
+end
+
+--- The number of the person the app acts as (the effective one).
+function os.uid(): number
+	return 0
+end
+
+--- The number of the group the app acts as (the effective one).
+function os.gid(): number
+	return 0
+end
+
+--- The name the system's records give the number (what `fs.stat` says an `owner` is), or nil where they give none
+--- (the records are asked each time: nothing is kept).
+function os.user(uid: number): string?
+	return nothing
+end
+
+--- How many processors the app may use at once.
+function os.cores(): number
+	return 1
+end
+
+--- The size of a page of memory, in bytes.
+function os.page_size(): number
+	return 0
+end
+
+--- How many ticks of the clock a second has, as the times of `/proc` are counted in.
+function os.clock_ticks(): number
+	return 0
 end
 
 -- ---- json, hash ------------------------------------------------------------------------------
@@ -1257,6 +1404,147 @@ function hash.sha256(data: string): string
 	return nothing
 end
 
+--- 128 hex digits.
+function hash.sha512(data: string): string
+	return nothing
+end
+
+--- The keyed digest of RFC 2104, as hex: `algorithm` is `"sha256"` or `"sha512"`.
+--- @error string -- another algorithm
+function hash.hmac(algorithm: string, key: string, data: string): string
+	return nothing
+end
+
+--- The digest of a file, as hex, read off the loop in pieces (`algorithm` is `"sha256"` by default).
+--- @yields
+--- @error Failure -- `not-found`, `denied`, `is-a-directory`, `io`, `cancelled`
+function hash.file(path: string, algorithm: string?): string
+	return nothing
+end
+
+--- A digest that is made of pieces: `:update` them, then ask for `:hex()` (more may be given after it).
+export type Hasher = {
+	update: (self: Hasher, data: string) -> (),
+	hex: (self: Hasher) -> string,
+}
+
+--- @error string -- another algorithm: `"sha256"` or `"sha512"`
+function hash.new(algorithm: string): Hasher
+	return nothing
+end
+
+export type Base64EncodeOptions = {
+	--- The URL-safe alphabet (`-` and `_`). Default false.
+	url: boolean?,
+	--- Pad to a multiple of four with `=`. Default true, and false for `url`.
+	pad: boolean?,
+}
+
+--- The bytes as base64 (RFC 4648).
+function base64.encode(data: string, options: Base64EncodeOptions?): string
+	return nothing
+end
+
+export type Base64DecodeOptions = {
+	--- The URL-safe alphabet. Default false.
+	url: boolean?,
+}
+
+--- The bytes of a base64 text, with the padding or without; nothing else (no space, no line break) is allowed.
+--- @error Failure -- `invalid`, with `at` the first byte that is not of the alphabet
+function base64.decode(text: string, options: Base64DecodeOptions?): string
+	return nothing
+end
+
+--- The bytes as lowercase hex digits.
+function hex.encode(data: string): string
+	return nothing
+end
+
+--- The bytes of hex digits (capitals or small letters).
+--- @error Failure -- `invalid`, with `at` the byte that is not a digit, or the length if it is odd
+function hex.decode(text: string): string
+	return nothing
+end
+
+--- `n` bytes from the system's source of randomness, up to 1 MiB.
+--- @error string -- a number that is not from 0 to 1048576
+--- @error Failure -- `io`
+function random.bytes(n: number): string
+	return nothing
+end
+
+--- `n` random bytes as 2n hex digits.
+--- @error string -- a number that is not from 0 to 1048576
+function random.hex(n: number): string
+	return nothing
+end
+
+--- A version 4 UUID, as `8-4-4-4-12` hex digits.
+function random.uuid(): string
+	return nothing
+end
+
+--- The bytes compressed as a gzip file (the bytes of what is compressed need not be the same in the two kinds of
+--- runner; what is decoded is). Off the loop.
+--- @yields
+function gzip.encode(data: string): string
+	return nothing
+end
+
+export type GzipDecodeOptions = {
+	--- More bytes than this (a gigabyte by default) is `too-large`.
+	max: number?,
+}
+
+--- What a gzip file (or several joined) holds: given as the bytes, or as `{ path = }` to be read off the
+--- disk. Off the loop.
+--- @yields
+--- @error Failure -- `invalid` (not gzip), `too-large`, `not-found`, `denied`, `io`
+function gzip.decode(source: string | { path: string }, options: GzipDecodeOptions?): string
+	return nothing
+end
+
+--- A URL taken apart as it is written: nothing is decoded; the scheme and the host are in small letters, and
+--- `path` is `""` where there is none.
+export type UrlParts = {
+	scheme: string,
+	userinfo: string?,
+	host: string?,
+	port: number?,
+	path: string,
+	query: string?,
+	fragment: string?,
+}
+
+--- @error Failure -- `invalid`, with `at`: a text with no scheme, a port that is no number from 0 to 65535, a `[` with no `]`
+function url.parse(text: string): UrlParts
+	return nothing
+end
+
+export type UrlEncodeOptions = {
+	--- Bytes that are left as they are, as `"/"` for a path.
+	keep: string?,
+}
+
+--- Every byte but letters, digits and `-._~` (and those of `keep`) as `%XX`.
+function url.encode(text: string, options: UrlEncodeOptions?): string
+	return nothing
+end
+
+--- The bytes a `%XX` text says; a `+` stays a plus.
+--- @error Failure -- `invalid`, with `at` the `%` that has no two hexadecimal digits after it
+function url.decode(text: string): string
+	return nothing
+end
+
+--- The members of a query (`a=1&b=x%20y`, with or without the `?`): `+` is a space, a name that comes again
+--- keeps its last value, a name with no `=` is the empty text.
+--- @error Failure -- `invalid`
+function url.query(text: string): { [string]: string }
+	return nothing
+end
+
 -- ---- io --------------------------------------------------------------------------------------
 
 --- What `io.read_stdin` gives: the reading of the standard input.
@@ -1270,11 +1558,15 @@ export type Reading = {
 }
 
 --- Writes to the standard output: the terminal's own text, for the interface an app shows where there
---- is no view. (`print` goes to the log where there is one.)
+--- is no view, and what a filter says to the next program of its pipeline. (`print` is for the person: it goes
+--- to the log, or to the standard error where there is none; it is never in what is written here.) It returns when
+--- the bytes are written: a pipe whose reader is slow holds the app until the reader takes them.
+--- @blocks
 --- @error Failure -- `broken-pipe`, `io`
 function io.write(text: string) end
 
 --- As `write`, to the standard error.
+--- @blocks
 --- @error Failure -- `broken-pipe`, `io`
 function io.ewrite(text: string) end
 
@@ -1283,11 +1575,35 @@ function io.is_terminal(stream: string): boolean
 	return false
 end
 
---- Reads a line of the standard input, after writing the prompt; nil where the input has ended.
---- @blocks
---- @error Failure -- `io`
-function io.read_line(prompt: string?): string?
+export type IoReadLineOptions = {
+	--- The terminal does not show what is typed (a password); it shows it again when the line is read, the task
+	--- is cancelled or the app ends. Default false.
+	secret: boolean?,
+}
+
+--- Reads a line of the standard input, after writing the prompt to the standard error (so a filter's output stays
+--- clean); nil where the input has ended (a last line with
+--- no end is a line). The task waits and the app goes on with other work. Standard input is one buffer for
+--- `read_line`, `read` and `read_stdin`: what one reads past what it was asked for, the next is given.
+--- @yields
+--- @error string -- the input is being read by `read_stdin`, or another task waits for it
+function io.read_line(prompt: string?, options: IoReadLineOptions?): string?
 	return nothing
+end
+
+--- Reads what has come of the standard input, up to `n` bytes (64 KiB by default): at least one byte, waiting
+--- until there is one; nil where the input has ended.
+--- @yields
+--- @error string -- the input is being read by `read_stdin`, or another task waits for it
+function io.read(n: number?): string?
+	return nothing
+end
+
+--- The rows and the columns of the terminal the app is in, or nil where there is none.
+--- @return number? -- rows
+--- @return number? -- columns
+function io.size(): (number?, number?)
+	return nothing, nothing
 end
 
 --- Gives the standard input as it arrives, without holding the app: `on_data` is given each piece

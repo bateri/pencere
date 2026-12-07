@@ -1297,6 +1297,7 @@ const TABLE_HANDLES: &[(&str, &str)] = &[
     ("Queue", "pencere.task.queue()"),
     ("Backoff", "pencere.task.backoff()"),
     ("Pattern", r#"pencere.regex.new("a")"#),
+    ("Hasher", r#"pencere.hash.new("sha256")"#),
     ("Timer", "pencere.time.after(60, function() end)"),
     (
         "Watch",
@@ -1437,10 +1438,10 @@ fn registered(source: &str, owner: &str) -> Vec<String> {
     names
 }
 
-/// `process.run` is `ProcessRunOptions` in the reference.
+/// `process.run` is `ProcessRunOptions` in the reference, and `io.read_line` is `IoReadLineOptions`.
 fn options_type(function: &str) -> String {
     let mut name = String::new();
-    for part in function.split('.') {
+    for part in function.split(['.', '_']) {
         name.extend(part.chars().take(1).flat_map(char::to_uppercase));
         name.extend(part.chars().skip(1));
     }
@@ -3565,4 +3566,214 @@ fn a_pattern_gives_its_groups_its_matches_its_lines_and_replaces_and_splits_by_t
                 .is_some_and(|line| line.contains("regex.matches")),
         "{printed}"
     );
+}
+
+#[test]
+fn a_digest_is_what_the_known_vectors_say_and_a_file_is_hashed_while_the_app_goes_on() {
+    let dir = directory("hash");
+    // 48 MiB of zeros, made without writing them.
+    let big = dir.join("big");
+    std::fs::File::create(&big)
+        .and_then(|file| file.set_len(48 << 20))
+        .expect("a file");
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local hash, time = pencere.hash, pencere.time
+        print(hash.sha256("abc"))
+        print(hash.sha512("abc"))
+        print(hash.hmac("sha256", "Jefe", "what do ya want for nothing?"))
+        print(hash.hmac("sha512", "Jefe", "what do ya want for nothing?"))
+        local pieces = hash.new("sha256")
+        pieces:update("a")
+        pieces:update("bc")
+        print(pieces:hex() == hash.sha256("abc"), pieces:hex() == hash.sha256("abc"))
+        local ticks = 0
+        local timer = time.every(0.005, function() ticks = ticks + 1 end)
+        local digest = hash.file("{big}")
+        timer:stop()
+        print(digest, ticks > 0)
+        print(hash.file("{big}", "sha512") == hash.sha512(string.rep("\0", 1048576):rep(48)))
+        print(pcall(hash.file, "{dir}"))
+        print(pcall(hash.new, "md5"))
+        "#,
+        big = big.display(),
+        dir = dir.display(),
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(
+        lines.get(..7),
+        Some(
+            &[
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+                "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
+                "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737",
+                "true\ttrue",
+                "152ba99dbaf6c7dde5955a8484835194ed4fc0f20a0ea774667f148a25cb03c4\ttrue",
+                "true",
+            ][..]
+        ),
+        "{printed}"
+    );
+    assert!(
+        lines.get(7).is_some_and(
+            |line| line.starts_with("false\thash.file: ") && line.ends_with("is a directory")
+        ),
+        "{printed}"
+    );
+    assert!(
+        lines
+            .get(8)
+            .is_some_and(|line| line.contains("sha256") && line.contains("md5")),
+        "{printed}"
+    );
+}
+
+#[test]
+fn bytes_go_to_base64_hex_and_gzip_and_back_and_a_text_that_is_none_of_them_is_told_where() {
+    let dir = directory("data");
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local base64, hex, random, gzip, fs = pencere.base64, pencere.hex, pencere.random, pencere.gzip, pencere.fs
+        print(base64.encode("foobar"), base64.encode("fo"), base64.encode("\xfb\xff"), base64.encode("\xfb\xff", {{ url = true }}))
+        print(base64.encode("fo", {{ pad = false }}), base64.encode("\xfb\xff", {{ url = true, pad = true }}))
+        print(base64.decode("Zm9vYmFy"), base64.decode("Zm8"), base64.decode("-_8", {{ url = true }}) == "\xfb\xff")
+        for _, bad in ipairs({{ "Zm9v!", "Zm9vY" }}) do
+            local ok, failure = pcall(base64.decode, bad)
+            print(ok, failure.code, failure.at)
+        end
+        print(hex.encode("\0\xff Ab"), hex.decode("00FF204162") == "\0\xff Ab")
+        local ok, failure = pcall(hex.decode, "0g")
+        print(ok, failure.code, failure.at, pcall(hex.decode, "abc") == false)
+        print(#random.bytes(16), #random.hex(4), string.match(random.uuid(), "^%x%x%x%x%x%x%x%x%-%x%x%x%x%-4%x%x%x%-[89ab]%x%x%x%-%x+$") ~= nil)
+        print(random.bytes(8) ~= random.bytes(8), #random.bytes(0), pcall(random.bytes, -1) == false)
+        local text = string.rep("a line of text that repeats\n", 100000)
+        local packed = gzip.encode(text)
+        print(#packed < #text // 10, gzip.decode(packed) == text, string.sub(packed, 1, 2) == "\x1f\x8b")
+        fs.write("{path}", packed)
+        print(gzip.decode({{ path = "{path}" }}) == text, gzip.decode(packed .. gzip.encode("!")) == text .. "!")
+        local too_large = select(2, pcall(gzip.decode, packed, {{ max = 1000 }}))
+        print(too_large.code, select(2, pcall(gzip.decode, "not gzip")).code)
+        "#,
+        path = dir.join("text.gz").display(),
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed,
+        "Zm9vYmFy\tZm8=\t+/8=\t-_8\nZm8\t-_8=\nfoobar\tfo\ttrue\nfalse\tinvalid\t5\nfalse\tinvalid\tnil\n\
+         00ff204162\ttrue\nfalse\tinvalid\t2\ttrue\n16\t8\ttrue\ntrue\t0\ttrue\n\
+         true\ttrue\ttrue\ntrue\ttrue\ntoo-large\tinvalid\n"
+    );
+}
+
+#[test]
+fn a_url_is_taken_apart_and_a_path_is_made_and_matched_by_its_text() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local url, path = pencere.url, pencere.path
+        local parts = url.parse("HTTPS://user:pw@Example.com:8080/a/b?x=1&y=a+b#frag")
+        print(parts.scheme, parts.userinfo, parts.host, parts.port, parts.path, parts.query, parts.fragment)
+        local bare = url.parse("mailto:me@example.com")
+        print(bare.scheme, bare.host, bare.path, bare.query)
+        print(url.parse("http://[::1]:80/").host, url.parse("http://h").path == "")
+        for _, bad in ipairs({ "/relative", "http://h:99999/", "http://[::1/" }) do
+            local ok, failure = pcall(url.parse, bad)
+            print(ok, failure.code, failure.at)
+        end
+        print(url.encode("a b/c?é"), url.encode("/a b/c", { keep = "/" }), url.decode("a%20b%2Fc+d") == "a b/c+d")
+        print(pcall(url.decode, "100%"))
+        local query = url.query("?a=1&b=x%20y&c&a=2&d=p+q")
+        print(query.a, query.b, query.c == "", query.d)
+        print(path.stem("a/b.tar.gz"), path.stem(".bashrc"), path.stem("dir/"), path.is_absolute("/x"), path.is_absolute("x"))
+        print(path.normalize("/a/./b//c/../../d/"), path.normalize("a/../../b"), path.normalize("/../.."), path.normalize(""))
+        print(path.relative("/a/b/c", "/a/d"), path.relative("/a/b", "/a/b"), path.relative("/a", "/a/b/c"))
+        print(path.expand("~/x"), path.expand("~"), path.expand("a/~"), path.expand("~other/x"))
+        print(path.match("*.lua", "a.lua"), path.match("*.lua", "dir/a.lua"), path.match("**.lua", "dir/a.lua"), path.match("a?c", "abc"))
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(
+        lines.get(..4),
+        Some(
+            &[
+                "https\tuser:pw\texample.com\t8080\t/a/b\tx=1&y=a+b\tfrag",
+                "mailto\tnil\tme@example.com\tnil",
+                "[::1]\ttrue",
+                "false\tinvalid\t1"
+            ][..]
+        ),
+        "{printed}"
+    );
+    assert!(
+        lines
+            .get(4)
+            .is_some_and(|line| line.starts_with("false\tinvalid\t")),
+        "{printed}"
+    );
+    assert!(
+        lines
+            .get(5)
+            .is_some_and(|line| line.starts_with("false\tinvalid\t")),
+        "{printed}"
+    );
+    assert_eq!(
+        lines.get(6..8),
+        Some(
+            &[
+                "a%20b%2Fc%3F%C3%A9\t/a%20b/c\ttrue",
+                "false\turl.decode: `%` is followed by two hexadecimal digits"
+            ][..]
+        )
+        .map(|_| &lines[6..8]),
+        "{printed}"
+    );
+}
+
+#[test]
+fn the_app_keeps_what_it_keeps_in_the_folder_the_system_names_and_makes_it_only_when_told() {
+    let dir = directory("app-dir");
+    let home = dir.join("home");
+    let data = dir.join("data");
+    let (exit, printed) = run_with(
+        &[(
+            "app.lua",
+            r#"
+            local pencere = require("pencere")
+            local app, fs = pencere.app, pencere.fs
+            local config = app.dir("config")
+            print(config, fs.exists(config))
+            print(app.dir("config", { make = true }) == config, fs.exists(config), bit32.band(fs.stat(config).mode, 511) == 448)
+            print(app.dir("data"), app.dir("cache"), app.dir("state"))
+            print(pcall(app.dir, "logs") == false, app.version, type(app.command()[1]))
+            print(pencere.os.uid() == pencere.os.uid(), pencere.os.cores() >= 1, pencere.os.page_size() >= 4096, pencere.os.clock_ticks() > 0)
+            print(pencere.os.user(pencere.os.uid()) ~= nil, pencere.os.user(4000000) == nil)
+            "#,
+        )],
+        |mut config| {
+            let mut vars = std::collections::BTreeMap::new();
+            vars.insert("HOME".to_owned(), home.display().to_string());
+            vars.insert("XDG_DATA_HOME".to_owned(), data.display().to_string());
+            // A folder that is not a path from the root is not one the system names.
+            vars.insert("XDG_CACHE_HOME".to_owned(), "relative".to_owned());
+            config.env = Some(super::Env {
+                vars,
+                cwd: dir.clone(),
+                ..super::Env::default()
+            });
+            config
+        },
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    let (home, data) = (home.display(), data.display());
+    let expected = format!(
+        "{home}/.config/test\tfalse\ntrue\ttrue\ttrue\n{data}/test\t{home}/.cache/test\t{home}/.local/state/test\n\
+         true\tnil\tstring\ntrue\ttrue\ttrue\ttrue\n"
+    );
+    assert!(printed.starts_with(&expected), "{printed}");
 }

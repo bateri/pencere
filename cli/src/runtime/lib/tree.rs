@@ -392,7 +392,7 @@ fn move_tree(from: &Path, to: &Path, replace: bool, cancel: &Cancel) -> Job {
 // ---- walk ----------------------------------------------------------------------------------------
 
 /// Whether a glob (`*` for what is in one name, `**` for what may cross a slash, `?` for one byte) matches.
-fn glob(pattern: &[u8], text: &[u8]) -> bool {
+pub(super) fn glob(pattern: &[u8], text: &[u8]) -> bool {
     match pattern.split_first() {
         None => text.is_empty(),
         Some((b'*', rest)) => {

@@ -66,7 +66,8 @@ fn the_lua_projects_are_made_with_the_layout_and_build_into_dist_and_run() {
             .stdin(Stdio::null())
             .output()
             .expect("the app runs");
-        let text = String::from_utf8_lossy(&ran.stdout).into_owned();
+        // `print` is the standard error's.
+        let text = String::from_utf8_lossy(&ran.stderr).into_owned();
         assert!(ran.status.success(), "{page}: {text}");
         assert!(text.contains("Hello, world!"), "{page}: {text}");
         let _ = fs::remove_dir_all(&directory);
@@ -177,7 +178,7 @@ print(pencere.name, table.concat(pencere.app.list("view"), ","), pencere.app.exi
     let app = directory.join("dist/shown");
     assert!(app.is_file(), "{said}");
     let ran = Command::new(&app).output().expect("the app runs");
-    let text = String::from_utf8_lossy(&ran.stdout).into_owned();
+    let text = String::from_utf8_lossy(&ran.stderr).into_owned();
     assert!(ran.status.success(), "{text}");
     assert_eq!(
         text, "shown\tview/assets/a.js,view/index.html\tfalse\n",
