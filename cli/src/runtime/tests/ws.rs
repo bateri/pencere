@@ -304,3 +304,68 @@ fn wss_holds_with_the_certificate_the_file_names_and_not_without_it() {
     outcome(&exit, &printed);
     assert!(printed.starts_with("secure\nfalse\ttls"), "{printed}");
 }
+
+#[test]
+fn a_connection_made_after_the_call_was_given_up_is_closed_with_a_closing_and_not_cut() {
+    // The server holds the first client's handshake until a second client has come (which the app makes after
+    // it has given the first up), then says what the first did with the connection it was given.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bound");
+    let port = listener.local_addr().expect("an address").port();
+    let (release, gate) = std::sync::mpsc::channel::<()>();
+    let gate = Arc::new(std::sync::Mutex::new(gate));
+    let (told, heard) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let (release, gate, told) = (release.clone(), Arc::clone(&gate), told.clone());
+            std::thread::spawn(move || {
+                let mut holds = false;
+                let accepted =
+                    tungstenite::accept_hdr(stream, |request: &Request, response: Response| {
+                        holds = request
+                            .headers()
+                            .get("x-test")
+                            .and_then(|v| v.to_str().ok())
+                            == Some("hold");
+                        if holds {
+                            let _ = gate.lock().expect("a gate").recv();
+                        } else {
+                            let _ = release.send(());
+                        }
+                        Ok(response)
+                    });
+                let Ok(mut socket) = accepted else { return };
+                if !holds {
+                    while socket.read().is_ok() {}
+                    return;
+                }
+                let end = match socket.read() {
+                    Ok(Message::Close(_)) => "closing",
+                    _ => "cut",
+                };
+                let _ = told.send(end.to_owned());
+            });
+        }
+    });
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local ws, task = pencere.ws, pencere.task
+        local url = "ws://127.0.0.1:{port}/"
+        local first = task.spawn(function()
+            return pcall(ws.connect, url, {{ headers = {{ ["X-Test"] = "hold" }} }})
+        end)
+        first:cancel({{ wait = true }})
+        local second = ws.connect(url)
+        second:close()
+        print("done")
+        "#,
+    ));
+    outcome(&exit, &printed);
+    assert_eq!(printed, "done\n");
+    assert_eq!(
+        heard
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .as_deref(),
+        Ok("closing")
+    );
+}

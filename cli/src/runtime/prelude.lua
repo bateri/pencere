@@ -37,6 +37,17 @@ end
 
 local function resume(co, ...)
 	local results = table.pack(coroutine.resume(co, ...))
+	-- A task that has yielded (or ended) is no longer getting ready to wait (`suspend`): what held it from
+	-- being cut meanwhile is let go of, and an end that was asked of it meanwhile is given to the wait it is in.
+	local state = states[co]
+	if state and state.armed then
+		state.shield = state.shield - state.armed
+		state.armed = nil
+		if state.cancelled and state.shield == 0 and state.interrupt and coroutine.status(co) == "suspended" then
+			state.interrupt()
+			return
+		end
+	end
 	if coroutine.status(co) ~= "dead" then
 		return
 	end
@@ -64,7 +75,6 @@ local function resume(co, ...)
 		end
 	end
 	-- What the task asked to be done once its answer has gone (`close_view` in a call of the view).
-	local state = states[co]
 	local after = state and state.after
 	if after then
 		state.after = nil
@@ -145,7 +155,20 @@ local function suspend(register, release)
 	end
 	local waiting, finished, interrupted = false, false, false
 	local early, after = nil, nil
-	register(function(...)
+	-- From making the wait until the task has yielded, it is not cut: the interrupt hook of a worker raises at
+	-- any call, the one that yields included, and what was made would be left with no `release`. An end that
+	-- is asked for meanwhile reaches the wait when the task has yielded (`resume`).
+	if state then
+		state.shield = state.shield + 1
+		state.armed = (state.armed or 0) + 1
+	end
+	local function unarm()
+		if state and state.armed then
+			state.shield = state.shield - 1
+			state.armed = state.armed > 1 and state.armed - 1 or nil
+		end
+	end
+	local made, why = pcall(register, function(...)
 		if finished then
 			return
 		end
@@ -166,7 +189,12 @@ local function suspend(register, release)
 			early = table.pack(...)
 		end
 	end)
+	if not made then
+		unarm()
+		error(why, 0)
+	end
 	if early then
+		unarm()
 		return table.unpack(early, 1, early.n)
 	end
 	waiting = true
@@ -178,13 +206,15 @@ local function suspend(register, release)
 			waiting = false
 			interrupted = true
 			state.interrupt = nil
+			-- It is let go of what it waited for with nothing cutting that, the interrupt hook of a worker
+			-- included: shielded from here until the release has run.
+			state.shield = state.shield + 1
 			resume(co, CANCELLED)
 		end
 	end
 	local result = table.pack(coroutine.yield())
 	if interrupted then
 		if release then
-			state.shield = state.shield + 1
 			local ok, err = pcall(release, function()
 				if not finished then
 					suspend(function(wake)
@@ -192,11 +222,11 @@ local function suspend(register, release)
 					end)
 				end
 			end)
-			state.shield = state.shield - 1
 			if not ok then
 				native.report("a wait that was cancelled could not be let go of: " .. tostring(err))
 			end
 		end
+		state.shield = state.shield - 1
 		raise_cancelled()
 	end
 	return table.unpack(result, 1, result.n)

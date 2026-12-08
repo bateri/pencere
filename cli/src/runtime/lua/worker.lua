@@ -58,9 +58,10 @@ end
 -- Runs one call, as a task, and tells how it ended. A call that was given up on is raised `cancelled`, at the
 -- wait it is in or, where it computes, by the interpreter's own hook.
 local function call(id, name, params, job)
+	local state = internal.state()
 	local outer, err = pcall(function()
-		running[id] = internal.state()
-		hooks.enter(id)
+		running[id] = state
+		hooks.enter(id, state)
 		local ok, result = pcall(function()
 			local fn = exports[name]
 			if type(fn) ~= "function" then
@@ -68,6 +69,9 @@ local function call(id, name, params, job)
 			end
 			return fn(params, job)
 		end)
+		-- The function is over, whatever it did with the end asked of it: what is done now is the worker's, and the
+		-- hook of the interpreter, which raises in a call that goes on, does not cut it. (Shielded before any call.)
+		state.shield = state.shield + 1
 		running[id] = nil
 		hooks.leave(id)
 		if ok then
@@ -77,6 +81,7 @@ local function call(id, name, params, job)
 		end
 	end)
 	if not outer then
+		state.shield = state.shield + 1
 		running[id] = nil
 		hooks.finish(id, false, fields_of(err))
 	end

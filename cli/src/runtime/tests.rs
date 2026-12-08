@@ -2568,6 +2568,46 @@ fn a_latest_push_does_not_wait_and_replaces_the_value_that_waits() {
 }
 
 #[test]
+fn a_latest_push_that_fails_when_its_turn_comes_does_not_stop_the_pushes_after_it() {
+    let mut app = Talk::start(
+        r#"
+        local pencere = require("pencere")
+        pencere.serve {
+            page = "page.lua",
+            topics = {
+                position = function(params, sub)
+                    sub:push({ n = 1 }, { latest = true })
+                    -- What waits behind the first is too large for a message: it fails where its turn comes,
+                    -- when the first has gone (the ordinary push after them answers when both have).
+                    sub:push(string.rep("x", 2 * 1024 * 1024), { latest = true })
+                    sub:push({ n = 2 })
+                    sub:push({ n = 3 }, { latest = true })
+                end,
+            },
+        }
+        "#,
+    );
+    app.say(&serde_json::json!({ "subscribe": { "id": 1, "topic": "position" } }));
+    // It reads until the last value has come (or nothing comes for a few seconds, which is the failure).
+    let mut seen = Vec::new();
+    while seen.last() != Some(&3) {
+        match app.conversation.receive(Duration::from_secs(5)) {
+            Some(pencere::Said::Message(text)) => {
+                let message: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+                if let Some(n) = message["push"]["value"]["n"].as_u64() {
+                    seen.push(n);
+                }
+            }
+            Some(other) => panic!("the app said {other:?} before the last value, at {seen:?}"),
+            None => break,
+        }
+    }
+    assert_eq!(seen, [1, 2, 3]);
+    let (exit, printed) = app.finish();
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+}
+
+#[test]
 fn a_topic_ends_its_subscription_and_a_value_too_large_for_a_message_is_refused() {
     let mut app = Talk::start(
         r#"
@@ -3536,6 +3576,121 @@ fn a_program_that_is_fed_by_write_and_read_by_read_and_one_that_says_too_much_th
     );
 }
 
+// The tests that follow are about when a program that has ended is told of. What decides them is what
+// happens (the program ends, its pipe is let go of); the seconds in them are only how long a failure is
+// waited for.
+
+#[test]
+fn a_program_read_by_read_is_waited_for_without_being_read() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local process, task = pencere.process, pencere.task
+        local ok, said, after = pcall(task.timeout, 30, function()
+            local child = process.spawn { argv = { "sh", "-c", "echo said" }, stdout = "pipe" }
+            local ended = child:wait()
+            -- It has ended and is told of, and what it said is there to be read.
+            return ended.code .. " " .. tostring(child:read()):gsub("\n", "|"), child:read()
+        end)
+        print(ok, said, after)
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "true\t0 said|\tnil\n");
+}
+
+#[test]
+fn a_program_that_is_ended_while_what_it_said_waits_for_read_is_waited_for() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local process, task = pencere.process, pencere.task
+        local ok, ended = pcall(task.timeout, 30, function()
+            local child = process.spawn { argv = { "sh", "-c", "while :; do echo said; done" }, stdout = "pipe" }
+            -- It is saying: what it says next is waiting for the reader (which is here, and does not read it).
+            child:read()
+            child:kill("KILL")
+            return child:wait()
+        end)
+        print(ok, ok and ended.code, ok and ended.signal)
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "true\tnil\t9\n");
+}
+
+#[test]
+fn a_program_whose_pipe_is_held_by_what_it_started_and_written_to_does_not_hold_process_run() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local process, task = pencere.process, pencere.task
+        local seen = 0
+        local ok, ran = pcall(task.timeout, 30, function()
+            -- What it started says a line every few milliseconds, as long as someone reads (or the pipe is let go of).
+            return process.run {
+                "sh", "-c", "(while :; do echo x; sleep 0.01; done) & echo ok",
+                on_stdout = function(line)
+                    seen = seen + 1
+                end,
+            }
+        end)
+        print(ok, ok and ran.code, ok and ran.stdout:find("ok", 1, true) ~= nil, seen > 0)
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "true\t0\ttrue\ttrue\n");
+}
+
+#[test]
+fn a_task_that_is_asked_to_end_between_making_a_wait_and_waiting_is_ended_there_and_lets_go_of_it()
+{
+    let file = std::env::temp_dir().join(format!("pencere-asked-to-end-{}", std::process::id()));
+    std::fs::write(&file, "data").expect("a file");
+    let (exit, printed) = run(&r#"
+        local pencere = require("pencere")
+        local fs, task = pencere.fs, pencere.task
+        local me, go = nil, task.event()
+        -- The options are read as the read is started, in what makes the wait: the task is asked to end there,
+        -- after the read is made and before the task has waited for it.
+        local options = setmetatable({}, {
+            __index = function(_, key)
+                if key == "offset" then
+                    me:cancel()
+                end
+            end,
+        })
+        me = task.spawn(function()
+            go:wait()
+            local ok, result = pcall(fs.read, FILE, options)
+            return ok, ok and result or result.code
+        end)
+        go:fire()
+        print(me:wait())
+    "#.replace("FILE", &format!("{:?}", file.display().to_string())));
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "false\tcancelled\n");
+}
+
+#[test]
+fn a_handler_that_waits_for_the_end_of_its_own_program_is_not_waited_for_by_that_end() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local process, task = pencere.process, pencere.task
+        local ok, said, code = pcall(task.timeout, 30, function()
+            local over, child = task.event(), nil
+            child = process.spawn {
+                argv = { "sh", "-c", "echo said" },
+                on_stdout = function(line)
+                    -- The program has ended and is told of while this has not: it is not what the end waits for.
+                    local ended = child:wait()
+                    over:fire(line, ended.code)
+                end,
+            }
+            local _, line, status = over:wait()
+            return line, status
+        end)
+        print(ok, said, code)
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "true\tsaid\t0\n");
+}
+
 #[test]
 fn an_app_is_told_of_the_signal_it_asked_for_and_the_rest_of_process_says_what_it_finds() {
     let (exit, printed) = run(r#"
@@ -4366,4 +4521,54 @@ fn the_app_keeps_what_it_keeps_in_the_folder_the_system_names_and_makes_it_only_
          true\tnil\tstring\ntrue\ttrue\ttrue\ttrue\n"
     );
     assert!(printed.starts_with(&expected), "{printed}");
+}
+
+#[test]
+fn a_timeout_that_cannot_be_waited_for_is_refused_before_the_task_it_was_to_watch_begins() {
+    let (exit, printed) = run(r#"
+        local pencere = require("pencere")
+        local task = pencere.task
+        local ran = false
+        local ok, err = pcall(task.timeout, -1, function()
+            ran = true
+            pencere.time.sleep(60)
+        end)
+        print(ok, ran, tostring(err):find("is not a number of seconds", 1, true) ~= nil)
+    "#);
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "false\tfalse\ttrue\n");
+}
+
+#[test]
+fn standard_input_is_not_given_to_a_reading_while_a_task_waits_for_a_line_of_it() {
+    let (exit, printed) = run_with(
+        &[(
+            "app.lua",
+            r#"
+            local pencere = require("pencere")
+            local line = nil
+            local waiter = pencere.task.spawn(function()
+                line = pencere.io.read_line()
+            end)
+            local ok, reading = pcall(pencere.io.read_stdin, function() end)
+            print(ok, ok or tostring(reading):find("io.read_stdin", 1, true) ~= nil)
+            -- (A reading that was allowed would keep the wait from its line: it is stopped to go on.)
+            if ok then
+                reading:stop()
+            end
+            waiter:wait()
+            print(line)
+            "#,
+        )],
+        |mut config| {
+            config.env = Some(super::Env {
+                cwd: std::env::temp_dir(),
+                stdin: Some(b"the line\nthe rest\n".to_vec()),
+                ..super::Env::default()
+            });
+            config
+        },
+    );
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(printed, "false\ttrue\nthe line\n");
 }

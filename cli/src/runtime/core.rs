@@ -210,7 +210,7 @@ impl Child {
 
 /// A signal to the group of processes whose leader is `pid`, which is a program this one started
 /// and has not yet seen end (a group's number is not taken again while one of its members lives).
-fn signal_group(pid: u32, signal: libc::c_int) {
+pub(super) fn signal_group(pid: u32, signal: libc::c_int) {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
         return;
     };
@@ -391,6 +391,12 @@ impl Core {
         let id = self.next_id.get();
         self.next_id.set(id + 1);
         id
+    }
+
+    /// Lets go of what other threads have handed this loop and it has not taken: what holds an answer owed
+    /// tells whoever waits for it as it goes.
+    pub fn discard_events(&self) {
+        drop(self.inbox.take());
     }
 
     pub fn set_task(&self, task: Function) {
@@ -1103,4 +1109,28 @@ fn split_lines(stream: &mut Stream, out: &mut Vec<Vec<u8>>) {
         from = next;
     }
     stream.buffer.drain(..from);
+}
+
+/// A loop that runs no script, for the tests that look at what it does with what it holds.
+#[cfg(test)]
+pub(super) fn bare() -> Rc<Core> {
+    use crate::runtime::events::channel_pair;
+    let (events, inbox) = channel_pair().expect("a loop's channel");
+    Rc::new_cyclic(|me| {
+        Core::new(
+            Lua::new(),
+            events,
+            inbox,
+            Files::packed(std::collections::BTreeMap::new()),
+            Vec::new(),
+            "test".into(),
+            Log::new(None).expect("a log"),
+            ViewControl::new(),
+            Arc::new(Mutex::new(None)),
+            Arc::new(AtomicBool::new(false)),
+            me.clone(),
+            Rc::new(World::new(None)),
+            None,
+        )
+    })
 }

@@ -530,8 +530,12 @@ impl UserData for Socket {
             let cell = Arc::clone(&this.shared);
             Ok(work::start(&this.core, done, None, move |cancel| {
                 let (socket, protocol) = dial(&call)?;
-                // A connection made after the call was given up is let go, and not left with no one to own it.
+                // A connection made after the call was given up is let go, and not left with no one to own it:
+                // the server is told that it is over (a closing, which is not waited for), and not cut off.
                 if let Some(why) = cancel.why() {
+                    let mut socket = socket;
+                    let _ = socket.close(None);
+                    let _ = socket.flush();
                     return Err(Failure::new(why, format!("{what}: it was given up")));
                 }
                 let (wake_write, wake_read) = UnixStream::pair()
@@ -559,7 +563,14 @@ impl UserData for Socket {
                             ),
                         )
                     })?;
-                let _ = cell.set(shared);
+                let _ = cell.set(Arc::clone(&shared));
+                // Given up since it was looked at above: the app's hold on the socket may be gone already, and its
+                // `Drop` closes only what it finds there. What has an owner now is closed here, and not left open
+                // with a thread that nothing will ever end.
+                if let Some(why) = cancel.why() {
+                    shared.hand_over(Outgoing::Close(None));
+                    return Err(Failure::new(why, format!("{what}: it was given up")));
+                }
                 let reply: Reply = Box::new(|_| Ok(MultiValue::new()));
                 Ok(reply)
             }))

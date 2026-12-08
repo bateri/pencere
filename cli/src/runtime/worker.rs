@@ -155,6 +155,9 @@ pub struct Cancels {
     requests: Mutex<Requests>,
     /// The worker is being stopped: every call that computes is ended.
     stopping: AtomicBool,
+    /// The thread of the worker has ended, or has stopped taking what it is handed: a call handed to it from
+    /// now is not taken, and is answered by whoever handed it.
+    gone: AtomicBool,
 }
 
 #[derive(Default)]
@@ -221,11 +224,34 @@ impl Cancels {
         self.stopping.store(true, Ordering::Release);
         self.any.store(true, Ordering::Release);
     }
+
+    fn mark_gone(&self) {
+        self.gone.store(true, Ordering::SeqCst);
+    }
+
+    fn is_gone(&self) -> bool {
+        self.gone.load(Ordering::SeqCst)
+    }
 }
 
 /// The name of the table, in the registry of the worker's interpreter, that says which call each of its
 /// coroutines runs (weak: a coroutine that is gone is not held).
 const CALLS: &str = "pencere.worker.calls";
+
+/// The name of the table, in the same registry, that holds the state of the task of each of those coroutines:
+/// its `shield` says whether what it does now is not to be cut.
+const STATES: &str = "pencere.worker.states";
+
+/// Whether the task of the coroutine is shielded: it is finishing what must not be cut (a `task.shield`, the
+/// release of a wait that was cancelled, the worker's own end of a call).
+fn shielded(lua: &Lua, thread: &mlua::Thread) -> mlua::Result<bool> {
+    let states: Table = lua.named_registry_value(STATES)?;
+    let state: Option<Table> = states.raw_get(thread.clone())?;
+    Ok(match state {
+        Some(state) => state.raw_get::<Option<i64>>("shield")?.unwrap_or(0) > 0,
+        None => false,
+    })
+}
 
 /// Makes the table of calls and sets the hook: a coroutine whose call was asked to end raises `cancelled`
 /// at the next call or turn of a loop it makes. (The coroutine of the loop itself is none of the calls: it
@@ -236,15 +262,24 @@ fn interruptible(lua: &Lua, cancels: &Arc<Cancels>) -> mlua::Result<Table> {
     weak.set("__mode", "k")?;
     calls.set_metatable(Some(weak))?;
     lua.set_named_registry_value(CALLS, calls.clone())?;
+    let states = lua.create_table()?;
+    let weak = lua.create_table()?;
+    weak.set("__mode", "k")?;
+    states.set_metatable(Some(weak))?;
+    lua.set_named_registry_value(STATES, states)?;
     let cancels = Arc::clone(cancels);
     lua.set_interrupt(move |lua| {
         if !cancels.any.load(Ordering::Acquire) {
             return Ok(VmState::Continue);
         }
         let calls: Table = lua.named_registry_value(CALLS)?;
-        let call: Option<u64> = calls.raw_get(lua.current_thread())?;
+        let thread = lua.current_thread();
+        let call: Option<u64> = calls.raw_get(thread.clone())?;
         if let Some(call) = call
-            && (cancels.stopping.load(Ordering::Acquire) || cancels.due(call))
+            && (cancels.stopping.load(Ordering::Acquire)
+                // A call that is shielded is raised in where the shield ends, if it was asked to end by then:
+                // what it is finishing (a write, the release of a wait) is not cut by the hook.
+                || (!shielded(lua, &thread)? && cancels.due(call)))
         {
             return Err(Failure::new("cancelled", "cancelled").raise());
         }
@@ -291,6 +326,35 @@ struct Request {
     app: Events,
     cancel: Cancel,
     inflight: Arc<Mutex<HashSet<u64>>>,
+}
+
+/// A call that was handed to a worker and is not begun: if what holds it is dropped (the worker ended with
+/// the call still in its queue, or in what it had taken from it), the app is told the worker is gone, and
+/// does not wait for an answer that cannot come.
+struct Owed(Option<Request>);
+
+impl Owed {
+    fn take(&mut self) -> Option<Request> {
+        self.0.take()
+    }
+}
+
+impl Drop for Owed {
+    fn drop(&mut self) {
+        let Some(request) = self.0.take() else { return };
+        // Whoever stopped the pool has told the app already, and taken the call from what is in flight.
+        let owed = request
+            .inflight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&request.job);
+        if owed {
+            request.app.send(Event::Work {
+                id: request.job,
+                ended: Err(closed()),
+            });
+        }
+    }
 }
 
 /// The failure a call that has not got its answer ends with, where the worker is gone.
@@ -364,13 +428,19 @@ fn in_worker(lua: &Lua, state: &Rc<State>, calls: Table) -> mlua::Result<Table> 
     let table_of_calls = calls.clone();
     table.set(
         "enter",
-        lua.create_function(move |lua, id: u64| table_of_calls.raw_set(lua.current_thread(), id))?,
+        lua.create_function(move |lua, (id, task): (u64, Table)| {
+            table_of_calls.raw_set(lua.current_thread(), id)?;
+            let states: Table = lua.named_registry_value(STATES)?;
+            states.raw_set(lua.current_thread(), task)
+        })?,
     )?;
     let held = Rc::clone(state);
     table.set(
         "leave",
         lua.create_function(move |lua, id: u64| {
             calls.raw_set(lua.current_thread(), Value::Nil)?;
+            let states: Table = lua.named_registry_value(STATES)?;
+            states.raw_set(lua.current_thread(), Value::Nil)?;
             held.cancels.forget(id);
             Ok(())
         })?,
@@ -447,8 +517,12 @@ fn job_of(lua: &Lua, cancel: &Cancel, cancels: &Arc<Cancels>, call: u64) -> mlua
 }
 
 /// Begins a call, on the worker's thread: its function runs as a task of its own.
-fn begin(core: &Core, request: Request) {
-    let Some(state) = state() else { return };
+fn begin(core: &Core, mut owed: Owed) {
+    let Some(request) = owed.take() else { return };
+    let Some(state) = state() else {
+        drop(Owed(Some(request)));
+        return;
+    };
     let Request {
         job,
         name,
@@ -574,31 +648,38 @@ fn run(spec: Spec) {
         module,
     });
     STATE.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&state)));
-    let started = (|| -> mlua::Result<()> {
-        let lua = core.lua();
-        let calls = interruptible(lua, &cancels)?;
-        let native = super::lib::natives(lua, &core)?;
-        native.set("in_worker", in_worker(lua, &state, calls)?)?;
-        let begin = super::prepare(&core, native, Vec::new())?;
-        let main = state
-            .main
-            .borrow()
-            .clone()
-            .ok_or_else(|| mlua::Error::runtime("the worker's library was not installed"))?;
-        begin.call::<()>(main)
-    })();
-    match started {
-        Err(why) => {
-            if !state.said_ready.replace(true) {
-                let _ = ready.send(Err(Failure::new("internal", format!("worker: {why}"))));
+    // A panic in the interpreter or the loop is the end of the worker, and what follows (the calls told it is
+    // gone) is done all the same: the app must not wait for the answers of a thread that is no more.
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let started = (|| -> mlua::Result<()> {
+            let lua = core.lua();
+            let calls = interruptible(lua, &cancels)?;
+            let native = super::lib::natives(lua, &core)?;
+            native.set("in_worker", in_worker(lua, &state, calls)?)?;
+            let begin = super::prepare(&core, native, Vec::new())?;
+            let main =
+                state.main.borrow().clone().ok_or_else(|| {
+                    mlua::Error::runtime("the worker's library was not installed")
+                })?;
+            begin.call::<()>(main)
+        })();
+        match started {
+            Err(why) => {
+                if !state.said_ready.replace(true) {
+                    let _ = ready.send(Err(Failure::new("internal", format!("worker: {why}"))));
+                }
+            }
+            Ok(()) => {
+                while core.exit().is_none() {
+                    core.turn(LONGEST_WAIT);
+                }
             }
         }
-        Ok(()) => {
-            while core.exit().is_none() {
-                core.turn(LONGEST_WAIT);
-            }
-        }
-    }
+    }));
+    // What is handed to the thread from here is not taken (whoever hands it sees that), and what was handed and
+    // not taken is let go of, which tells the app (`Owed`): the thread ends with nothing left that it owes.
+    cancels.mark_gone();
+    core.discard_events();
     // Whatever was asked and not answered is told the worker is gone.
     let pending: Vec<(u64, Pending)> = state.pending.borrow_mut().drain().collect();
     for (id, pending) in pending {
@@ -641,12 +722,15 @@ pub struct Pool {
 impl Pool {
     /// The thread with the fewest calls on it (the first, where they are as many).
     fn pick(&self) -> Option<&Slot> {
-        self.slots.iter().min_by_key(|slot| {
-            slot.inflight
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .len()
-        })
+        self.slots
+            .iter()
+            .filter(|slot| !slot.cancels.is_gone())
+            .min_by_key(|slot| {
+                slot.inflight
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .len()
+            })
     }
 
     /// Ends the threads: what they were asked and have not answered is told they are gone.
@@ -774,26 +858,31 @@ impl UserData for Worker {
                     cancels.ask(job);
                     to.send(Event::Run(Box::new(move |core| cancel_call(core, job))));
                 });
-                let request = Request {
+                let owed = Owed(Some(Request {
                     job,
                     name,
                     params: plain,
                     app: this.events.clone(),
                     cancel,
                     inflight: Arc::clone(&slot.inflight),
-                };
-                let sent = slot
-                    .to
-                    .send(Event::Run(Box::new(move |core| begin(core, request))));
-                if !sent {
-                    slot.inflight
+                }));
+                // Where the worker is gone, the event is dropped here and the call is told so by `Owed`.
+                slot.to
+                    .send(Event::Run(Box::new(move |core| begin(core, owed))));
+                // A thread that has ended may still take what is sent to it (nothing has dropped it yet): the
+                // call is answered here, unless what dropped it did.
+                if slot.cancels.is_gone() {
+                    let owed = slot
+                        .inflight
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .remove(&job);
-                    this.events.send(Event::Work {
-                        id: job,
-                        ended: Err(closed()),
-                    });
+                    if owed {
+                        this.events.send(Event::Work {
+                            id: job,
+                            ended: Err(closed()),
+                        });
+                    }
                 }
                 Ok(job)
             },

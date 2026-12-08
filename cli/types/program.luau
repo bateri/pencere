@@ -15,6 +15,10 @@ tolerates a failure cannot swallow it, and what the wait was for is let go of wi
 script returns (or `exit` is called) what is pending is cancelled, the app waits for that to end
 (parts removed, programs gone), and then ends.
 
+`http`'s `on_chunk` and the `progress` of `fs.remove`, `fs.copy`, `fs.move` and `worker:call` are called by the
+loop itself, as plain calls and not as tasks: they do not wait. A call in one of them to a function that waits
+raises, and the work that told it is stopped for that; what must wait is left to a task of its own.
+
 What a type cannot say is said in the comment of the function:
 
   @yields   the function waits: the app goes on with other work meanwhile, and only the task that
@@ -2233,7 +2237,7 @@ end
 
 --- Gives the standard input as it arrives, without holding the app: `on_data` is given each piece
 --- (up to 64 KiB, exactly as written), and `on_end` once when the input ends. One reading at a time.
---- @error string -- the input is being read already
+--- @error string -- the input is being read already, or a task waits for it (`read`, `read_line`)
 function io.read_stdin(on_data: (bytes: string) -> ...any, on_end: (() -> ...any)?): Reading
 	return nothing
 end
@@ -2429,7 +2433,12 @@ export type ProcessSpawnOptions = {
 	--- Called when it ends: its status, the signal that ended it, whether `max_output` did, and whether
 	--- `timeout` did.
 	on_exit: ((code: number?, signal: string?, overflowed: boolean, timed_out: boolean) -> ...any)?,
+	--- As `on_stdout`.
 	on_stderr: ((line: string) -> ...any)?,
+	--- Given each line as the program says it. A handler that waits (`time.sleep`, an `fs` call) holds the lines
+	--- after it, and once the program has ended what it has not taken in within a quarter of a second is not
+	--- given: what must be had whole is taken by a handler that does not wait (it hands the line to a task of its
+	--- own), or read from what `process.run` gives with no handler.
 	on_stdout: ((line: string) -> ...any)?,
 	--- `"end"` ends a program that says more than `max_output` (the default); `"cut"` leaves it running and
 	--- drops what is over, and `overflowed` says it.
@@ -2462,6 +2471,8 @@ export type ProcessRunOptions = {
 	input: string?,
 	max_output: number?,
 	on_exit: ((code: number?, signal: string?) -> ...any)?,
+	--- As in `process.spawn`: once the program has ended, what a handler that waits has not taken in within a
+	--- quarter of a second is not given, and is not in the `stdout` this returns either.
 	on_stderr: ((line: string) -> ...any)?,
 	on_stdout: ((line: string) -> ...any)?,
 	overflow: string?,

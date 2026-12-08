@@ -324,9 +324,10 @@ impl Lane {
         std::thread::Builder::new()
             .name("pencere-lane".into())
             .spawn(move || {
-                // Ends when the lane is dropped and what it was given is done.
+                // Ends when the lane is dropped and what it was given is done. A job that goes wrong does not
+                // end it: the jobs after it are still done, and each tells the loop how it ended.
                 while let Ok(task) = receiver.recv() {
-                    task();
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(task));
                 }
             })?;
         Ok(Self { sender })
@@ -344,12 +345,19 @@ impl Lane {
         let sent = self.sender.send(Box::new(move || {
             let ended = match cancel.why() {
                 Some(code) => Err(Failure::new(code, code)),
-                None => job(&cancel),
+                None => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&cancel)))
+                    .unwrap_or_else(|_| {
+                        Err(Failure::new("internal", "the work failed unexpectedly"))
+                    }),
             };
             events.send(Event::Work { id, ended });
         }));
         if sent.is_err() {
-            core.jobs.borrow_mut().remove(&id);
+            // The thread of the lane is gone: the task that waits must not wait for ever.
+            core.events.send(Event::Work {
+                id,
+                ended: Err(Failure::new("internal", "the work failed unexpectedly")),
+            });
         }
         id
     }
@@ -427,4 +435,61 @@ pub fn natives(lua: &Lua, core: &Rc<Core>, native: &mlua::Table) -> mlua::Result
         lua.create_function(move |_, id: u64| Ok(cancel(&hold, id)))?,
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::time::Duration;
+
+    use super::*;
+
+    /// The loop is told how each job of a lane ended: the one that panicked as a failure, and the next as it was
+    /// done, on the same lane.
+    #[test]
+    fn a_job_of_a_lane_that_panics_ends_as_a_failure_and_the_lane_goes_on() {
+        let core = super::super::core::bare();
+        let lua = core.lua();
+        // What each job's function was called with.
+        let told: Rc<RefCell<Vec<String>>> = Rc::default();
+        lua.globals()
+            .set(
+                "told",
+                lua.create_function({
+                    let told = Rc::clone(&told);
+                    move |_, (first, second): (Value, Value)| {
+                        let text = |value: &Value| match value {
+                            Value::String(text) => text.to_string_lossy().to_string(),
+                            Value::Integer(number) => number.to_string(),
+                            _ => "nothing".to_owned(),
+                        };
+                        told.borrow_mut()
+                            .push(format!("{} {}", text(&first), text(&second)));
+                        Ok(())
+                    }
+                })
+                .expect("a function"),
+            )
+            .expect("a global");
+        core.set_task(
+            lua.load("return function(fn, _, ...) fn(...) end")
+                .eval()
+                .expect("a runner of tasks"),
+        );
+        let done: Function = lua.globals().get("told").expect("a function");
+        let lane = Lane::new().expect("a lane");
+        lane.start(&core, done.clone(), |_| panic!("a job that goes wrong"));
+        lane.start(&core, done, |_| Ok(value(7_i64)));
+        // Each job tells the loop how it ended; the turns are bounded for the case that one never does.
+        for _ in 0..100 {
+            if told.borrow().len() == 2 {
+                break;
+            }
+            core.turn(Duration::from_millis(100));
+        }
+        let told = told.borrow();
+        assert_eq!(told.len(), 2, "{told:?}");
+        assert!(told[0].starts_with("nothing "), "{told:?}");
+        assert_eq!(told[1], "7 nothing", "{told:?}");
+    }
 }

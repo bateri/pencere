@@ -64,13 +64,18 @@ local function subscription_object(raw)
 		on_its_way = true
 		local value = waiting
 		waiting, has_waiting = nil, false
-		push(raw, value, function()
+		local ok, err = pcall(push, raw, value, function()
 			if has_waiting and not raw.cancelled then
 				pump()
 			else
 				on_its_way = false
 			end
 		end)
+		if not ok then
+			-- It was not begun (a value too large for a message): nothing is on its way, and the pushes after it go.
+			on_its_way = false
+			error(err, 0)
+		end
 	end
 
 	object.push = function(_, value, options, ...)

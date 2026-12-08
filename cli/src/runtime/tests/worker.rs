@@ -350,3 +350,204 @@ fn two_interpreters_run_two_calls_at_the_same_time() {
     outcome(&exit, &printed);
     assert_eq!(printed, "true\ttrue\ttrue\n");
 }
+
+#[test]
+fn a_call_that_is_given_up_lets_go_of_what_it_waited_for_and_finishes_what_is_shielded() {
+    let (exit, printed) = run_files(&[
+        (
+            "app.lua",
+            r#"
+            local pencere = require("pencere")
+            local worker, task = pencere.worker, pencere.task
+            local w = worker.start("jobs")
+            -- A call that waits for a program is given up: the program is gone when the call is.
+            local pid, told = nil, task.event()
+            local held = task.spawn(function()
+                return pcall(w.call, w, "hold", nil, {
+                    progress = function(value)
+                        pid = value.pid
+                        told:fire()
+                    end,
+                })
+            end)
+            if not pid then
+                told:wait()
+            end
+            held:cancel({ wait = true })
+            print("alive after", w:call("alive", pid))
+            -- A call that is given up inside what is shielded finishes it, whole.
+            local inside, entered = false, task.event()
+            local shielded = task.spawn(function()
+                return pcall(w.call, w, "shielded", nil, {
+                    progress = function()
+                        inside = true
+                        entered:fire()
+                    end,
+                })
+            end)
+            if not inside then
+                entered:wait()
+            end
+            shielded:cancel({ wait = true })
+            w:call("go")
+            print("shielded wrote", w:call("wrote"))
+            w:stop()
+            "#,
+        ),
+        (
+            "jobs.lua",
+            r#"
+            local pencere = require("pencere")
+            local jobs = {}
+            local ended = pencere.task.event()
+            local is_over = false
+            local go = pencere.task.event()
+            local wrote = nil
+            local function over()
+                is_over = true
+                ended:fire()
+            end
+            function jobs.hold(_, job)
+                pcall(pencere.process.run, {
+                    argv = { "sh", "-c", "echo $$; exec sleep 100" },
+                    on_stdout = function(line)
+                        job:progress({ pid = tonumber(line) })
+                    end,
+                })
+                over()
+            end
+            function jobs.alive(pid)
+                if not is_over then
+                    ended:wait()
+                end
+                return pencere.process.run({ "sh", "-c", "kill -0 " .. pid }).code == 0
+            end
+            function jobs.shielded(_, job)
+                pcall(pencere.task.shield, function()
+                    job:progress("in")
+                    go:wait()
+                    local n = 0
+                    for i = 1, 1000 do
+                        n = n + i
+                    end
+                    wrote = n
+                end)
+                over()
+            end
+            function jobs.go()
+                go:fire()
+            end
+            function jobs.wrote()
+                if not is_over then
+                    ended:wait()
+                end
+                return wrote
+            end
+            return jobs
+            "#,
+        ),
+    ]);
+    outcome(&exit, &printed);
+    assert_eq!(printed, "alive after\tfalse\nshielded wrote\t500500\n");
+}
+
+#[test]
+fn a_call_that_swallows_the_end_asked_of_it_still_tells_how_it_ended() {
+    // The hook raises in the call at once, and then at every call of its own once it has gone on for a
+    // while: this call goes on until it has been raised in three times, and then returns. What the
+    // worker does after that (tells the app how it ended) must not be raised in as well.
+    let (exit, printed) = run_files(&[
+        (
+            "app.lua",
+            r#"
+            local pencere = require("pencere")
+            local worker, task = pencere.worker, pencere.task
+            local w = worker.start("jobs")
+            -- Whatever happens is told within the guard: a call that is never answered is a failure here,
+            -- and does not hold the test.
+            local ok, err = pcall(task.timeout, 10, w.call, w, "swallow", nil, {
+                progress = function()
+                    return false
+                end,
+            })
+            print(ok, err.code)
+            w:stop()
+            "#,
+        ),
+        (
+            "jobs.lua",
+            r#"
+            local jobs = {}
+            function jobs.swallow(_, job)
+                job:progress("go")
+                local raised = 0
+                while raised < 3 do
+                    local ok = pcall(function()
+                        local n = 0
+                        for i = 1, 100000 do
+                            n = n + i
+                        end
+                    end)
+                    if not ok then
+                        raised = raised + 1
+                    end
+                end
+                return "done"
+            end
+            return jobs
+            "#,
+        ),
+    ]);
+    outcome(&exit, &printed);
+    assert_eq!(printed, "false\tstopped\n");
+}
+
+#[test]
+fn what_is_asked_of_a_worker_that_ends_itself_is_answered_whether_it_was_begun_or_not() {
+    let (exit, printed) = run_files(&[
+        (
+            "app.lua",
+            r#"
+            local pencere = require("pencere")
+            local worker, task = pencere.worker, pencere.task
+            local w = worker.start("jobs")
+            -- The thread computes while the three are asked of it; the first is then ended, and the next two
+            -- come to it together: the first of them ends the worker, and the other was not begun.
+            local spun = task.spawn(function()
+                return pcall(w.call, w, "spin")
+            end)
+            local quit = task.spawn(function()
+                return pcall(w.call, w, "quit")
+            end)
+            local echo = task.spawn(function()
+                return pcall(w.call, w, "echo", "still there")
+            end)
+            spun:cancel()
+            -- The guard is for a failure: a call that is never answered must not hold the test.
+            local waited, ok, err = pcall(task.timeout, 10, echo.wait, echo)
+            print(waited, ok, type(err) == "table" and err.code or err)
+            w:stop()
+            "#,
+        ),
+        (
+            "jobs.lua",
+            r#"
+            local pencere = require("pencere")
+            local jobs = {}
+            function jobs.spin()
+                while true do
+                end
+            end
+            function jobs.quit()
+                pencere.exit()
+            end
+            function jobs.echo(params)
+                return params
+            end
+            return jobs
+            "#,
+        ),
+    ]);
+    outcome(&exit, &printed);
+    assert_eq!(printed, "true\tfalse\tclosed\n");
+}

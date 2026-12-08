@@ -218,6 +218,12 @@ pub fn start(core: &Rc<Core>, on_data: Function, on_end: Option<Function>) -> ml
             "io.read_stdin: standard input is already being read (it ends or is stopped first)",
         ));
     }
+    // What a task waits for on it is answered only while nothing else is reading it.
+    if core.stdin_want.borrow().is_some() {
+        return Err(super::fault(
+            "io.read_stdin: standard input is waited for by `io.read` or `io.read_line` (it is answered or cancelled first)",
+        ));
+    }
     // An app with an environment of its own has the input the test gave it, or none: it ends at once.
     if core.world.input_fd().is_none() {
         if let Some(on_end) = on_end {

@@ -365,6 +365,9 @@ function task.timeout(seconds, fn, ...)
 	if type(fn) ~= "function" then
 		error("task.timeout takes the seconds and a function", 2)
 	end
+	-- The seconds are looked at before the function begins: seconds that cannot be waited for are the caller's
+	-- mistake, and the function is not left running for it with no one to wait for it. (A timer made and let go.)
+	internal.guarded(native.after, "task.timeout", nil, 3)(seconds, function() end):cancel()
 	local t = make(fn, true, ...)
 	local i = info[t]
 	local timer

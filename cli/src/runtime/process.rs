@@ -273,8 +273,16 @@ pub fn spawn(core: &Core, options: Table) -> mlua::Result<ChildHandle> {
     let mut stdin_pipe_handle = None;
     if let Some(mut stdin) = process.stdin.take() {
         if stdin_pipe {
-            let lane = super::work::Lane::new()
-                .map_err(|why| super::failure::machine("process.spawn", program, &why))?;
+            let lane = match super::work::Lane::new() {
+                Ok(lane) => lane,
+                Err(why) => {
+                    // The program is not the app's to hold, and is not left running with no one to end it: it
+                    // is ended whole, with what it has started, as everywhere else.
+                    super::core::signal_group(process.id(), libc::SIGKILL);
+                    let _ = process.wait();
+                    return Err(super::failure::machine("process.spawn", program, &why));
+                }
+            };
             stdin_pipe_handle = Some(StdinPipe {
                 pipe: std::sync::Arc::new(std::sync::Mutex::new(Some(stdin))),
                 lane,
@@ -322,7 +330,7 @@ pub fn spawn(core: &Core, options: Table) -> mlua::Result<ChildHandle> {
     let (stdout, stderr) = match streams {
         Ok(streams) => streams,
         Err(why) => {
-            let _ = process.kill();
+            super::core::signal_group(process.id(), libc::SIGKILL);
             let _ = process.wait();
             return Err(why);
         }
