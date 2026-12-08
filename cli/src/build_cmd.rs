@@ -22,10 +22,9 @@ use sha2::{Digest as _, Sha256};
 use crate::files::{self, Meta, Project};
 use crate::payload;
 
-/// The targets a runner is made for.
-pub const TARGETS: [&str; 4] = [
+/// The targets a runner is made for: Macs with Apple silicon (none for an Intel Mac) and Linux.
+pub const TARGETS: [&str; 3] = [
     "aarch64-apple-darwin",
-    "x86_64-apple-darwin",
     "aarch64-unknown-linux-musl",
     "x86_64-unknown-linux-musl",
 ];
@@ -59,7 +58,7 @@ fn runner_file(target: &str, terminal: bool) -> String {
     }
 }
 
-/// The target if it is one a runner is made for: the four, and this program's own whatever it is
+/// The target if it is one a runner is made for: the three, and this program's own whatever it is
 /// (a program built for another libc is still its own runner).
 fn canonical(target: &str) -> Option<&'static str> {
     if target == OWN {
@@ -436,11 +435,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_target_is_one_of_the_four() {
+    fn a_target_is_one_of_the_three() {
         assert_eq!(
             canonical("x86_64-unknown-linux-musl"),
             Some("x86_64-unknown-linux-musl")
         );
+        if OWN != "x86_64-apple-darwin" {
+            assert_eq!(
+                canonical("x86_64-apple-darwin"),
+                None,
+                "no runner for an Intel Mac"
+            );
+        }
         assert_eq!(canonical("x86_64-pc-windows-msvc"), None);
         assert_eq!(canonical(OWN), Some(OWN), "this program is its own runner");
     }

@@ -5,10 +5,10 @@
 #   tools/dist.sh [all]      the whole of it, on a Mac with Docker: the rehearsal of a release
 #   tools/dist.sh linux ARCH one Linux executable (x86_64 or aarch64), built in the image of
 #                            tools/linux/Dockerfile and tried in it
-#   tools/dist.sh macos      the two macOS executables, cross-built by one compiler, tried where this
-#                            Mac can run them
-#   tools/dist.sh sums       SHA256SUMS, once all eight executables (the command and
-#                            the runner of tests, for four targets) are there
+#   tools/dist.sh macos      the macOS executables (Apple silicon: there is none for an Intel Mac),
+#                            built and tried here
+#   tools/dist.sh sums       SHA256SUMS, once all six executables (the command and
+#                            the runner of tests, for three targets) are there
 #   tools/dist.sh runner TARGET [OUT] [no-terminal]
 #                            the runner of one target into OUT (target/runners/pencere-TARGET),
 #                            for `pencere build --target TARGET --runner OUT`; `no-terminal` makes
@@ -25,14 +25,14 @@
 # of Cargo.toml (the release's, with the whole program optimised as one unit) and has its terminal in
 # it, which is what `pencere build` makes an app of unless it is told not to; the one without (the
 # kind `pencere build --no-terminal` copies, pencere-no-terminal-<version>-<target>) is built by
-# `runner`, and is not one of the eight files: its release is a matter of its own. dist/ is rebuilt from nothing by `all` and
-# by `linux` and `macos` on their own, and SHA256SUMS is written last and only when all eight
+# `runner`, and is not one of the six files: its release is a matter of its own. dist/ is rebuilt from nothing by `all` and
+# by `linux` and `macos` on their own, and SHA256SUMS is written last and only when all six
 # executables are there: a dist/ without SHA256SUMS is a build that did not finish.
 #
 # Linux: static musl executables. The executable makes the example app in the container, and the
 # app is run against the stand-in terminal, which is what a person who downloads it does first.
-# macOS: both targets cross-built by one compiler. They carry the ad hoc signature the linker
-# gives; `pencere build` signs what it makes with its own.
+# macOS: Apple silicon alone; there is no executable for an Intel Mac. It carries the ad hoc
+# signature the linker gives; `pencere build` signs what it makes with its own.
 #
 # `runner` is for an app built with a pencere that has no release, a commit of it: `pencere build
 # --target` fetches the runner of another target from the release of its own version, which is not
@@ -44,7 +44,7 @@ set -eu
 
 : "${DIST_VERSION:?}"
 LINUX_TARGETS="aarch64-unknown-linux-musl x86_64-unknown-linux-musl"
-MACOS_TARGETS="aarch64-apple-darwin x86_64-apple-darwin"
+MACOS_TARGETS="aarch64-apple-darwin"
 
 fail() {
     echo "dist: $*" >&2
@@ -241,9 +241,8 @@ macos_tests() {
     cp "target/$1/release/pencere-test" "$(dirname "$2")/$(test_name_of "$1")"
 }
 
-# What this Mac can run of OUT, the executable for TARGET, is run: its own, and the Intel one if
-# Rosetta is there. The log says which it was; a Mac without Rosetta does not fail the build. The
-# runner of tests beside it, if there is one (`tests`), is run the same way.
+# OUT, the executable for TARGET, is run here, and the runner of tests beside it if there is one
+# (`tests`).
 macos_try() {
     case $1 in
         aarch64-apple-darwin)
@@ -256,19 +255,6 @@ macos_try() {
                 shown=$("$tested" --version)
                 [ "$shown" = "pencere-test $DIST_VERSION" ] || fail "$tested says '$shown', not version $DIST_VERSION"
                 echo "    the runner of tests ran"
-            fi
-            ;;
-        x86_64-apple-darwin)
-            if shown=$(arch -x86_64 "$2" --version 2>/dev/null); then
-                [ "$shown" = "pencere $DIST_VERSION" ] || fail "the Intel Mac executable says '$shown'"
-                if [ "${3:-}" = tests ]; then
-                    tested="$(dirname "$2")/$(test_name_of "$1")"
-                    shown=$(arch -x86_64 "$tested" --version 2>/dev/null) || fail "the runner of tests for the Intel Mac did not run"
-                    [ "$shown" = "pencere-test $DIST_VERSION" ] || fail "the Intel Mac runner of tests says '$shown'"
-                fi
-                echo "    the Intel executable ran (under Rosetta)"
-            else
-                echo "dist: the Intel Mac executable was not run (this Mac cannot run it)"
             fi
             ;;
     esac
@@ -320,9 +306,9 @@ sums() {
             [ -s "$(name_of "$target")" ] || fail "dist/$(name_of "$target") is missing"
             [ -s "$(test_name_of "$target")" ] || fail "dist/$(test_name_of "$target") is missing"
         done
-        hash_of "$(name_of aarch64-apple-darwin)" "$(name_of x86_64-apple-darwin)" \
+        hash_of "$(name_of aarch64-apple-darwin)" \
             "$(name_of aarch64-unknown-linux-musl)" "$(name_of x86_64-unknown-linux-musl)" \
-            "$(test_name_of aarch64-apple-darwin)" "$(test_name_of x86_64-apple-darwin)" \
+            "$(test_name_of aarch64-apple-darwin)" \
             "$(test_name_of aarch64-unknown-linux-musl)" "$(test_name_of x86_64-unknown-linux-musl)" >SHA256SUMS
     )
     ls -l dist
@@ -341,7 +327,7 @@ runner() {
     mkdir -p "$(dirname "$out")"
     case $target in
         *-unknown-linux-musl) linux_build "${target%%-*}" "$out" "$kind" ;;
-        aarch64-apple-darwin | x86_64-apple-darwin)
+        aarch64-apple-darwin)
             macos_toolchain "$target"
             macos_build "$target" "$out" "$kind"
             macos_try "$target" "$out"

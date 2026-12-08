@@ -59,10 +59,9 @@ regex = { version = "1", default-features = false, features = ["std", "unicode",
 # With the `precompile` feature (and no `compiler`) the interpreter is compiled for the target here,
 # while the crate is built (`build.rs`), and the runtime above has no code generator: this is that
 # generator. It runs on the machine that builds, for the target the crate is built for, which is
-# another architecture when an executable is built for one (the Intel macOS and Linux executables on
-# an Apple silicon Mac): `all-arch` is the code generators of them all. It is optional so that the
-# builds that compile the interpreter as the first page opens (the defaults) do not compile a second
-# code generator they never run. It has the name of the runtime's dependency, as cargo takes no
+# another architecture when an executable is cross-compiled for one: `all-arch` is the code
+# generators of them all. It is optional so that the builds that compile the interpreter as the
+# first page opens (the defaults) do not compile a second code generator they never run. It has the name of the runtime's dependency, as cargo takes no
 # crate twice under two names in one package, and that is why `compiler` says `wasmtime?/cranelift`:
 # without the `?` it would turn this one on too.
 [build-dependencies]

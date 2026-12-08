@@ -77,6 +77,8 @@ if [ "$os" = Darwin ] && [ "$arch" = x86_64 ] &&
     [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]; then
     arch=aarch64
 fi
+[ "$os" = Darwin ] && [ "$arch" = x86_64 ] &&
+    fail "there is no $BINARY for an Intel Mac: the releases are for Apple silicon Macs and Linux (https://github.com/$REPO/releases)"
 target=$arch-$system
 
 # ---- which version -------------------------------------------------------------------------

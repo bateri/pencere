@@ -3,11 +3,11 @@
 This repository releases three **lines**, each with its own version, changelog and tags. A release
 of one line does not release another.
 
-| Line             | What                                                                        | Channel        | Tag                       |
-| ---------------- | --------------------------------------------------------------------------- | -------------- | ------------------------- |
-| `sdk-typescript` | `@pencere/sdk` (`sdk/typescript`)                                           | npm            | `sdk-typescript-v<x.y.z>` |
-| `crates`         | eight crates, one version for all                                           | crates.io      | `crates-v<x.y.z>`         |
-| `cli`            | the `pencere` command, four executables, and the runner of tests, four more | GitHub release | `cli-v<x.y.z>`            |
+| Line             | What                                                                          | Channel        | Tag                       |
+| ---------------- | ----------------------------------------------------------------------------- | -------------- | ------------------------- |
+| `sdk-typescript` | `@pencere/sdk` (`sdk/typescript`)                                             | npm            | `sdk-typescript-v<x.y.z>` |
+| `crates`         | eight crates, one version for all                                             | crates.io      | `crates-v<x.y.z>`         |
+| `cli`            | the `pencere` command, three executables, and the runner of tests, three more | GitHub release | `cli-v<x.y.z>`            |
 
 The specification is dated by hand (see [The specification](#the-specification)).
 
@@ -27,7 +27,7 @@ The specification is dated by hand (see [The specification](#the-specification))
    tag yet; a commit that moved no version ends here.
 3. The gate of the release is the gate's own run of that push (`check.yml`): the workflow waits for
    its result and does not run it a second time. Meanwhile, for each line, it checks the version
-   and changelog and checks the package (`npm pack`, `cargo publish --dry-run`) or builds the eight
+   and changelog and checks the package (`npm pack`, `cargo publish --dry-run`) or builds the six
    executables, so that a package it would refuse is known in minutes. Only when the gate is green
    does it sum and attest the executables (provenance), push the tag and write a **draft** GitHub
    release. A gate that failed by chance is run again in its own run (**Re-run failed jobs**), and
@@ -52,7 +52,7 @@ skipped. If `main` has gone on since the tag, the run finishes the release from 
 it waits for the gate's run of that commit, and checks, builds and publishes what was tagged.
 
 **Trying it.** `make rehearse LINE=<line>` runs the checks of a prepared line on any branch.
-`make dist` builds the eight executables locally. **Run workflow** with **rehearse** builds on any
+`make dist` builds the six executables locally. **Run workflow** with **rehearse** builds on any
 branch and publishes nothing.
 
 ### What the checks refuse
@@ -62,8 +62,8 @@ branch and publishes nothing.
 - a commit whose gate is not green, or a tag on a commit that is not one of `main`'s;
 - a package missing `LICENSE`, `NOTICE`, `README.md` or `CHANGELOG.md`, or one that carries tests
   or build output; a crate missing crates.io metadata;
-- command files that are not exactly the eight executables of this version (the command and the
-  runner of tests, for each of four targets) with correct sums.
+- command files that are not exactly the six executables of this version (the command and the
+  runner of tests, for each of three targets) with correct sums.
 
 ## The crates
 
@@ -83,8 +83,8 @@ from the tag), since a trusted publisher can only be set on an existing crate.
 
 ## The command
 
-The release is eight files and `SHA256SUMS`: `pencere-<version>-<target>` for macOS and Linux on
-arm64 and x86_64, and beside each the runner of tests, `pencere-test-<version>-<target>`, a program
+The release is six files and `SHA256SUMS`: `pencere-<version>-<target>` for macOS on Apple silicon
+and Linux on arm64 and x86_64, and beside each the runner of tests, `pencere-test-<version>-<target>`, a program
 of its own because it links the kit with its code generator and hosts the view under no terminal,
 which the command (copied into every app) does not: the command links the kit through `pencere-tui`
 alone, to draw an app's page in a terminal that hosts no views, with the interpreter compiled by the
@@ -95,13 +95,16 @@ fetches the runner of tests of its own version from the same release the first t
 `pencere build --target` fetches runners from it too.
 
 The command comes in two kinds, which `pencere build` makes apps of: with the terminal in it (the
-release's eight; `cargo build --profile dist -p pencere-cli`), and without it
+release's six; `cargo build --profile dist -p pencere-cli`), and without it
 (`pencere build --no-terminal`; `--no-default-features`, which links none of the kit and is the
-smaller file). The second is not one of the eight: `make runner TARGET=<target> KIND=no-terminal`
+smaller file). The second is not one of the six: `make runner TARGET=<target> KIND=no-terminal`
 builds it (`tools/dist.sh runner`), and `pencere build --no-terminal` fetches
 `pencere-no-terminal-<version>-<target>` from a release that carries it, or takes the one `--runner`
 names. Publishing it is a matter of its own: `tools/dist.sh sums`, the release workflow and
-`tools/release.mjs` list the eight files and know no ninth.
+`tools/release.mjs` list the six files and know no seventh.
+
+There is no file for an Intel Mac: the command's last release with one is 0.5.0 (`cli-v0.5.0`), and
+`pencere build --target` names no Intel target after it.
 
 The runner of tests for the Linux targets links the WebAssembly runtime statically against musl:
 `tools/dist.sh linux` is where that is proved, and a target that cannot build it is not released for

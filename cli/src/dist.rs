@@ -182,7 +182,7 @@ fn run(options: &Options) -> Result<String, String> {
         .dir
         .canonicalize()
         .map_err(|why| format!("{}: {why}", options.dir.display()))?;
-    // The key first: an author without one should not wait for four targets to be built.
+    // The key first: an author without one should not wait for every target to be built.
     let key_file = key::key_path(options.key.as_deref())?;
     let signing = key::load(&key_file)?;
     let public = key::public_text(&signing);

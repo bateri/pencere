@@ -625,7 +625,6 @@ fn a_lua_app_is_made_for_every_target_and_says_what_it_needs() {
     let mut sums = String::new();
     for target in [
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
         "aarch64-unknown-linux-musl",
         "x86_64-unknown-linux-musl",
     ] {
@@ -656,11 +655,11 @@ fn a_lua_app_is_made_for_every_target_and_says_what_it_needs() {
         ],
     );
     assert_eq!(code, 0, "{why}");
-    assert!(said.contains("4 files"), "{said}");
+    assert!(said.contains("3 files"), "{said}");
     let dist = home.join("demo/dist");
     let manifest = written(&dist);
     assert_eq!(manifest.name, "demo");
-    assert_eq!(manifest.files.len(), 4);
+    assert_eq!(manifest.files.len(), 3);
     for target in manifest.files.keys() {
         assert!(
             dist.join(format!("demo-0.1.0-{target}")).is_file(),

@@ -1764,7 +1764,7 @@ export type SysCpuTimes = {
 	idle: number,
 	--- Linux: nice, waiting for input and output, interrupts and stolen time; macOS: nice.
 	other: number,
-	--- In a core's entry only: MHz; `nil` where the system does not tell (macOS on Apple silicon, most virtual machines).
+	--- In a core's entry only: MHz; `nil` where the system does not tell (macOS, most virtual machines).
 	frequency: number?,
 }
 

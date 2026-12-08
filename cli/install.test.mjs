@@ -307,6 +307,10 @@ describe("cli/install.sh", () => {
         `#!/bin/sh\ncase "$1" in -s) echo ${system} ;; -m) echo ${processor} ;; esac\n`,
       );
       chmodSync(join(bin, "uname"), 0o755);
+      // And a `sysctl` of a Mac that is not Apple silicon, so that a test run on one is not taken
+      // for a shell under Rosetta.
+      writeFileSync(join(bin, "sysctl"), "#!/bin/sh\necho 0\n");
+      chmodSync(join(bin, "sysctl"), 0o755);
       return `${bin}:${process.env.PATH}`;
     };
 
@@ -324,6 +328,14 @@ describe("cli/install.sh", () => {
       const done = install(base, {}, { path: as("Linux", "riscv64") });
       expect(done.status).toBe(1);
       expect(done.err).toContain("there is no pencere for a riscv64 processor");
+    });
+
+    it("refuses an Intel Mac", () => {
+      const base = github({ tags: ["cli-v0.2.0"], versions: ["0.2.0"] });
+      const done = install(base, {}, { path: as("Darwin", "x86_64") });
+      expect(done.status).toBe(1);
+      expect(done.err).toContain("there is no pencere for an Intel Mac");
+      expect(existsSync(done.into)).toBe(false);
     });
 
     it("asks for the Linux file on Linux, whatever the processor is called", () => {

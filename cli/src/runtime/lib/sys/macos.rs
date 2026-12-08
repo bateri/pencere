@@ -589,15 +589,13 @@ impl Machine for Mac {
             for (sum, value) in total.iter_mut().zip([user, system, idle, nice]) {
                 *sum += value;
             }
-            // Only an Intel Mac says its frequency.
-            let megahertz = sysctl_into::<u64>(c"hw.cpufrequency").map(|hertz| hertz as f64 / 1e6);
+            // A Mac with Apple silicon does not say its cores' frequency.
             cores.push(
                 Rec::new()
                     .put("user", user)
                     .put("system", system)
                     .put("idle", idle)
                     .put("other", nice)
-                    .maybe("frequency", megahertz)
                     .done(),
             );
         }

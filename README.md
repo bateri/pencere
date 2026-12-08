@@ -7,8 +7,8 @@ a grid of characters.
 
 ## Install
 
-The `pencere` command makes, runs and packs an app. It installs with one line, on macOS and Linux
-([how, and more](cli/README.md#install)).
+The `pencere` command makes, runs and packs an app. It installs with one line, on a Mac with Apple
+silicon and on Linux ([how, and more](cli/README.md#install)).
 
 A program in TypeScript or Rust takes the library instead:
 

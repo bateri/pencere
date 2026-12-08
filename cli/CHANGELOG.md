@@ -6,6 +6,10 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ## [Unreleased]
 
+### Removed
+
+- **No file for an Intel Mac.** A release has the command for Macs with Apple silicon and for Linux; `pencere build --target` and `pencere dist` name no Intel Mac target, and `install.sh` says so on an Intel Mac. `sys.cpu()` no longer reads a core's frequency on a Mac.
+
 ## [0.5.0] - 2026-12-08
 
 ### Changed

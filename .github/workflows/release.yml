@@ -6,8 +6,8 @@
 #   each checked. A commit that prepared nothing ends here.
 # - gate: the result of the gate's own run of the commit to release (check.yml, started by the same
 #   push), waited for so that nothing is tagged before it is green. It is not run a second time.
-# - meanwhile, not after it: the packages of each line are checked, and the command's eight
-#   executables (it and the runner of tests, for four targets) are built on a runner of their system
+# - meanwhile, not after it: the packages of each line are checked, and the command's six
+#   executables (it and the runner of tests, for three targets) are built on a runner of their system
 #   and architecture and tried; once the gate is green they are summed and attested (provenance).
 # - each line is tagged (`<line>-v<version>`) and its GitHub release written as a draft, with the
 #   changelog section as its notes and, for the command, the files.
@@ -182,10 +182,9 @@ jobs:
       - run: node tools/release.mjs package crates
 
   # The command's executables, each on a runner of its own system and architecture (no emulation).
-  # The Linux ones are built in the image of tools/linux/Dockerfile, the macOS ones by one
-  # compiler for both targets, with the toolchain the gate runs with. Each is tried where its
-  # runner can run it (tools/dist.sh): the log of the macOS job says whether the Intel executable
-  # could be run. Nothing is taken from a cache: what is released is built from nothing.
+  # The Linux ones are built in the image of tools/linux/Dockerfile, the macOS one (Apple silicon:
+  # there is none for an Intel Mac) with the toolchain the gate runs with. Each is tried on its
+  # runner (tools/dist.sh). Nothing is taken from a cache: what is released is built from nothing.
   build:
     needs: plan
     if: needs.plan.outputs.cli == 'true'
@@ -215,7 +214,7 @@ jobs:
           cache: npm
       - run: npm ci
       - if: matrix.name == 'macos'
-        run: rustup toolchain install 1.99 --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin
+        run: rustup toolchain install 1.99 --profile minimal --target aarch64-apple-darwin
       - env:
           DIST_NATIVE: "1"
         run: make ${{ matrix.make }}
@@ -225,7 +224,7 @@ jobs:
           path: dist/pencere-*
           if-no-files-found: error
 
-  # The eight executables together: SHA256SUMS, a check of all of it (the system and processor each
+  # The six executables together: SHA256SUMS, a check of all of it (the system and processor each
   # name says, the sums), and for a release the attestation of what was built here. The files are
   # kept as a workflow artifact, for the draft and for a rehearsal. An attestation is public, so it
   # waits for the gate (which a rehearsal skips: `always()`, as GitHub skips a job after a skipped

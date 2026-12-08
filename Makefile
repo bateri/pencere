@@ -223,14 +223,15 @@ check-linux:
 		sh -c 'printf "%s\n" "#!/bin/sh" "shift 2" "exec sha256sum \"\$$@\"" >/usr/local/bin/shasum && chmod +x /usr/local/bin/shasum && \
 			cargo test --locked -p pencere-cli && cargo test --locked -p pencere-cli --no-default-features'
 
-# The executables of the `pencere` command, for the four targets (macOS on Apple silicon and Intel,
-# Linux musl on arm64 and x86_64), in dist/ with SHA256SUMS: what a release of the command carries,
-# and what `pencere build --target` fetches. `make dist` is the rehearsal of a release, on this
-# machine: the Linux ones are built in Docker (tools/linux), the macOS ones here; each is run where
-# this machine can run it, and the example app is made with it and run against the stand-in
-# terminal (tools/dist.sh is the how). It is not what is released: the release workflow builds the
-# files that are, one runner for each system, with `dist-linux`, `dist-macos` and `dist-sums`.
-# Needs Docker and the Apple targets of rustup's toolchain (`rustup target add x86_64-apple-darwin`).
+# The executables of the `pencere` command, for the three targets (macOS on Apple silicon — there is
+# none for an Intel Mac — and Linux musl on arm64 and x86_64), in dist/ with SHA256SUMS: what a
+# release of the command carries, and what `pencere build --target` fetches. `make dist` is the
+# rehearsal of a release, on this machine: the Linux ones are built in Docker (tools/linux), the
+# macOS one here; each is run where this machine can run it, and the example app is made with it
+# and run against the stand-in terminal (tools/dist.sh is the how). It is not what is released: the
+# release workflow builds the files that are, one runner for each system, with `dist-linux`,
+# `dist-macos` and `dist-sums`.
+# Needs Docker and rustup's toolchain, on Apple silicon.
 DIST_VERSION = $(shell sed -n 's/^version = "\(.*\)"/\1/p' cli/Cargo.toml | head -n 1)
 DIST_DOCKERFILE = tools/linux/Dockerfile
 DIST_RUST = $(shell sed -n 's/^FROM rust:\([0-9]*\.[0-9]*\)-.*/\1/p' $(DIST_DOCKERFILE))
@@ -246,9 +247,9 @@ dist:
 	$(DIST_ENV) tools/dist.sh
 
 # The parts of `dist` that the release workflow runs, each on the machine that suits it: one Linux
-# executable (ARCH=x86_64 or aarch64) in a container of that architecture, the two macOS ones
+# executable (ARCH=x86_64 or aarch64) in a container of that architecture, the macOS one
 # (DIST_TOOLCHAIN names the rustup toolchain; the workflow's is the one the gate runs with), and
-# SHA256SUMS once the eight are in dist/.
+# SHA256SUMS once the six are in dist/.
 dist-linux:
 	@test -n "$(ARCH)" || { echo "usage: make dist-linux ARCH=<x86_64|aarch64>"; exit 2; }
 	$(DIST_ENV) tools/dist.sh linux $(ARCH)
@@ -259,7 +260,7 @@ dist-macos:
 dist-sums:
 	$(DIST_ENV) tools/dist.sh sums
 
-# The runner of one target (TARGET, one of the four above), built from this checkout into OUT
+# The runner of one target (TARGET, one of the three above), built from this checkout into OUT
 # (target/runners/pencere-<target>), for an app built with a pencere that has no release:
 # `pencere build --target TARGET --runner OUT`. It is built and checked as the executable of a
 # release is (Linux in Docker, macOS on Apple silicon), without the rest of a release. KIND=no-terminal

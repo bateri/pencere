@@ -31,7 +31,8 @@ fn word(bytes: &[u8], at: usize) -> Option<u32> {
 }
 
 /// Whether the executable is a 64-bit Mach-O for 64-bit Arm: the one `libsui` writes a load command
-/// into. (An Intel one gets the app at its end, and needs no room.)
+/// into. (There is no runner for an Intel Mac; a Mach-O of another processor, one built from a
+/// checkout on an Intel Mac, gets the app at its end, and needs no room.)
 pub fn is_arm_64(runner: &[u8]) -> bool {
     runner.get(..4) == Some(&MAGIC_64[..]) && word(runner, 4) == Some(CPU_TYPE_ARM_64)
 }

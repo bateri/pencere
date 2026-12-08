@@ -95,12 +95,8 @@ export const LINES = {
     // copied into every app, must not.
     companions: ["pencere-test"],
     entries: ["src/main.rs"],
-    targets: [
-      "aarch64-apple-darwin",
-      "x86_64-apple-darwin",
-      "aarch64-unknown-linux-musl",
-      "x86_64-unknown-linux-musl",
-    ],
+    // Macs with Apple silicon and Linux: there is no file for an Intel Mac.
+    targets: ["aarch64-apple-darwin", "aarch64-unknown-linux-musl", "x86_64-unknown-linux-musl"],
     // The TypeScript `@pencere/cli` and the generator `create-pencere`, which the command replaces.
     retired: {
       "@pencere/cli":
