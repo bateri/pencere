@@ -25,10 +25,13 @@ The specification is dated by hand (see [The specification](#the-specification))
    `main`, directly or through a pull request.
 2. The release workflow (`release.yml`) runs on the push. It finds each line whose version has no
    tag yet; a commit that moved no version ends here.
-3. It runs the gate (`check.yml`) on that commit itself, and only when the gate is green goes on.
-   For each line it checks the version and changelog, checks the package (`npm pack`,
-   `cargo publish --dry-run`) or builds the eight executables with their `SHA256SUMS` and
-   provenance, then pushes the tag and writes a **draft** GitHub release.
+3. The gate of the release is the gate's own run of that push (`check.yml`): the workflow waits for
+   its result and does not run it a second time. Meanwhile, for each line, it checks the version
+   and changelog and checks the package (`npm pack`, `cargo publish --dry-run`) or builds the eight
+   executables, so that a package it would refuse is known in minutes. Only when the gate is green
+   does it sum and attest the executables (provenance), push the tag and write a **draft** GitHub
+   release. A gate that failed by chance is run again in its own run (**Re-run failed jobs**), and
+   then the release run's failed jobs.
 4. The run waits in the `release` environment. GitHub notifies the reviewers; one of them opens
    the run and chooses **Review deployments → Approve**. Only then is anything published: npm and
    crates.io through trusted publishing (no tokens), and the command's draft made public as
@@ -38,15 +41,15 @@ Check it afterwards: `npm view @pencere/sdk version`, `cargo info pencere@<versi
 `gh release view cli-v<version>`.
 
 The workflow is started by the push, not by the end of the gate's own run (`workflow_run`):
-crates.io refuses trusted publishing to a run started that way. A test of the release tools holds
-the workflow to it.
+crates.io refuses trusted publishing to a run started that way. So it waits for that run instead,
+and a test of the release tools holds the workflow to both.
 
 **If something fails.** Before the tag, nothing is public: fix it and push again. A tag is never
 moved; a broken release is followed by a new version. A release that stopped after its tag is
 finished by running the workflow by hand on `main` (**Run workflow**, or
 `gh workflow run release.yml -f line=<line>`), one line at a time; what is published already is
 skipped. If `main` has gone on since the tag, the run finishes the release from the tag's commit:
-it runs the gate there, and checks, builds and publishes what was tagged.
+it waits for the gate's run of that commit, and checks, builds and publishes what was tagged.
 
 **Trying it.** `make rehearse LINE=<line>` runs the checks of a prepared line on any branch.
 `make dist` builds the eight executables locally. **Run workflow** with **rehearse** builds on any

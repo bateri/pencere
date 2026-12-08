@@ -9,7 +9,7 @@
 //                              anything, on any branch
 //
 // In the release workflow (.github/workflows/release.yml), which runs on every push to main (and
-// runs the gate itself before it releases anything), or when it is started by hand:
+// waits for the gate's run of that push before it tags anything), or when it is started by hand:
 //
 //   plan [<line>]              the lines whose version has no tag yet (or the one named, which may be
 //                              tagged already, on this commit or an earlier one of main, to finish its

@@ -144,15 +144,30 @@ describe("the repository's lines", () => {
       expect(job, job.split(":")[0]).toMatch(/^ {4}if: >-\n {6}always\(\) && /m);
     }
     // crates.io refuses trusted publishing to a run that another run's end started: the release
-    // is started by the push, and runs the gate itself before anything is tagged.
+    // is started by the push, and waits for the gate's run of the same push before anything is
+    // tagged, running none of it a second time.
     expect(workflow).not.toMatch(/^ {2}workflow_run:/m);
     expect(workflow).toMatch(/^on:\n {2}push:\n {4}branches: \[main\]$/m);
     const gate = jobs.find((job) => job.startsWith("gate:"));
-    expect(gate).toMatch(/^ {4}uses: \.\/\.github\/workflows\/check\.yml$/m);
-    expect(text(repo, ".github/workflows/check.yml")).toMatch(/^ {2}workflow_call:$/m);
-    for (const name of ["npm", "crates", "build", "draft"]) {
+    expect(gate).not.toMatch(/^ {4}uses:/m);
+    expect(gate).toMatch(
+      /gh run list --workflow check\.yml --branch main --event push --commit "\$SHA"/,
+    );
+    const check = text(repo, ".github/workflows/check.yml");
+    expect(check).not.toMatch(/^ {2}workflow_call:/m);
+    expect(check).toMatch(/^on:\n {2}push:\n {4}branches: \[main\]$/m);
+    // A concurrency group of main's branch cancels a run still waiting when the next push comes,
+    // and with it the gate of a release.
+    expect(check).toMatch(/^ {2}group: check-.*github\.sha/m);
+    // The packages and the executables do not wait for the gate; what is public does.
+    for (const name of ["npm", "crates", "build"]) {
+      const job = jobs.find((each) => each.startsWith(`${name}:`));
+      expect(job, name).toMatch(/^ {4}needs: plan$/m);
+    }
+    for (const name of ["files", "draft"]) {
       const job = jobs.find((each) => each.startsWith(`${name}:`));
       expect(job, name).toMatch(/^ {4}needs: \[plan, gate\b/m);
+      expect(job, name).toMatch(/needs\.gate\.result == 'success'/);
     }
     const makefile = text(repo, "Makefile");
     for (const verb of ["release-prepare", "rehearse"]) {

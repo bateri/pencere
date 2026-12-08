@@ -274,8 +274,9 @@ runner:
 
 # Releasing a line (RELEASING.md). LINE is one of the lines in tools/lines.mjs: sdk-typescript
 # (@pencere/sdk), crates (the eight crates, one version) or cli (the pencere command). A release is
-# the commit of release-prepare, pushed to main: the release workflow tags, builds and drafts it
-# once the gate is green, and publishes it when a maintainer approves.
+# the commit of release-prepare, pushed to main: the release workflow checks and builds it while the
+# gate's run of that push goes on, tags and drafts it once that run is green, and publishes it when
+# a maintainer approves.
 #
 # release-prepare sets the version(s) and dates the changelog(s); nothing is committed.
 release-prepare:
