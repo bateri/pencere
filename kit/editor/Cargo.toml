@@ -11,7 +11,7 @@ keywords = ["terminal", "pencere", "editor", "text"]
 categories = ["gui", "text-editors"]
 # The tests (`tests/`) and the examples they run (`fixtures/`) are the repository's.
 include = [
-    "src/**", "Cargo.toml", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE",
+    "src/**", "!src/**/*_tests.rs", "Cargo.toml", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE",
 ]
 
 [dependencies]
