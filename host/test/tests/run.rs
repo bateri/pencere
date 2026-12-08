@@ -1782,15 +1782,20 @@ fn the_page_of_a_cargo_package_is_tested_with_the_program_it_builds_on_a_pty() {
         .expect("the checkout");
     let app = App::new("package", &[]);
     let _ = std::fs::remove_file(app.dir.join("src/program/app.lua"));
-    app.write(
-        "Cargo.toml",
-        &include_str!("../../../cli/templates/rust/Cargo.toml.tmpl")
-            .replace("{{name}}", "package-app")
-            .replace(
-                "pencere = \"0.5\"",
-                &format!("pencere = {{ path = {:?} }}", root.join("program")),
-            ),
-    );
+    // The library, at whatever version the template asks for, is this checkout's.
+    let library = format!("pencere = {{ path = {:?} }}", root.join("program"));
+    let manifest: Vec<String> = include_str!("../../../cli/templates/rust/Cargo.toml.tmpl")
+        .replace("{{name}}", "package-app")
+        .lines()
+        .map(|line| {
+            if line.starts_with("pencere = \"") {
+                library.clone()
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    app.write("Cargo.toml", &(manifest.join("\n") + "\n"));
     app.write(
         "build.rs",
         include_str!("../../../cli/templates/rust/build.rs"),

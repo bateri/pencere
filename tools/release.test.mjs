@@ -64,6 +64,26 @@ describe("the repository's lines", () => {
     );
   });
 
+  it("have the templates of pencere new ask for the version each line is at", () => {
+    const at = {
+      "sdk-typescript": json(repo, LINES["sdk-typescript"].dir, "package.json").version,
+      crates: crateVersion(repo, LINES.crates.members[0].dir),
+    };
+    const lines = Object.entries(LINES).filter(([, line]) => line.pins !== undefined);
+    expect(lines.map(([id]) => id).sort()).toEqual(Object.keys(at).sort());
+    for (const [id, line] of lines) {
+      const want = line.pins[0].form === "minor" ? at[id].split(".").slice(0, 2).join(".") : at[id];
+      for (const pin of line.pins) {
+        const asked = text(repo, pin.file)
+          .split(pin.before)
+          .slice(1)
+          .map((rest) => rest.slice(0, rest.indexOf('"')));
+        expect(asked.length, pin.file).toBeGreaterThan(0);
+        for (const version of asked) expect(version, pin.file).toBe(want);
+      }
+    }
+  });
+
   it("have the lockfile record each crate at the version of its manifest", () => {
     for (const pkg of cargoPackages) {
       const entry = new RegExp(`^name = "${pkg.name}"\\nversion = "([^"]+)"$`, "m").exec(
@@ -203,6 +223,23 @@ describe("release.mjs prepare", () => {
     // The other lines are not moved with it.
     expect(crateVersion(root, "host/rust")).toBe("0.1.0");
     expect(text(root, "host/rust/CHANGELOG.md")).not.toContain("0.2.0");
+  });
+
+  it("moves what the projects of pencere new ask for with the version of their line", () => {
+    const root = fixture();
+    const sdk = release(root, "prepare", "sdk-typescript", "0.3.0");
+    expect(sdk.status).toBe(0);
+    expect(json(root, "cli/templates/ts/deno.json").imports["@pencere/sdk"]).toBe(
+      "npm:@pencere/sdk@^0.3.0",
+    );
+    expect(sdk.out).toContain("cli/templates/ts/deno.json: new projects ask for 0.3.0");
+    // The Rust template is the crates' and is not moved with the SDK; then it is, both of its pins,
+    // to the minor version Cargo takes any patch of.
+    expect(text(root, "cli/templates/rust/Cargo.toml.tmpl")).toContain('pencere = "0.1"');
+    expect(release(root, "prepare", "crates", "0.4.2").status).toBe(0);
+    const rust = text(root, "cli/templates/rust/Cargo.toml.tmpl");
+    expect(rust.match(/^pencere = "0\.4"$/gm)).toHaveLength(2);
+    expect(rust).toContain('serde_json = "1"');
   });
 
   describe("of the crates", () => {

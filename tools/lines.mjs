@@ -16,7 +16,11 @@
  *   `companions`, built beside it. `dir` holds its crate.
  *
  * `title` is what a release commit names (`Release <title> <version>`). `retired` are the npm
- * packages a line replaces, each with the message `npm deprecate` gives it.
+ * packages a line replaces, each with the message `npm deprecate` gives it. `pins` are the places
+ * the projects `pencere new` makes ask for the line, each the text written before the version in
+ * `file` (the version ends at the next `"`) and its `form`: `minor` is `x.y` (Cargo's "0.5" takes
+ * any 0.5.z), `full` is the version. `make release-prepare` moves them with the version, and a
+ * release of a version they do not ask for is refused, so that a new project builds against it.
  */
 export const LINES = {
   "sdk-typescript": {
@@ -25,10 +29,12 @@ export const LINES = {
     name: "@pencere/sdk",
     title: "@pencere/sdk",
     entries: ["dist/index.js", "dist/index.d.ts"],
+    pins: [{ file: "cli/templates/ts/deno.json", before: '"npm:@pencere/sdk@^', form: "full" }],
   },
   crates: {
     kind: "crates",
     title: "the pencere crates",
+    pins: [{ file: "cli/templates/rust/Cargo.toml.tmpl", before: 'pencere = "', form: "minor" }],
     members: [
       {
         dir: "wire",

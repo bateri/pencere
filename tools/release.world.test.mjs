@@ -239,6 +239,21 @@ describe("release.mjs rehearse", () => {
     expect(w.git("tag", "--list")).toBe("");
   });
 
+  it("refuses a version the projects of pencere new do not ask for", () => {
+    const w = world();
+    write(w.root, "cli/templates/ts/deno.json", {
+      imports: { "@pencere/sdk": "npm:@pencere/sdk@^0.0.9" },
+    });
+    const sdk = w.run("rehearse", "sdk-typescript");
+    expect(sdk.status).toBe(1);
+    expect(sdk.err).toContain("cli/templates/ts/deno.json asks for 0.0.9, not 0.1.0");
+    write(w.root, "cli/templates/rust/Cargo.toml.tmpl", '[dependencies]\npencere = "0.0"\n');
+    const crates = w.run("rehearse", "crates");
+    expect(crates.status).toBe(1);
+    expect(crates.err).toContain("cli/templates/rust/Cargo.toml.tmpl asks for 0.0, not 0.1");
+    expect(dryRuns(w)).toEqual([]);
+  });
+
   it("still refuses what is wrong with the line itself", () => {
     const w = world();
     write(w.root, "cli/CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n- more\n");

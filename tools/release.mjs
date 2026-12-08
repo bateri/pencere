@@ -339,10 +339,12 @@ function prepare(name, version) {
   }
   const moved = lockstep ? moveRequirements(line, version) : [];
   if (line.kind !== "npm") updateLockfiles();
+  const pins = movePins(line, version);
 
   console.log(`${line.title} ${highest} -> ${version}`);
   for (const file of moved)
     console.log(`${file}: the requirements of the crates moved to ${version}`);
+  for (const file of pins) console.log(`${file}: new projects ask for ${version}`);
   console.log(
     `next: review, commit ("Release ${line.title} ${version}") and push to main: the release workflow takes it from there`,
   );
@@ -375,7 +377,48 @@ function lineChecks(line) {
   if (last !== undefined && compare(version, last) <= 0) {
     refuse(`${version} is not after ${last}, the line's last release`);
   }
+  for (const pin of line.pins ?? []) {
+    const want = pinned(pin, version);
+    for (const asked of pinsIn(pin)) {
+      if (asked !== want) {
+        refuse(
+          `${pin.file} asks for ${asked}, not ${want}: a project pencere new makes would not build against ${line.title} ${version} (make release-prepare moves it)`,
+        );
+      }
+    }
+  }
   return { version, tag };
+}
+
+/** What a pin of the projects `pencere new` makes says for a version (tools/lines.mjs, `pins`). */
+const pinned = (pin, version) =>
+  pin.form === "minor" ? version.split(".").slice(0, 2).join(".") : version;
+
+/** The pattern of a pin in its file: what is written before the version, and the version. */
+const pinPattern = (pin) =>
+  new RegExp(`${pin.before.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^"\n]*)"`, "g");
+
+/** The versions a pin's file asks for; a file that asks for none is refused. */
+function pinsIn(pin) {
+  const found = [...readFileSync(join(root, pin.file), "utf8").matchAll(pinPattern(pin))];
+  if (found.length === 0) refuse(`${pin.file} asks for no version after ${pin.before}`);
+  return found.map((match) => match[1]);
+}
+
+/** Moves the pins of the line to the version; the files it changed. */
+function movePins(line, version) {
+  const moved = [];
+  for (const pin of line.pins ?? []) {
+    pinsIn(pin);
+    const path = join(root, pin.file);
+    const text = readFileSync(path, "utf8");
+    const now = text.replace(pinPattern(pin), `${pin.before}${pinned(pin, version)}"`);
+    if (now !== text) {
+      writeFileSync(path, now);
+      moved.push(pin.file);
+    }
+  }
+  return moved;
 }
 
 const tagExists = (tag) =>

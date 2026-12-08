@@ -21,7 +21,8 @@ The specification is dated by hand (see [The specification](#the-specification))
 ## A release
 
 1. `make release-prepare LINE=<line> VERSION=<x.y.z>` sets the version in the manifests and
-   lockfiles and dates the changelog(s). Commit it as `Release <line> <version>` and push it to
+   lockfiles, moves the version the projects of `pencere new` ask for (`cli/templates`, the line's
+   `pins` in `tools/lines.mjs`) and dates the changelog(s). Commit it as `Release <line> <version>` and push it to
    `main`, directly or through a pull request.
 2. The release workflow (`release.yml`) runs on the push. It finds each line whose version has no
    tag yet; a commit that moved no version ends here.
@@ -59,6 +60,7 @@ branch and publishes nothing.
 
 - a version that is not after the last tag, or manifests that disagree with the changelog;
 - a non-empty `## [Unreleased]`, or an empty release section;
+- a template of `pencere new` that does not ask for the version (a project it makes would not build);
 - a commit whose gate is not green, or a tag on a commit that is not one of `main`'s;
 - a package missing `LICENSE`, `NOTICE`, `README.md` or `CHANGELOG.md`, or one that carries tests
   or build output; a crate missing crates.io metadata;

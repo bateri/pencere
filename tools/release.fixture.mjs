@@ -130,6 +130,15 @@ export function fixture({ programVersion = "0.2.0" } = {}) {
     pencere: "../../program",
   });
   crate("program", "pencere", programVersion, { "pencere-wire": "../wire" });
+  // What the projects `pencere new` makes ask for (the lines' `pins`), at the crates' first version.
+  write(
+    root,
+    "cli/templates/rust/Cargo.toml.tmpl",
+    '[package]\nname = "{{name}}"\nversion = "0.1.0"\n\n[dependencies]\npencere = "0.1"\nserde_json = "1"\n\n[build-dependencies]\npencere = "0.1"\n',
+  );
+  write(root, "cli/templates/ts/deno.json", {
+    imports: { "@pencere/sdk": "npm:@pencere/sdk@^0.1.0" },
+  });
   crate("cli", "pencere-cli", "0.1.0", {
     pencere: "../program",
     "pencere-wire": "../wire",
