@@ -6,6 +6,43 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
+### Changed
+
+- **A failure of the machine is a table with a code.** `fs.read` of nothing raises `{ code = "not-found", message =, path = }` (`tostring` is the message), as `process.spawn`, `json.decode` (with `at`) and `regex.new` do; every function that raises one is told in the reference. An app's own is made with `pencere.failure(code, message[, fields])`.
+- **An option a function does not know, and an argument too many, are an error** that names the key or the function and the line: `serve{ titel = "x" }`. The module and its tables are frozen.
+- **`time.sleep`, `process.run`, `serve` and `files.receive` can be cancelled**: a program a cancelled task was running is sent `TERM` and then `KILL`, a view is closed, a file being received is given up and its part removed. `exit` ends the app after what is pending has ended, as returning from the script does. A pattern from `regex.new` is a table of methods (`pattern:find`).
+- **`time.parse`, `time.iso` and `time.offset`, and `timer:reset`**: `time.parse` reads RFC 3339 and ISO 8601 (the compact and date-only forms, `T` or a space, `Z` or an offset, even `2026-10-25 13:57:05 +0300 +03` as `docker ps` writes it); `time.iso` writes it back, in UTC or in the machine's zone, with up to nine digits of a second. `timer:reset([seconds])` makes a timer wait again.
+- **`json` keeps what a program needs of a file**: `json.decode(text, { null, ordered, comments })` (a `null` in a list is always `json.null`; `ordered` remembers the order of an object's members, which `json.encode` and the new `json.keys` keep; `comments` reads `//` and `/* */`), `json.encode(value, { indent, sort })` and `json.lines(text)` for one value to a line.
+- **`text` and `regex` do what a search box needs**: `text.lower`, `upper`, `trim`, `lines`, `width` and `sort_key`, `text.valid` says how much of a text is valid, and a pattern has `:match` (with its groups), `:matches`, `:lines`, `:replace` and `:split`, and the flags `multi_line` and `dot_all`.
+- **`process` has what a program that starts programs needs**: `stdin`, `stdout` and `stderr` modes (`"pipe"`, `"raw"`, `"lines"`, `"discard"`, `"inherit"`, and `stderr = "stdout"`), `clear_env` and `unset`, `timeout` and `overflow = "cut"` for `process.spawn` too, and a child with `write`, `close`, `read` and `wait` (a program that says more than the app reads waits to say it). Any number of programs may run at once. `process.which`, `process.quote`, `process.pid`, `process.exe`, `process.signal` (with `started`, so a number taken again by another program is not signalled), `process.priority` and `process.on_signal` (a second signal of the kind ends the app at once; one that ended a served view calls the function too) are new.
+- **`fs` copies, moves, walks, opens, locks and trashes**: `fs.copy` and `fs.move` (a part beside the place, links as links, modes and times kept, `progress`, `inside` for a folder into itself, a move across file systems copies and then removes and stopped halfway leaves the source whole), `fs.walk` (`depth`, `ignore`, `hidden`, `follow`, batches to `on_entries`, folders it cannot read in `skipped`), `fs.open` (a file whose `read`, `read_line`, `write`, `seek`, `truncate`, `sync`, `stat` and `close` wait), `fs.lock` (an advisory lock, `release`), and `fs.trash` and `fs.untrash` (the freedesktop trash on Linux, `~/.Trash` and `.Trashes` on a Mac).
+- **`fs.watch` tells of what the system dropped** as `{ kind = "lost" }`, and on Linux it no longer holds the changes of a tree that never goes quiet.
+- **Every function of `fs` that touches the disk waits**: it runs on a thread of its own, so a path that does not answer (a FIFO nobody writes to, a disk that hangs) holds the one task that asked and not the app, and `task.timeout` and cancelling leave it. A write that is cancelled before it is whole leaves the old file and no part.
+- **`json.encode(value, true)` is `json.encode(value, { indent = true })`**, and a pattern's, a handle's and a timer's wrong call is told at the app's line, not the library's.
+- **`process.run` waits for the program, not for what it left running** (`sh -c 'sleep 2 & echo started'` returns when the shell does), gives what the program wrote exactly (text made valid, one final line end taken off, none cut at a line's length), and says `not-found` or `denied` where the program cannot be started (a missing `cwd` names the folder). A wrong option is told before anything starts.
+- **`fs.rename` raises `exists` where the name is taken** unless it is given `replace = true`; before, it replaced it. `fs.write` writes under a part beside the place and renames it at the end, keeping the mode of what it replaces (`atomic = false` writes in place and keeps the inode). A link is listed as `kind = "link"` (`kind_at` says what it points at) and an entry has no `link` field; `fs.remove` takes a link and not what it points at; `fs.mkdir` of a name that is there is a failure only with `exclusive`.
+- **`sub:push` waits without holding the app**: while the terminal is behind, only the task that pushed waits, and the pushes of a subscription go in order. A topic's handler is a task that is cancelled when the subscription ends.
+- **`handoff` waits without holding the loop**, and gives `{ code, signal, view, reason }` (`view`: whether the view is shown again). It raises `unsupported` or `busy` where nothing ran. `close_view` asked in a call of the view is done after that call's answer has gone.
+- **A file is not received over one that is there**: `files.receive` raises `exists` unless `replace = true`; before, it replaced it.
+- **The lines a program says are given to `on_stdout` and `on_stderr` one at a time, in order**, each as a task of its own; while one is being handled the program's output is not read, so a program that says more than the app takes in waits in its pipe and does not fill the app's memory.
+- **`fs.remove(path, { recursive = true })`** in place of `fs.remove(path, true)`.
+- **`hash`, `base64`, `hex`, `random`, `gzip` and `url`**: `hash.sha512`, `hash.hmac`, `hash.new` (a digest of pieces) and `hash.file` (read off the loop); `base64.encode` and `decode` (the URL alphabet, with or without padding), `hex.encode` and `decode`, `random.bytes`, `hex` and `uuid`, `gzip.encode` and `decode` (from bytes or from a file, with a limit on what it makes), and `url.parse`, `encode`, `decode` and `query`.
+- **`path`, `os` and `app` say more of where the app is**: `path.stem`, `normalize`, `relative`, `is_absolute`, `expand` and `match`; `os.uid`, `gid`, `user`, `cores`, `page_size` and `clock_ticks`; `app.dir("config" | "data" | "cache" | "state", { make })` (the folder the XDG variable names, else the usual one under the home folder), `app.version` (what `pencere dist` was given) and `app.command()`.
+- **`args.parse{ options, commands, usage }`** reads the arguments of the app by a spec (long and short options, `--name=value`, `--`, commands) and answers a wrong line with the usage on the standard error and the status 2.
+- **`io.read_line` and `io.read` wait on the loop**: the task that asked is held and the app goes on with other work; `io.read_line(prompt, { secret = true })` keeps what is typed from the screen, `io.read(n)` gives what has come, and `io.size()` the rows and columns of the terminal. The prompt goes to the standard error.
+- **`print` goes to the standard error** where the app has no log, so it is not in what a filter writes to the next program of its pipeline.
+- **Paths, names, the environment and the arguments are bytes**: `fs.list` lists a name that is not text and `fs.read` reads it by that name. `text.to_wire` and `text.from_wire` carry such bytes through text.
+- **A timer, a watch and a child are tables**, and a timer and a watch have `:stop()` and `:active()` (`:cancel()` stays on a timer); `os.hostname()` and `os.username()` give nil where the system has none.
+- **`pencere dist` gives the program it asks what the release needs 30 seconds to say hello**, where it gave 5. The time starts when the program is started, and a Mac checks a program it has not seen before (one built a moment ago) when it is first started, which takes seconds on a busy machine: a program that says hello at once was taken for one that never would.
+- **`page:idle()` returns on a page that spins.** Before, a spinner made the test fail as `Restless`.
+- **`pencere dist --files` takes the program without a terminal too**: a directory may have
+  `<name>-no-terminal-<version>-<target>` beside `<name>-<version>-<target>`; `SHA256SUMS` names both
+  and `app.json` names the one without a terminal for a target that has it (the only file otherwise);
+  that file is the one `dist` starts to ask what the release needs.
+- **The README of a project `pencere new` makes is shorter**: it names the commands and links the command's README for what each does.
+
 ### Added
 
 - **`pencere.worker`**: `worker.start(module, { count })` loads a module of the app in an interpreter of its own, on a thread of its own (`count` of them, so that many calls run at once); `w:call(name, params, { progress })` runs one of its functions with `(params, job)` and waits for the answer, so a call that computes does not hold the app, and what the module holds stays between calls. Values cross as copies (a text is bytes; a function or a handle is refused). A call that is given up ends where it runs, at a wait or, for one that computes, at its next call or turn of a loop, and the worker goes on; `job:progress(value)` and `job.cancelled` tell the app how far it is and whether it was given up. The worker has the library but for `serve`, `files`, `handoff`, `close_view`, `host`, `process.on_signal` and the reading of the standard input.
@@ -53,68 +90,6 @@ All notable changes to the `pencere` command are recorded here. The format follo
   `unused_key(keys)` for a key the browser had no use for; `test.open({ browsers = false })` is a host
   that shows none.
 - **`get_by_label` in `pencere test`** finds a field by its label alone, where `get_by_field` takes its hint too.
-
-### Changed
-
-- **A failure of the machine is a table with a code.** `fs.read` of nothing raises `{ code = "not-found", message =, path = }` (`tostring` is the message), as `process.spawn`, `json.decode` (with `at`) and `regex.new` do; every function that raises one is told in the reference. An app's own is made with `pencere.failure(code, message[, fields])`.
-- **An option a function does not know, and an argument too many, are an error** that names the key or the function and the line: `serve{ titel = "x" }`. The module and its tables are frozen.
-- **`time.sleep`, `process.run`, `serve` and `files.receive` can be cancelled**: a program a cancelled task was running is sent `TERM` and then `KILL`, a view is closed, a file being received is given up and its part removed. `exit` ends the app after what is pending has ended, as returning from the script does. A pattern from `regex.new` is a table of methods (`pattern:find`).
-- **`time.parse`, `time.iso` and `time.offset`, and `timer:reset`**: `time.parse` reads RFC 3339 and ISO 8601 (the compact and date-only forms, `T` or a space, `Z` or an offset, even `2026-10-25 13:57:05 +0300 +03` as `docker ps` writes it); `time.iso` writes it back, in UTC or in the machine's zone, with up to nine digits of a second. `timer:reset([seconds])` makes a timer wait again.
-- **`json` keeps what a program needs of a file**: `json.decode(text, { null, ordered, comments })` (a `null` in a list is always `json.null`; `ordered` remembers the order of an object's members, which `json.encode` and the new `json.keys` keep; `comments` reads `//` and `/* */`), `json.encode(value, { indent, sort })` and `json.lines(text)` for one value to a line.
-- **`text` and `regex` do what a search box needs**: `text.lower`, `upper`, `trim`, `lines`, `width` and `sort_key`, `text.valid` says how much of a text is valid, and a pattern has `:match` (with its groups), `:matches`, `:lines`, `:replace` and `:split`, and the flags `multi_line` and `dot_all`.
-- **`process` has what a program that starts programs needs**: `stdin`, `stdout` and `stderr` modes (`"pipe"`, `"raw"`, `"lines"`, `"discard"`, `"inherit"`, and `stderr = "stdout"`), `clear_env` and `unset`, `timeout` and `overflow = "cut"` for `process.spawn` too, and a child with `write`, `close`, `read` and `wait` (a program that says more than the app reads waits to say it). Any number of programs may run at once. `process.which`, `process.quote`, `process.pid`, `process.exe`, `process.signal` (with `started`, so a number taken again by another program is not signalled), `process.priority` and `process.on_signal` (a second signal of the kind ends the app at once; one that ended a served view calls the function too) are new.
-- **`fs` copies, moves, walks, opens, locks and trashes**: `fs.copy` and `fs.move` (a part beside the place, links as links, modes and times kept, `progress`, `inside` for a folder into itself, a move across file systems copies and then removes and stopped halfway leaves the source whole), `fs.walk` (`depth`, `ignore`, `hidden`, `follow`, batches to `on_entries`, folders it cannot read in `skipped`), `fs.open` (a file whose `read`, `read_line`, `write`, `seek`, `truncate`, `sync`, `stat` and `close` wait), `fs.lock` (an advisory lock, `release`), and `fs.trash` and `fs.untrash` (the freedesktop trash on Linux, `~/.Trash` and `.Trashes` on a Mac).
-- **`fs.watch` tells of what the system dropped** as `{ kind = "lost" }`, and on Linux it no longer holds the changes of a tree that never goes quiet.
-- **Every function of `fs` that touches the disk waits**: it runs on a thread of its own, so a path that does not answer (a FIFO nobody writes to, a disk that hangs) holds the one task that asked and not the app, and `task.timeout` and cancelling leave it. A write that is cancelled before it is whole leaves the old file and no part.
-- **`json.encode(value, true)` is `json.encode(value, { indent = true })`**, and a pattern's, a handle's and a timer's wrong call is told at the app's line, not the library's.
-- **`process.run` waits for the program, not for what it left running** (`sh -c 'sleep 2 & echo started'` returns when the shell does), gives what the program wrote exactly (text made valid, one final line end taken off, none cut at a line's length), and says `not-found` or `denied` where the program cannot be started (a missing `cwd` names the folder). A wrong option is told before anything starts.
-- **`fs.rename` raises `exists` where the name is taken** unless it is given `replace = true`; before, it replaced it. `fs.write` writes under a part beside the place and renames it at the end, keeping the mode of what it replaces (`atomic = false` writes in place and keeps the inode). A link is listed as `kind = "link"` (`kind_at` says what it points at) and an entry has no `link` field; `fs.remove` takes a link and not what it points at; `fs.mkdir` of a name that is there is a failure only with `exclusive`.
-- **`sub:push` waits without holding the app**: while the terminal is behind, only the task that pushed waits, and the pushes of a subscription go in order. A topic's handler is a task that is cancelled when the subscription ends.
-- **`handoff` waits without holding the loop**, and gives `{ code, signal, view, reason }` (`view`: whether the view is shown again). It raises `unsupported` or `busy` where nothing ran. `close_view` asked in a call of the view is done after that call's answer has gone.
-- **A file is not received over one that is there**: `files.receive` raises `exists` unless `replace = true`; before, it replaced it.
-- **The lines a program says are given to `on_stdout` and `on_stderr` one at a time, in order**, each as a task of its own; while one is being handled the program's output is not read, so a program that says more than the app takes in waits in its pipe and does not fill the app's memory.
-- **`fs.remove(path, { recursive = true })`** in place of `fs.remove(path, true)`.
-- **`hash`, `base64`, `hex`, `random`, `gzip` and `url`**: `hash.sha512`, `hash.hmac`, `hash.new` (a digest of pieces) and `hash.file` (read off the loop); `base64.encode` and `decode` (the URL alphabet, with or without padding), `hex.encode` and `decode`, `random.bytes`, `hex` and `uuid`, `gzip.encode` and `decode` (from bytes or from a file, with a limit on what it makes), and `url.parse`, `encode`, `decode` and `query`.
-- **`path`, `os` and `app` say more of where the app is**: `path.stem`, `normalize`, `relative`, `is_absolute`, `expand` and `match`; `os.uid`, `gid`, `user`, `cores`, `page_size` and `clock_ticks`; `app.dir("config" | "data" | "cache" | "state", { make })` (the folder the XDG variable names, else the usual one under the home folder), `app.version` (what `pencere dist` was given) and `app.command()`.
-- **`args.parse{ options, commands, usage }`** reads the arguments of the app by a spec (long and short options, `--name=value`, `--`, commands) and answers a wrong line with the usage on the standard error and the status 2.
-- **`io.read_line` and `io.read` wait on the loop**: the task that asked is held and the app goes on with other work; `io.read_line(prompt, { secret = true })` keeps what is typed from the screen, `io.read(n)` gives what has come, and `io.size()` the rows and columns of the terminal. The prompt goes to the standard error.
-- **`print` goes to the standard error** where the app has no log, so it is not in what a filter writes to the next program of its pipeline.
-- **Paths, names, the environment and the arguments are bytes**: `fs.list` lists a name that is not text and `fs.read` reads it by that name. `text.to_wire` and `text.from_wire` carry such bytes through text.
-- **A timer, a watch and a child are tables**, and a timer and a watch have `:stop()` and `:active()` (`:cancel()` stays on a timer); `os.hostname()` and `os.username()` give nil where the system has none.
-- **`pencere dist` gives the program it asks what the release needs 30 seconds to say hello**, where it gave 5. The time starts when the program is started, and a Mac checks a program it has not seen before (one built a moment ago) when it is first started, which takes seconds on a busy machine: a program that says hello at once was taken for one that never would.
-- **`page:idle()` returns on a page that spins.** Before, a spinner made the test fail as `Restless`.
-- **`pencere dist --files` takes the program without a terminal too**: a directory may have
-  `<name>-no-terminal-<version>-<target>` beside `<name>-<version>-<target>`; `SHA256SUMS` names both
-  and `app.json` names the one without a terminal for a target that has it (the only file otherwise);
-  that file is the one `dist` starts to ask what the release needs.
-- **The README of a project `pencere new` makes is shorter**: it names the commands and links the command's README for what each does.
-
-### Fixed
-
-- **`test.open` in `pencere test` answers a call that waits for time.** While the page waits, the app's clock goes on to its next timer, so a handler that sleeps or has a `task.timeout` is answered in the test's time; a handler that waits for a worker is answered too.
-- **A time too far off is an error, not a crash.** `time.after(1e19, f)` and `time.every` raise a failure where the clock cannot say the moment.
-- **An app that waits for nothing but a file for the view goes on.** `files.attach` and the other `files.*` transfers hold the app until they are answered.
-- **`io.read_line` followed by `io.read_stdin` loses nothing.** What a line was read past is the first thing the reading is given.
-- **`regex` takes every Unicode class in both runners.** `\p{Greek}` works in the runner without a terminal too.
-- **A variable or an argument that is not text no longer stops the runner,** and a failure with an answer that nobody waits for (a timer's `error({ code = "x" })`) is told in the log.
-- **A field found by its label or role can be filled** in `pencere test`, not only one found by its id.
-- **`to_have_value` reads a field's text**, as Playwright's `toHaveValue` does.
-- **Calling an expectation with a dot fails** and says to use a colon: `expect(x):to_equal(y)`. So does a page's or a locator's.
-- **`pencere dist` works on a Linux machine with the GNU library**: it asks the app what it needs by
-  starting the app's Linux file for the machine's architecture, which runs there too, instead of
-  stopping with "there is no file for x86_64-unknown-linux-gnu".
-- **`page:menu()` gives an entry's `keys` as words** (`ctrl+shift+k`, as `page:press` takes them),
-  not as Rust prints them.
-- **`locator:all()` of a locator that was picked** with `nth`, `first` or `last` is that one, not
-  the first of what the locator names.
-- **`get_by_text` finds words in points at any `scale`**: the box of the words, and a press on them,
-  no longer drift where `scale` is not 1.
-- **`locator:drag_to` fails where either end is not reached by a press at its middle**, found by id
-  as well as by role.
-- **`pencere dev` leaves with 0 on a ⌃C pressed the moment it says it waits for a change**, not with the status of an interrupted process.
-- **`pencere dev` shows the view or runs the app again once for a save**, not twice when the save was caught half done; it reacts a quarter of a second later than before.
-
-### Added
 
 - **`pencere test` drives a drag out of the view and reads the text size**: `locator:drag_out(x, y)`
   presses on an element (found by its id) and moves to a point of the view; an element that says
@@ -164,6 +139,31 @@ All notable changes to the `pencere` command are recorded here. The format follo
 - **`pencere dist --opens file,folder`** says in `app.json` that the program takes the path of a
   file, of a folder or of both as its last argument, so that a terminal can offer it for the paths
   a person opens. Without the flag the member is not written and `app.json` is the file it was.
+
+### Fixed
+
+- **`test.open` in `pencere test` answers a call that waits for time.** While the page waits, the app's clock goes on to its next timer, so a handler that sleeps or has a `task.timeout` is answered in the test's time; a handler that waits for a worker is answered too.
+- **A time too far off is an error, not a crash.** `time.after(1e19, f)` and `time.every` raise a failure where the clock cannot say the moment.
+- **An app that waits for nothing but a file for the view goes on.** `files.attach` and the other `files.*` transfers hold the app until they are answered.
+- **`io.read_line` followed by `io.read_stdin` loses nothing.** What a line was read past is the first thing the reading is given.
+- **`regex` takes every Unicode class in both runners.** `\p{Greek}` works in the runner without a terminal too.
+- **A variable or an argument that is not text no longer stops the runner,** and a failure with an answer that nobody waits for (a timer's `error({ code = "x" })`) is told in the log.
+- **A field found by its label or role can be filled** in `pencere test`, not only one found by its id.
+- **`to_have_value` reads a field's text**, as Playwright's `toHaveValue` does.
+- **Calling an expectation with a dot fails** and says to use a colon: `expect(x):to_equal(y)`. So does a page's or a locator's.
+- **`pencere dist` works on a Linux machine with the GNU library**: it asks the app what it needs by
+  starting the app's Linux file for the machine's architecture, which runs there too, instead of
+  stopping with "there is no file for x86_64-unknown-linux-gnu".
+- **`page:menu()` gives an entry's `keys` as words** (`ctrl+shift+k`, as `page:press` takes them),
+  not as Rust prints them.
+- **`locator:all()` of a locator that was picked** with `nth`, `first` or `last` is that one, not
+  the first of what the locator names.
+- **`get_by_text` finds words in points at any `scale`**: the box of the words, and a press on them,
+  no longer drift where `scale` is not 1.
+- **`locator:drag_to` fails where either end is not reached by a press at its middle**, found by id
+  as well as by role.
+- **`pencere dev` leaves with 0 on a ⌃C pressed the moment it says it waits for a change**, not with the status of an interrupted process.
+- **`pencere dev` shows the view or runs the app again once for a save**, not twice when the save was caught half done; it reacts a quarter of a second later than before.
 
 ## [0.4.0] - 2026-11-03
 
