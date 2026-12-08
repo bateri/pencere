@@ -5,7 +5,9 @@
 #
 # It runs whatever the commit touched: the pages read the README, the specifications, the
 # packages' documents, the command's templates and the kit's library, so a change to any of them
-# is a change to the site.
+# is a change to the site. It also runs the two steps of the gate (`make check`) that read the
+# site, prettier on its files and the tests of its scripts: the gate (check.yml) does not run for a
+# change to the site alone. On any other push both workflows run them, a few seconds each.
 name: site
 
 on:
@@ -33,6 +35,15 @@ jobs:
         with:
           node-version-file: site/.node-version
           cache: npm
-          cache-dependency-path: site/package-lock.json
+          cache-dependency-path: |
+            site/package-lock.json
+            package-lock.json
       - run: npm ci
+      # The repository's own tools, from its root: prettier and vitest, at the versions the gate uses.
+      - run: npm ci
+        working-directory: .
+      - run: npx prettier --check site
+        working-directory: .
+      - run: npx vitest run --dir site
+        working-directory: .
       - run: npm run build

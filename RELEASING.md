@@ -32,7 +32,9 @@ The specification is dated by hand (see [The specification](#the-specification))
    executables, so that a package it would refuse is known in minutes. Only when the gate is green
    does it sum and attest the executables (provenance), push the tag and write a **draft** GitHub
    release. A gate that failed by chance is run again in its own run (**Re-run failed jobs**), and
-   then the release run's failed jobs.
+   then the release run's failed jobs. A push that changes only the site (`site/`) runs no gate, so
+   a release still untagged when one comes is finished by running its own release run again, on its
+   own commit.
 4. The run waits in the `release` environment. GitHub notifies the reviewers; one of them opens
    the run and chooses **Review deployments → Approve**. Only then is anything published: npm and
    crates.io through trusted publishing (no tokens), and the command's draft made public as

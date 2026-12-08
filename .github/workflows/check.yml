@@ -2,12 +2,20 @@
 # on the two systems the specification describes (Appendix B measures the tty of both). It is also
 # the gate of a release: the release workflow, started by the same push, waits for this run's
 # result before it tags anything, and runs none of it again.
+#
+# A push or pull request that changes nothing but the site (site/) does not run it: nothing outside
+# site/ reads it, and the two steps of the gate that do read it (prettier on its files and the tests
+# of its scripts) run in site.yml. GitHub judges a push by the whole of its diff, so a site commit
+# pushed with any other change runs the gate, and a release (whose commit moves versions) always
+# has one.
 name: check
 
 on:
   push:
     branches: [main]
+    paths-ignore: ["site/**"]
   pull_request:
+    paths-ignore: ["site/**"]
 
 permissions:
   contents: read

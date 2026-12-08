@@ -122,7 +122,7 @@ jobs:
           id=$(find_run)
           for _ in $(seq 20); do [ -n "$id" ] && break; sleep 15; id=$(find_run); done
           if [ -z "$id" ]; then
-            echo "::error::check.yml has no run of $SHA started by a push to main: that run is the gate of a release"
+            echo "::error::check.yml has no run of $SHA started by a push to main: that run is the gate of a release. A push that changed only site/ runs no gate; a release prepared before it is finished by running its own run again"
             exit 1
           fi
           echo "the gate: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"

@@ -199,6 +199,23 @@ describe("the repository's lines", () => {
     }
   });
 
+  it("leave the site out of the gate only where the site's workflow runs what of the gate reads it", () => {
+    const check = text(repo, ".github/workflows/check.yml");
+    // The push and the pull request each ignore the site and nothing more.
+    expect([...check.matchAll(/^ {4}paths(?:-ignore)?: (.*)$/gm)].map((m) => m[1])).toEqual([
+      '["site/**"]',
+      '["site/**"]',
+    ]);
+    const site = text(repo, ".github/workflows/site.yml");
+    expect(site).not.toMatch(/^ {4}paths(?:-ignore)?:/m);
+    // The two steps of `make check` that read the site, from the repository's root.
+    const makefile = text(repo, "Makefile");
+    expect(makefile).toContain("\tnpx prettier --check .\n");
+    expect(makefile).toContain("\tnpx vitest run --passWithNoTests\n");
+    expect(site).toMatch(/^ {6}- run: npx prettier --check site\n {8}working-directory: \.$/m);
+    expect(site).toMatch(/^ {6}- run: npx vitest run --dir site\n {8}working-directory: \.$/m);
+  });
+
   it("are the ones RELEASING.md names, with the commands it gives for the retired packages", () => {
     const releasing = text(repo, "RELEASING.md");
     for (const id of Object.keys(LINES)) expect(releasing, id).toContain(`${id}-v<x.y.z>`);
