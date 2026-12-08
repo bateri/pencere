@@ -554,7 +554,7 @@ Paste is the host's line (`paste = editor`):
 
 ### The components
 
-- `button`, `icon_button`, `toggle`, `badge`, `kbd`, `rule`, `banner`, `spinner`, `progress`; `input`, `segments`, `tabs`, `picker`; `modal`, `dialog`, `toasts`, `menu` (the host's), `editor_menu`, `popover`; `list`, `palette`, `completions`, `tree`, `grid`; `split`, `status`; `find_bar`. `ui.commands(list)` writes the page's commands once for the host, the palette and the help, and holds them while a modal is in front.
+- `button`, `icon_button`, `toggle`, `badge`, `kbd`, `rule`, `banner`, `spinner`, `progress`; `input`, `segments`, `tabs`, `picker`; `modal`, `dialog`, `toasts`, `menu` (the host's), `editor_menu`, `popover`; `list`, `palette`, `completions`, `tree`, `tiles`, `grid`; `split`, `status`; `find_bar`. `ui.commands(list)` writes the page's commands once for the host, the palette and the help, and holds them while a modal is in front.
 
 ### A field of text
 
@@ -591,6 +591,16 @@ A press of the right button on a tab, a row, a cell or a line of a tree is the a
 ### Keys, marks and sizes
 
 `list`, `tree`, `palette`, `picker` and `completions` take `key_map = { j = "down" }` for keys of their own, and a shortcut for keys held with a modifier (`["ctrl+n"] = "down"`). A list with `multi` says `mark { marked }`.
+
+### A range, a drag of rows and tiles
+
+Where a `list`, a `tree` or `tiles` has `multi`, a press with shift held marks the rows from the anchor to the one pressed, and only those: `mark { marked, key, how = "range" }`, `key` being the row the cursor is on now. The anchor is the row last pressed, marked with control or the space bar, or reached by a key with no shift; shift with a key that moves the cursor moves it on and marks the rows between. A press with no modifier marks and unmarks nothing, and a page that wants the marks gone clears `state.marks` itself. A page asks `pencere.has("ui.list.range")` first, and `pencere.has("ui.tree.multi")` for a tree.
+
+`drag = true` lets a row be dragged within the view, and a press on it still chooses it. `drop(item)` says whether a row takes what is dragged onto it (a tree's `item` is what its `item(key)` said, with its `key`): a row that does take it is drawn as it is while the pointer over it holds a drag (`look.dropping`, and `look.dragged` for the rows dragged), and a drag let go over one is `move { keys, target, copy }`: the keys of the rows dragged, in the list's order (all the rows marked where the one pressed is among them, itself alone otherwise), the key of the row it came down on, and `copy` where alt was held as the button came up. The escape key gives the drag up, and a row that is among those dragged takes nothing. A row with a `carry` is the system's drag from the moment the pointer leaves the view, as before ([Commands](commands.md#carrying)). A page asks `pencere.has("ui.list.drag")` first.
+
+Files dragged in from outside the view are over a row where `u:row_at(id, at)` gives its key (nil where the row takes no drop): the page writes it to `state.target` as it hears `files_over` (and clears it as it hears `files_left` or `files`), and the list draws the row as it draws one a drag in the view is over.
+
+`u:tiles(id, { items =, state =, tile =, tile_width =, tile_height =, gap =, pad = })` is a list's items laid out in lines that wrap to the width of the view, each tile `tile_width` by `tile_height` points (96 by 96) with `gap` points between them (8) and `pad` at the sides (8); as many stand in a line as the width holds, and the lines are built as they scroll into view. `tile(item, index, look)` makes what is in a tile (the item's `icon` over its `title` where the page has none). It has a list's `state { cursor, marks, anchor, target }`, `multi`, `drag`, `drop`, `carry`, `tip`, `enabled` and actions (`select`, `open`, `context`, `mark`, `move`). The arrow keys move a tile across or a line down, page up and down by the lines in view, home and end to the first and the last; shift marks the tiles between the anchor and the cursor. A screen reader reads a table of rows of cells. A page asks `pencere.has("ui.tiles")` first.
 
 A `list`'s `inset` is the room around its rows: above the first, below the last and on each side of the ground of every row. Its `radius` rounds the corners of that ground (the theme's `chip` by default where there is an inset). A list with no inset is as wide as it is and its rows are square, as those of a `tree` are. The `picker`, the `palette` and the `completions` keep the ground of the row chosen inside their card: their rows are inset on every side, and the corners of the ground are the card's less the inset. The words of a row of a `picker` or a `palette` start where the words of its field do. A row that a list draws on its own says its `icon` (a glyph's name), `title`, `detail` and `hint`.
 

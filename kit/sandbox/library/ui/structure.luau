@@ -66,6 +66,8 @@ end
 -- list's), right opens a folder and goes into it, left
 -- closes it and goes out of it, enter opens a file or toggles a folder. A folder that is `enabled = false` is neither
 -- opened nor closed. `guides` (the default) draws a line down each level of depth.
+-- `multi`, `drag` and `drop(item)` (the item as `item(key)` said it, with its `key`) are a list's, and the actions
+-- `mark` and `move` its own.
 -- `row(item, index, look)` makes what is in a row as a list's does, in place of the arrow, the guides and
 -- the words the tree draws (`item` is what `item(key)` said, with its `key`; `look` has `level` and
 -- `expanded` too), and `current` is the key of the item that is the page's current.
@@ -89,6 +91,15 @@ local Tree = core.component("tree", {
 		end
 		if props.indent ~= nil and (type(props.indent) ~= "number" or props.indent < 0) then
 			return "a tree's indent is the points each level of depth goes in (a number, none or more)"
+		end
+		if props.multi ~= nil and type(props.multi) ~= "boolean" then
+			return "a tree's multi is true or false: tree(id, { multi = true })"
+		end
+		if props.drag ~= nil and type(props.drag) ~= "boolean" then
+			return "a tree's drag is true or false: tree(id, { drag = true, drop = function(item) return item.folder end })"
+		end
+		if props.drop ~= nil and type(props.drop) ~= "function" then
+			return "a tree's drop is a function (item) that says whether a row takes what is dragged onto it"
 		end
 		return core.scrollbar_check(props, "a tree") or lists.content_width_check(props, "a tree")
 	end,
@@ -130,6 +141,13 @@ local Tree = core.component("tree", {
 			container_name = "Tree",
 			scrollbar = props.scrollbar,
 			content_width = props.content_width,
+			multi = props.multi,
+			drag = props.drag,
+			drop = props.drop ~= nil and function(row)
+				local item = table.clone(row.shown)
+				item.key = item.key or row.key
+				return props.drop(item)
+			end or nil,
 			current = props.current,
 			pad = props.pad,
 			inset = props.inset,
@@ -255,6 +273,10 @@ local Tree = core.component("tree", {
 			return true, { kind = "open", key = act.key, how = act.how, with = act.with }
 		elseif act.kind == "context" then
 			return true, { kind = "context", key = act.key, at = act.at }
+		elseif act.kind == "mark" then
+			return true, { kind = "mark", marked = act.marked, key = act.key, how = act.how }
+		elseif act.kind == "move" then
+			return true, { kind = "move", keys = act.keys, target = act.target, copy = act.copy }
 		end
 		return true
 	end,

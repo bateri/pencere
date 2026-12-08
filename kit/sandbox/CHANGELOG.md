@@ -6,6 +6,12 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ## [Unreleased]
 
+### Added
+
+- **A list and a tree mark a range**: with `multi`, shift with a press or an arrow key marks the rows from the anchor (`mark { marked, key, how = "range" }`); a tree takes `multi`.
+- **A list and a tree drag their rows**: `drag` and `drop(item)` make a row a source and a target, and a drop is `move { keys, target, copy }` (`copy` with alt held); `u:row_at` gives the row that files dragged in from outside are over.
+- **`u:tiles`**: tiles that wrap to the width of the view, with a list's keys, marks, drag and drop, and a `tile` function for what is in each.
+
 ## [0.5.0] - 2026-12-08
 
 ### Changed

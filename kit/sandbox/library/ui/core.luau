@@ -118,7 +118,8 @@ end
 --                                                     went down on it (`press` took it): at.x, at.y,
 --                                                     at.dx, at.dy from where it went down
 --   release(u, id, props, state, part, key, at)       that button came up
---   drop(u, id, props, state, dropped)                what was dragged off it was put down
+--   drop(u, id, props, state, dropped, event)         what was dragged off it was put down (`event`: the release, with the
+--                                                     modifiers held as it came up)
 --   key(u, id, props, state, event, part, key)        a key, while the keyboard is on it or in it
 --   text(u, id, props, state, part, key, event)       a field of it changed
 --   command(u, id, props, state, part, key, event)    a command it wrote was asked for
@@ -927,7 +928,7 @@ function Ctx:handle(event)
 		if dropped then
 			local mount = self:_owner(dropped.source)
 			if mount then
-				local reply, action = call(self, mount, "drop", dropped)
+				local reply, action = call(self, mount, "drop", dropped, event)
 				if reply ~= nil then
 					out.reply = merge(out.reply, reply)
 					out.taken = true

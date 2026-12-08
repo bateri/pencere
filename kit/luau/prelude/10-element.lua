@@ -1281,6 +1281,11 @@ local HAS = {
 	["ui.list.releases_edge"] = true, ["ui.tree.releases_edge"] = true,
 	["ui.palette.input_options"] = true, ["ui.picker.input_options"] = true,
 	["ui.dialog.input_options"] = true, ["ui.find_bar.input_options"] = true,
+	-- What the lists took for a page that moves files: a range of rows marked from an anchor (`ui.list.range`:
+	-- shift with the pointer and the arrow keys), rows dragged in the view and put down on another (`ui.list.drag`:
+	-- `drag`, `drop`, `move`), a tree that marks (`ui.tree.multi`, and takes `drag` and `drop`) and the tiles that
+	-- wrap to the width of the view (`ui.tiles`).
+	["ui.list.range"] = true, ["ui.list.drag"] = true, ["ui.tree.multi"] = true, ["ui.tiles"] = true,
 	-- The modules of the library that a page asks for before it requires them.
 	["library.query"] = true,
 	-- What the motion of an element took after the first kit, as `element.<method>` and

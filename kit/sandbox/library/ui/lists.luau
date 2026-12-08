@@ -96,6 +96,182 @@ local function first_selectable(items)
 end
 lists.first_selectable = first_selectable
 
+-- --- What is marked, marked in a range, and dragged ---------------------------------------------------------
+
+-- The keys marked, in the order of the rows the page has read (and those of rows it has not, after them).
+local function marked_in_order(props, state)
+	local marked, seen = {}, {}
+	for index = 1, count_of(props) do
+		local item = props.items[index]
+		if item ~= nil then
+			local key = key_of(props, item)
+			if state.marks[key] then
+				table.insert(marked, key)
+				seen[key] = true
+			end
+		end
+	end
+	for key in state.marks do
+		if not seen[key] then
+			table.insert(marked, key)
+		end
+	end
+	return marked
+end
+
+-- Marks the rows from the anchor (the row the cursor was on when the range began: `state.anchor`, or the
+-- cursor where there is none) to the place `to`, and only those, as a shift held with a press or a key does:
+-- a heading and a row that is `enabled = false` are not marked.
+local function mark_range(props, state, to)
+	local count = count_of(props)
+	local from = index_of(props, count, state.anchor) or index_of(props, count, state.cursor) or to
+	if state.anchor == nil or index_of(props, count, state.anchor) == nil then
+		local first = props.items[from]
+		state.anchor = first ~= nil and key_of(props, first) or nil
+	end
+	for key in state.marks do
+		state.marks[key] = nil
+	end
+	for index = math.min(from, to), math.max(from, to) do
+		local item = props.items[index]
+		if item ~= nil and selectable(item) and enabled(item) then
+			state.marks[key_of(props, item)] = true
+		end
+	end
+end
+
+-- The keys that a drag of the row `key` takes: the rows marked where it is one of them, and itself otherwise.
+local function dragged_keys(props, state, key)
+	if props.multi and state.marks[key] then
+		return marked_in_order(props, state)
+	end
+	return { key }
+end
+
+-- What came of a row put down on another, as `move { keys, target, copy }`: `copy` where the alt key was held as
+-- it came up; false (taken, nothing done) where the row it came down on takes no drop, or is one of those dragged.
+local function move_action(props, state, source, target, event)
+	local count = count_of(props)
+	local at = index_of(props, count, target)
+	local item = at and props.items[at]
+	if item == nil or props.drop == nil or not enabled(item) or not selectable(item) or not props.drop(item) then
+		return false
+	end
+	local keys = dragged_keys(props, state, source)
+	for _, key in keys do
+		if key == target then
+			return false
+		end
+	end
+	local mods = event and event.mods or {}
+	return true, { kind = "move", keys = keys, target = target, copy = mods.alt == true }
+end
+
+-- What a press on the row `key` (or the tile) does where it chooses, marks, opens or asks for a menu: the
+-- reply and the action. The shift key held marks the rows from the anchor to it (`multi`); command or control
+-- marks or unmarks it alone; either way the anchor is the row.
+local function press_on(props, state, key, event)
+	local mods = event.mods or {}
+	local at = index_of(props, count_of(props), key)
+	local item = at and props.items[at]
+	if event.button == "right" then
+		state.cursor = key
+		return true, { kind = "context", key = key, at = { x = event.x, y = event.y } }
+	elseif event.button ~= "left" then
+		return false
+	end
+	if (mods.command or mods.control) and props.multi and enabled(item) then
+		state.marks[key] = (not state.marks[key]) or nil
+		state.anchor = key
+		local marked = {}
+		for marked_key in state.marks do
+			table.insert(marked, marked_key)
+		end
+		return true, { kind = "mark", marked = marked }
+	end
+	if mods.shift and props.multi and at ~= nil and enabled(item) and selectable(item) then
+		mark_range(props, state, at)
+		state.cursor = key
+		return true, { kind = "mark", marked = marked_in_order(props, state), key = key, how = "range" }
+	end
+	state.cursor = key
+	state.anchor = key
+	if event.count == 2 and enabled(item) then
+		return true, { kind = "open", key = key, how = "pointer" }
+	end
+	-- The press is the choice, on the row chosen already too (where the cursor follows the pointer,
+	-- the row is chosen before the press comes, and a palette would pick only at a second press
+	-- otherwise).
+	return true, { kind = "select", key = key, how = "pointer" }
+end
+
+-- What a key that moved the cursor is, where `multi` and the
+-- shift key are held: the rows from the anchor to the cursor marked, as `mark { marked, key, how = "range" }`;
+-- and where no shift is held the anchor goes with the cursor.
+local function range_after(props, state, event, was)
+	if not props.multi or state.cursor == nil then
+		return nil
+	end
+	local mods = event.mods or {}
+	if not mods.shift then
+		state.anchor = state.cursor
+		return nil
+	end
+	state.anchor = state.anchor or was
+	local to = index_of(props, count_of(props), state.cursor)
+	if to == nil then
+		return nil
+	end
+	mark_range(props, state, to)
+	return { kind = "mark", marked = marked_in_order(props, state), key = state.cursor, how = "range" }
+end
+
+-- The mistake of a page's `drag` and `drop`, in words, or nil.
+local function drag_check(props, what)
+	if props.drag ~= nil and type(props.drag) ~= "boolean" then
+		return what .. "'s drag is true or false: " .. what .. "(id, { drag = true, drop = function(item) return item.folder end })"
+	end
+	if props.drop ~= nil and type(props.drop) ~= "function" then
+		return what .. "'s drop is a function (item) that says whether a row takes what is dragged onto it"
+	end
+	return nil
+end
+
+-- What the pointer drags where it is a drag of the rows of the list `id`: the set of the keys dragged, nil where it
+-- is not one (nothing is dragged, or it is another list's).
+local function dragged_of(u, id, props, state, part_name)
+	local dragging = props.drag and u.pointer:dragging() or nil
+	if dragging == nil then
+		return nil, nil
+	end
+	local from = u:part_of(dragging.source)
+	if from == nil or from.mount ~= id or from.part ~= part_name then
+		return nil, dragging
+	end
+	local set = {}
+	for _, key in dragged_keys(props, state, from.key) do
+		set[key] = true
+	end
+	return set, dragging
+end
+
+-- The key of the row of the list, tree or tiles `id` that the files being dragged in from outside the view are
+-- over at `at` (`{ x, y }`, a point of the page): the row of the list that takes a drop (`drop(item)` says so), nil
+-- where there is none. A page that hears `files_over` writes it to the `target` of the list's `state`, and the list
+-- draws that row as it draws one a row dragged in the view is over; a page that hears `files` takes the row the files
+-- came down on from it just so.
+function lists.row_at(u, id, at)
+	local name = layout.drop_target(at)
+	local part = name ~= nil and u:part_of(name) or nil
+	if part == nil or (part.part ~= "row" and part.part ~= "tile") then
+		return nil
+	end
+	if part.mount == id or part.mount == u:name(id, "list") then
+		return part.key
+	end
+	return nil
+end
+
 -- What a key event is to a list, by the page's `key_map` (`{ j = "down", space = "open", ["ctrl+n"] =
 -- "down" }`: a key's name or keys written as a shortcut is, and what it does): the name the key goes by
 -- (a move: "up", "down", "home", "end", "page_up" or "page_down"; "open", "enter" or the key's own name where nothing maps it), and the
@@ -291,7 +467,13 @@ lists.move = move
 --
 -- The pointer chooses a row as it goes down on it (`select`, on the row chosen already too), a second press opens it (`open`) and
 -- the right button asks for its menu (`context { key, at }`); the command or control key held marks or
--- unmarks it. A list that has the keyboard goes with the arrow keys, page up and down, home and end
+-- unmarks it, and the shift key marks the rows from the anchor (the row last pressed, marked or gone to with
+-- no shift) to it and only those (`mark { marked, key, how = "range" }`), as shift with an arrow key does.
+-- With `drag` a row can be dragged within the view (a press still chooses it): `drop(item)` says whether a row takes
+-- what is dragged onto it, which is drawn as `look.dropping` says, and a drag let go over such a row is `move { keys,
+-- target, copy }` (the keys of the rows marked where the row is one of them, its own otherwise; `copy` where alt was
+-- held); escape gives the drag up. Files dragged in from outside are over the row `u:row_at(id, at)` gives, which the
+-- page writes to `state.target` for the list to draw it so. A list that has the keyboard goes with the arrow keys, page up and down, home and end
 -- (`props.key_map` maps others: `{ j = "down", k = "up" }`, and keys held with a modifier, written as a
 -- shortcut: `{ ["ctrl+n"] = "down", ["ctrl+p"] = "up" }`; a key held with command, control or alt that it
 -- does not map is the page's), opens with enter (`open { how = "key", with = "enter" }`: `with` is
@@ -327,6 +509,10 @@ local List = core.component("list", {
 		if bad then
 			return bad
 		end
+		bad = drag_check(props, "a list")
+		if bad then
+			return bad
+		end
 		if props.key_map ~= nil then
 			if type(props.key_map) ~= "table" then
 				return "a list's key_map is a table of keys and what they do: { j = \"down\", [\"ctrl+n\"] = \"down\" }"
@@ -353,6 +539,7 @@ local List = core.component("list", {
 		local rows, height = rows_of(u, props)
 		local has_keys = props.active or u:focus_within(id)
 		state.marks = state.marks or {}
+		local dragged, dragging = dragged_of(u, id, props, state, "row")
 		local box = pencere.div():id(id):grow(1):min_h(0):scroll():scrollbar_width(props.scrollbar or "auto"):role(props.container_role or "listbox"):fallback_name(props.container_name or "List")
 		if props.focusable ~= false then
 			box:focusable()
@@ -370,6 +557,9 @@ local List = core.component("list", {
 			local heading = item.selectable == false
 			local selected = not heading and key == state.cursor
 			local over = not heading and u:hovered(part)
+			-- A row that takes what is dropped on it (`drop`), unless it is one of those dragged; and whether what is
+			-- dragged (in the view, or in from outside it: `state.target`) is over it now.
+			local takes = not heading and props.drop ~= nil and enabled(item) and not (dragged ~= nil and dragged[key]) and props.drop(item) == true
 			local look = {
 				selected = selected,
 				hovered = over,
@@ -379,6 +569,8 @@ local List = core.component("list", {
 				index = index,
 				level = item.level,
 				expanded = item.expanded,
+				dropping = takes and ((dragging ~= nil and dragging.target == part) or state.target == key),
+				dragged = dragged ~= nil and dragged[key] == true,
 			}
 			local content
 			if props.row ~= nil then
@@ -399,7 +591,9 @@ local List = core.component("list", {
 				end
 			end
 			local ground = nil
-			if selected then
+			if look.dropping then
+				ground = t.chosen
+			elseif selected then
 				ground = has_keys and t.chosen or t.chosen_blurred
 			elseif look.marked then
 				ground = t.on
@@ -420,6 +614,15 @@ local List = core.component("list", {
 				row:id(part):role("group")
 			else
 				row:press(part):role(props.role or "option"):selected(selected)
+				if props.drag and enabled(item) then
+					row:draggable(part)
+				end
+				if takes then
+					row:drop_target(part)
+				end
+				if look.dropping then
+					row:outline(1, t.ring, -1)
+				end
 			end
 			-- The ground of a row stands inside the inset on its sides too, as the rows do above and below,
 			-- and its corners are round (the theme's `chip`'s unless `radius` says): a row chosen is a
@@ -467,31 +670,18 @@ local List = core.component("list", {
 		if part ~= "row" then
 			return nil
 		end
-		local mods = event.mods or {}
-		local at = index_of(props, count_of(props), key)
-		local item = at and props.items[at]
-		if event.button == "right" then
-			state.cursor = key
-			return true, { kind = "context", key = key, at = { x = event.x, y = event.y } }
-		elseif event.button ~= "left" then
+		return press_on(props, state, key, event)
+	end,
+	drop = function(u, id, props, state, dropped, event)
+		local source = u:part_of(dropped.source)
+		if not props.drag or source == nil or source.mount ~= id or source.part ~= "row" then
+			return nil
+		end
+		local target = dropped.target and u:part_of(dropped.target)
+		if target == nil or target.mount ~= id or target.part ~= "row" then
 			return false
 		end
-		if (mods.command or mods.control) and props.multi and enabled(item) then
-			state.marks[key] = (not state.marks[key]) or nil
-			local marked = {}
-			for marked_key in state.marks do
-				table.insert(marked, marked_key)
-			end
-			return true, { kind = "mark", marked = marked }
-		end
-		state.cursor = key
-		if event.count == 2 and enabled(item) then
-			return true, { kind = "open", key = key, how = "pointer" }
-		end
-		-- The press is the choice, on the row chosen already too (where the cursor follows the pointer,
-		-- the row is chosen before the press comes, and a palette would pick only at a second press
-		-- otherwise).
-		return true, { kind = "select", key = key, how = "pointer" }
+		return move_action(props, state, source.key, target.key, event)
 	end,
 	reveal = function(u, id, props, state, part, key, event)
 		-- The row `index` (from 1) of this list, as the whole list numbers them: scrolled into view, so
@@ -512,6 +702,7 @@ local List = core.component("list", {
 			return true
 		end
 		state.cursor = key_of(props, item)
+		state.anchor = state.cursor
 		return true, { kind = "select", key = state.cursor, how = "reveal" }
 	end,
 	hover = function(u, id, props, state, part, key)
@@ -531,13 +722,17 @@ local List = core.component("list", {
 			return nil
 		end
 		if MOVES[name] then
+			local was = state.cursor
 			local moved, action = move(u, u.mounts[id], name)
 			-- Left to the page: a key that is no use to the list is not its. What the list did without moving
 			-- the cursor (it showed the row again, or the row is one not read yet) is the list's.
 			if moved == false then
 				return nil
 			end
-			return moved or false, action
+			if moved then
+				return true, range_after(props, state, event, was) or action
+			end
+			return false, action
 		end
 		local count = count_of(props)
 		local at = index_of(props, count, state.cursor)
@@ -551,6 +746,7 @@ local List = core.component("list", {
 				return false
 			end
 			state.marks[state.cursor] = (not state.marks[state.cursor]) or nil
+			state.anchor = state.cursor
 			local marked = {}
 			for marked_key in state.marks do
 				table.insert(marked, marked_key)
@@ -597,6 +793,294 @@ local List = core.component("list", {
 	end,
 })
 lists.list = List
+
+-- --- Tiles ------------------------------------------------------------------------------------------------------
+
+-- The room of a tile and around it, points, where the page does not say: the tile's width and height, the gap
+-- between tiles and between lines of them, and the room at the sides of the lines.
+local TILE_WIDTH, TILE_HEIGHT, TILE_GAP, TILE_PAD = 96, 96, 8, 8
+
+local function tile_room(props)
+	return props.tile_width or TILE_WIDTH, props.tile_height or TILE_HEIGHT, props.gap or TILE_GAP, props.pad or TILE_PAD
+end
+
+-- How many tiles stand in a line in a view `view_w` points wide: as many as fit, one at the least.
+local function columns_of(props, view_w)
+	local width, _, gap, pad = tile_room(props)
+	return math.max(math.floor((view_w - 2 * pad + gap) / (width + gap)), 1)
+end
+
+-- The lines of tiles as the page draws them, all of one height (a tile and the gap under it), and that height.
+local function lines_of(props, columns)
+	local _, height, gap, pad = tile_room(props)
+	local lines = math.ceil(count_of(props) / columns)
+	return pencere.Rows.even(lines, height + gap):padded(pad, math.max(pad - gap, 0)), height + gap
+end
+
+-- Scrolls the tiles `id` to show the line of the tile at `index`.
+local function reveal_tile(u, id, props, state, index)
+	local extent = layout.scroll_extent(id)
+	if extent == nil then
+		return false
+	end
+	local columns = state.columns or 1
+	local lines = lines_of(props, columns)
+	local offset = layout.scroll_offset(id)
+	local to = lines:reveal((index - 1) // columns + 1, offset, extent.view)
+	if to ~= offset then
+		layout.scroll_to(id, { y = to })
+		return true
+	end
+	return false
+end
+
+-- Where the key `name` takes the cursor from the tile `at` (nil: it is on none) among `count` tiles in lines of
+-- `columns`, a page of `page` lines: the place, or `at` where it goes nowhere.
+local function tile_to(name, at, count, columns, page)
+	if at == nil then
+		return (name == "left" or name == "up" or name == "end" or name == "page_up") and count or 1
+	end
+	local to = at
+	if name == "left" then
+		to = at - 1
+	elseif name == "right" then
+		to = at + 1
+	elseif name == "up" or name == "page_up" then
+		to = at - columns * (name == "up" and 1 or page)
+		if to < 1 then
+			to = (at - 1) % columns + 1
+		end
+	elseif name == "down" or name == "page_down" then
+		to = at + columns * (name == "down" and 1 or page)
+		-- Into a last line that is short: to its last tile.
+		if to > count and (at - 1) // columns < (count - 1) // columns then
+			to = count
+		end
+	elseif name == "home" then
+		to = 1
+	elseif name == "end" then
+		to = count
+	end
+	return math.min(math.max(to, 1), count)
+end
+
+local TILE_MOVES = { left = true, right = true, up = true, down = true, home = true, ["end"] = true, page_up = true, page_down = true }
+
+-- What a tile says where the page has no `tile`: the item's `icon`, and its `title` under it.
+local function tile_words(t, item)
+	local box = pencere.div():w_full():h_full():items_center():justify_center():gap(6):p(6)
+	if item.icon ~= nil then
+		box:child(glyphs.icon(item.icon, 32, t.ink))
+	end
+	box:child(pencere.text(item.title or tostring(item.key)):text_size(t.text.small):align("center"):truncate():w_full())
+	return box
+end
+
+-- Tiles that wrap to the width of the view, a line of them a row of what `pencere.Rows` builds as the person
+-- scrolls: the items of a list (`items`, `key`, `state { cursor, marks, anchor, target }`, `multi`, `drag`, `drop`,
+-- `carry`, `tip`, `enabled`, and the actions `select`, `open`, `context`, `mark` and `move`, all as a list's), each
+-- tile `tile_width` by `tile_height` points (96 by 96) with `gap` points between (8) and `pad` at the sides (8):
+-- the number of tiles in a line is what the width of the view holds. `tile(item, index, look)` makes what is in a
+-- tile, where `look` is a list's; with none it is the item's `icon` over its `title`. The keys go by the tiles as they
+-- stand: left and right to the one before and after, up and down to the one a line above and below, page up and down
+-- by the lines in view, home and end to the first and the last, and shift with them marks the tiles between the anchor
+-- and the cursor (`multi`). Every item is given (no `count`: the tiles are not read as they come into view).
+local Tiles = core.component("tiles", {
+	state = function()
+		return { cursor = nil, marks = {} }
+	end,
+	check = function(props)
+		if type(props.items) ~= "table" then
+			return "tiles are made of items: tiles(id, { items = { { key =, title = } } })"
+		end
+		if props.tile ~= nil and type(props.tile) ~= "function" then
+			return "the tile of tiles is a function (item, index, look) that makes what is in the tile"
+		end
+		for _, name in { "tile_width", "tile_height", "gap", "pad" } do
+			local value = props[name]
+			if value ~= nil and (type(value) ~= "number" or value ~= value or value < 0 or value == math.huge) then
+				return "the " .. name .. " of tiles is a number of points, 0 or more: tiles(id, { " .. name .. " = 96 })"
+			end
+		end
+		if (props.tile_width ~= nil and props.tile_width < 1) or (props.tile_height ~= nil and props.tile_height < 1) then
+			return "a tile is at least a point wide and high: tiles(id, { tile_width = 96, tile_height = 96 })"
+		end
+		return core.scrollbar_check(props, "tiles") or drag_check(props, "tiles") or (props.tile == nil and icons_check(props.items)) or nil
+	end,
+	view = function(u, id, props, state)
+		local t = u.theme
+		local width, height, gap, pad = tile_room(props)
+		local columns = columns_of(props, state.view_w or u.size.w)
+		state.columns = columns
+		state.marks = state.marks or {}
+		local lines, line = lines_of(props, columns)
+		local has_keys = props.active or u:focus_within(id)
+		local dragged, dragging = dragged_of(u, id, props, state, "tile")
+		local count = count_of(props)
+		local lines_count = math.ceil(count / columns)
+		local box = pencere.div():id(id):grow(1):min_h(0):scroll():scrollbar_width(props.scrollbar or "auto"):role("table"):fallback_name(props.container_name or "Tiles"):table_size(lines_count, columns)
+		if props.focusable ~= false then
+			box:focusable()
+		end
+		return box:list(lines, function(index)
+			local first = (index - 1) * columns + 1
+			local made = pencere.div():row():h(line):no_shrink():px(pad):gap(gap):role("row"):cell_at(index, nil)
+			for place = first, math.min(first + columns - 1, count) do
+				local item = props.items[place]
+				if item ~= nil then
+					local key = key_of(props, item)
+					local part = u:part(id, "tile", key)
+					local selected = key == state.cursor
+					local takes = props.drop ~= nil and enabled(item) and not (dragged ~= nil and dragged[key]) and props.drop(item) == true
+					local look = {
+						selected = selected,
+						hovered = u:hovered(part),
+						marked = state.marks[key] == true,
+						focused = has_keys,
+						index = place,
+						dropping = takes and ((dragging ~= nil and dragging.target == part) or state.target == key),
+						dragged = dragged ~= nil and dragged[key] == true,
+					}
+					local ground = nil
+					if look.dropping then
+						ground = t.chosen
+					elseif selected then
+						ground = has_keys and t.chosen or t.chosen_blurred
+					elseif look.marked then
+						ground = t.on
+					elseif look.hovered then
+						ground = t.hover
+					end
+					local tile = pencere.div()
+						:label(item.label or item.title or tostring(key))
+						:w(width)
+						:h(height)
+						:no_shrink()
+						:bg(ground)
+						:rounded(props.radius or t.radius.control)
+						:child(props.tile ~= nil and props.tile(item, place, look) or tile_words(t, item))
+						:press(part)
+						:role("cell")
+						:cell_at(nil, place - first + 1)
+						:selected(selected)
+					if props.drag and enabled(item) then
+						tile:draggable(part)
+					end
+					if takes then
+						tile:drop_target(part)
+					end
+					if look.dropping then
+						tile:outline(1, t.ring, -1)
+					end
+					if item.enabled == false then
+						tile:opacity(0.5)
+					end
+					if item.carry ~= nil then
+						tile:carry(item.carry)
+					end
+					u:tip(tile, item.tip)
+					made:child(tile)
+				end
+			end
+			return made
+		end)
+	end,
+	press = function(u, id, props, state, part, key, event)
+		if part ~= "tile" then
+			return nil
+		end
+		return press_on(props, state, key, event)
+	end,
+	drop = function(u, id, props, state, dropped, event)
+		local source = u:part_of(dropped.source)
+		if not props.drag or source == nil or source.mount ~= id or source.part ~= "tile" then
+			return nil
+		end
+		local target = dropped.target and u:part_of(dropped.target)
+		if target == nil or target.mount ~= id or target.part ~= "tile" then
+			return false
+		end
+		return move_action(props, state, source.key, target.key, event)
+	end,
+	reveal = function(u, id, props, state, part, key, event)
+		local index = event.index
+		if part == "tile" then
+			index = index_of(props, count_of(props), key)
+		elseif part ~= nil then
+			return nil
+		end
+		if index == nil or index < 1 or index > count_of(props) then
+			return nil
+		end
+		reveal_tile(u, id, props, state, index)
+		state.cursor = key_of(props, props.items[index])
+		state.anchor = state.cursor
+		return true, { kind = "select", key = state.cursor, how = "reveal" }
+	end,
+	key = function(u, id, props, state, event)
+		local name, with = key_name(props, event)
+		if name == nil then
+			return nil
+		end
+		local count = count_of(props)
+		local at = index_of(props, count, state.cursor)
+		if TILE_MOVES[name] then
+			if count == 0 then
+				return nil
+			end
+			local extent = layout.scroll_extent(id)
+			local _, line = lines_of(props, state.columns or 1)
+			local page = math.max(math.floor((extent and extent.view or 0) / line) - 1, 1)
+			local to = tile_to(name, at, count, state.columns or 1, page)
+			if to == at then
+				-- Where it goes nowhere the key is the page's.
+				return nil
+			end
+			local was = state.cursor
+			state.cursor = key_of(props, props.items[to])
+			reveal_tile(u, id, props, state, to)
+			return true, range_after(props, state, event, was) or { kind = "select", key = state.cursor, how = "key" }
+		elseif (name == "enter" or name == "open") and at then
+			if not enabled(props.items[at]) then
+				return false
+			end
+			return true, { kind = "open", key = state.cursor, how = "key", with = with }
+		elseif name == " " and props.multi and at then
+			if not enabled(props.items[at]) then
+				return false
+			end
+			state.marks[state.cursor] = (not state.marks[state.cursor]) or nil
+			state.anchor = state.cursor
+			local marked = {}
+			for marked_key in state.marks do
+				table.insert(marked, marked_key)
+			end
+			return true, { kind = "mark", marked = marked }
+		end
+		return nil
+	end,
+	settle = function(u, id, props, state)
+		local extent = layout.scroll_extent(id)
+		if extent == nil then
+			return false
+		end
+		local again = false
+		if extent.view_w ~= nil and extent.view_w ~= state.view_w then
+			-- The tiles stand in as many lines as the view holds: a view of another width draws them again.
+			again = columns_of(props, extent.view_w) ~= (state.columns or 1)
+			state.view_w = extent.view_w
+		end
+		if state.cursor ~= nil and state.revealed ~= state.cursor then
+			local at = index_of(props, count_of(props), state.cursor)
+			if at ~= nil then
+				state.revealed = state.cursor
+				reveal_tile(u, id, props, state, at)
+			end
+		end
+		return again
+	end,
+})
+lists.tiles = Tiles
 
 -- --- A palette -------------------------------------------------------------------------------------------------------
 

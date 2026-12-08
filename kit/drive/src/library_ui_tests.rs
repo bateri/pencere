@@ -7802,3 +7802,618 @@ end
     );
     Ok(())
 }
+
+// --- Lists that mark a range, drag their rows and take a drop; trees that do; tiles ---------------------------
+
+fn shift() -> Mods {
+    Mods {
+        shift: true,
+        ..Mods::default()
+    }
+}
+
+fn control() -> Mods {
+    Mods {
+        control: true,
+        ..Mods::default()
+    }
+}
+
+fn alt() -> Mods {
+    Mods {
+        alt: true,
+        ..Mods::default()
+    }
+}
+
+/// The middle of the element named `name`, as a point of the page.
+fn point_of(page: &Headless, name: &str) -> pencere_view::Point {
+    let (x, y) = middle(page.bounds(name).unwrap_or_else(|| panic!("no {name}")));
+    pencere_view::Point::new(x, y)
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_with_multi_marks_the_rows_from_the_anchor_to_a_row_pressed_with_shift()
+-> Result<(), Error> {
+    let mut page = open(LIST)?;
+    page.click("results/row/k2")?;
+    let k5 = point_of(&page, "results/row/k5");
+    page.click_holding(k5, shift())?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("results mark how=range key=k5"),
+        "{:?}",
+        log(&page)
+    );
+    assert!(page.says("4 marked"), "k2 to k5 are marked");
+    assert!(accessible(&page, "results/row/k5").state.selected);
+    // A range is from the anchor still: another row with shift marks from k2 again, and only those.
+    let k3 = point_of(&page, "results/row/k3");
+    page.click_holding(k3, shift())?;
+    assert!(page.says("2 marked"), "k2 and k3 only");
+    // A press with no modifier moves the anchor with the cursor.
+    page.click("results/row/k8")?;
+    let k9 = point_of(&page, "results/row/k9");
+    page.click_holding(k9, shift())?;
+    assert!(page.says("2 marked"), "k8 and k9");
+    // Control marks one row alone and takes the anchor to it.
+    let k12 = point_of(&page, "results/row/k12");
+    page.click_holding(k12, control())?;
+    let k13 = point_of(&page, "results/row/k13");
+    page.click_holding(k13, shift())?;
+    assert!(
+        page.says("2 marked"),
+        "k12 and k13: the range replaces the marks, k8 and k9 among them"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_with_multi_extends_the_range_with_shift_and_the_arrow_keys() -> Result<(), Error> {
+    let mut page = open(LIST)?;
+    page.click("results/row/k10")?;
+    page.press("shift+down")?;
+    page.press("shift+down")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("results mark how=range key=k12")
+    );
+    assert!(page.says("3 marked"), "k10 to k12");
+    page.press("shift+up")?;
+    assert!(
+        page.says("2 marked"),
+        "the range gives the row back as it shrinks"
+    );
+    // An arrow with no shift takes the anchor to the cursor and leaves the marks.
+    page.press("down")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("results select how=key key=k12")
+    );
+    assert!(page.says("2 marked"));
+    page.press("shift+down")?;
+    assert!(page.says("2 marked"), "k12 and k13: the anchor was k12");
+    Ok(())
+}
+
+const DRAG_LIST: &str = r#"
+S.items = {
+    { key = "dir", title = "Folder", folder = true },
+    { key = "other", title = "Other folder", folder = true },
+    { key = "a", title = "Alpha" },
+    { key = "b", title = "Beta" },
+    { key = "c", title = "Gamma" },
+    { key = "d", title = "Delta" },
+}
+S.state = { cursor = nil, marks = {} }
+S.said = "nothing moved"
+view = function(u)
+    return pencere.div():size_full():gap(4)
+        :child(u:list("results", { items = S.items, state = S.state, height = 24, multi = true, drag = true,
+            drop = function(item) return item.folder == true end,
+            row = function(item, _, look)
+                return pencere.text(item.title .. (look.dropping and " [drop here]" or ""))
+            end }))
+        :child(pencere.text(S.said))
+end
+on_action = function(act)
+    if act.kind == "move" then
+        S.said = "moved " .. table.concat(act.keys, ",") .. " to " .. act.target .. (act.copy and " copy" or " plain")
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_with_drag_chooses_a_row_that_is_pressed_and_moves_it_onto_a_row_that_takes_a_drop()
+-> Result<(), Error> {
+    let mut page = open(DRAG_LIST)?;
+    page.click("results/row/a")?;
+    assert_eq!(log(&page), ["results select how=pointer key=a"]);
+    assert!(accessible(&page, "results/row/a").state.selected);
+    page.drag("results/row/a", "results/row/dir")?;
+    assert!(page.says("moved a to dir plain"), "{:?}", page.words());
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("results move copy=false target=dir")
+    );
+    // A row that takes no drop is no target, and a folder dropped on itself is none either.
+    let before = log(&page).len();
+    page.drag("results/row/b", "results/row/c")?;
+    page.drag("results/row/dir", "results/row/dir")?;
+    assert_eq!(
+        log(&page)[before..]
+            .iter()
+            .filter(|line| line.starts_with("results move"))
+            .count(),
+        0,
+        "{:?}",
+        log(&page)
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_row_that_is_marked_takes_the_rows_marked_along_when_it_is_dragged() -> Result<(), Error> {
+    let mut page = open(DRAG_LIST)?;
+    let b = point_of(&page, "results/row/b");
+    page.click_holding(b, control())?;
+    let a = point_of(&page, "results/row/a");
+    page.click_holding(a, control())?;
+    assert!(page.says("nothing moved"));
+    page.drag("results/row/a", "results/row/dir")?;
+    assert!(page.says("moved a,b to dir plain"), "{:?}", page.words());
+    // A row that is not marked goes alone.
+    page.drag("results/row/d", "results/row/other")?;
+    assert!(page.says("moved d to other plain"), "{:?}", page.words());
+    // And a folder that is marked with the row dragged is no target of it.
+    let dir = point_of(&page, "results/row/dir");
+    page.click_holding(dir, control())?;
+    let before = lines_that_start(&page, "results move");
+    page.drag("results/row/a", "results/row/dir")?;
+    assert_eq!(
+        lines_that_start(&page, "results move"),
+        before,
+        "{:?}",
+        log(&page)
+    );
+    Ok(())
+}
+
+/// The person drags the element named `from` to the one named `to` with `mods` held as the pointer goes and comes
+/// up (the button goes down with none, as it does when a hand takes hold of a row first), and gives the drag up
+/// with the escape key before it comes up where `give_up`.
+fn drag_holding(
+    page: &mut Headless,
+    from: &str,
+    to: &str,
+    mods: Mods,
+    give_up: bool,
+) -> Result<(), Error> {
+    use pencere_view::{Button, Input, Point};
+    let (start, end) = (point_of(page, from), point_of(page, to));
+    page.pointer(Input::Press {
+        at: start,
+        button: Button::Left,
+        mods: Mods::default(),
+        count: 1,
+    })?;
+    for step in 1..=8u8 {
+        let part = f32::from(step) / 8.0;
+        page.pointer(Input::Move {
+            at: Point::new(
+                start.x + (end.x - start.x) * part,
+                start.y + (end.y - start.y) * part,
+            ),
+            mods,
+        })?;
+    }
+    if give_up {
+        page.press("escape")?;
+    }
+    page.pointer(Input::Release {
+        at: end,
+        button: Button::Left,
+        mods,
+    })
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_row_a_drag_is_over_is_drawn_as_the_target_while_it_goes_and_a_row_that_takes_nothing_is_not()
+-> Result<(), Error> {
+    use pencere_view::{Button, Input, Point};
+    let mut page = open(DRAG_LIST)?;
+    let start = point_of(&page, "results/row/d");
+    let folder = point_of(&page, "results/row/other");
+    let plain = point_of(&page, "results/row/b");
+    page.pointer(Input::Press {
+        at: start,
+        button: Button::Left,
+        mods: Mods::default(),
+        count: 1,
+    })?;
+    for (to, drawn) in [(folder, true), (plain, false)] {
+        for step in 1..=8u8 {
+            let part = f32::from(step) / 8.0;
+            page.pointer(Input::Move {
+                at: Point::new(
+                    start.x + (to.x - start.x) * part,
+                    start.y + (to.y - start.y) * part,
+                ),
+                mods: Mods::default(),
+            })?;
+        }
+        assert_eq!(
+            page.says("Other folder [drop here]"),
+            drawn,
+            "{:?}",
+            page.words()
+        );
+    }
+    page.pointer(Input::Release {
+        at: plain,
+        button: Button::Left,
+        mods: Mods::default(),
+    })?;
+    assert!(!page.says("[drop here]"), "{:?}", page.words());
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_row_dropped_with_alt_held_is_a_copy_and_escape_gives_the_drag_up() -> Result<(), Error> {
+    let mut page = open(DRAG_LIST)?;
+    drag_holding(&mut page, "results/row/c", "results/row/dir", alt(), false)?;
+    assert!(page.says("moved c to dir copy"), "{:?}", page.words());
+    // Escape while the row is on its way: nothing is put down.
+    drag_holding(
+        &mut page,
+        "results/row/d",
+        "results/row/other",
+        Mods::default(),
+        true,
+    )?;
+    assert!(
+        page.says("moved c to dir copy"),
+        "nothing moved after escape"
+    );
+    assert_eq!(
+        lines_that_start(&page, "results move"),
+        1,
+        "{:?}",
+        log(&page)
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_gives_the_row_that_files_dragged_in_are_over_and_draws_it_as_a_row_dragged_in_the_view()
+-> Result<(), Error> {
+    let mut page = open(
+        &DRAG_LIST
+            .replace(
+                "on_action = function(act)",
+                r#"on_event = function(event, u)
+    if event.type == "files_over" then
+        S.state.target = u:row_at("results", { x = event.x, y = event.y })
+        S.seen = "over " .. tostring(S.state.target)
+        return true
+    elseif event.type == "files_left" then
+        S.state.target = nil
+        return true
+    end
+end
+on_action = function(act)"#,
+            )
+            .replace(
+                ":child(pencere.text(S.said))",
+                ":child(pencere.text(S.said)):child(pencere.text(S.seen or \"none\"))",
+            ),
+    )?;
+    page.drag_files_over("results/row/dir", 2)?;
+    assert!(page.says("over dir"), "{:?}", page.words());
+    // The row is drawn as the row a drag in the view is over: the ground of what is chosen.
+    assert!(page.says("Folder [drop here]"), "{:?}", page.words());
+    page.drag_files_over("results/row/a", 2)?;
+    assert!(
+        page.says("over nil"),
+        "a row that takes no drop is no row: {:?}",
+        page.words()
+    );
+    assert!(!page.says("[drop here]"), "{:?}", page.words());
+    page.drag_files_over("results/row/other", 1)?;
+    assert!(
+        page.says("over other") && page.says("Other folder [drop here]"),
+        "{:?}",
+        page.words()
+    );
+    page.drag_files_away()?;
+    assert!(!page.says("[drop here]"), "{:?}", page.words());
+    Ok(())
+}
+
+const TREE_DRAG: &str = r#"
+S.kids = {
+    src = { "src/a.lua", "src/b.lua", "src/lib" },
+    ["src/lib"] = { "src/lib/x.lua" },
+}
+S.state = { expanded = { src = true }, cursor = nil, marks = {} }
+S.said = "nothing moved"
+view = function(u)
+    return pencere.div():size_full()
+        :child(u:tree("files", { roots = { "src" }, state = S.state, height = 24, multi = true, drag = true,
+            drop = function(item) return item.folder == true end,
+            children = function(key) return S.kids[key] end,
+            item = function(key) return { title = string.match(key, "[^/]+$"), folder = key == "src/lib" or key == "src" } end }))
+        :child(pencere.text(S.said))
+end
+on_action = function(act)
+    if act.kind == "move" then
+        S.said = "moved " .. table.concat(act.keys, ",") .. " to " .. act.target .. (act.copy and " copy" or " plain")
+    elseif act.kind == "mark" then
+        S.said = #act.marked .. " marked"
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_tree_with_multi_marks_a_range_and_drags_what_is_marked_onto_a_folder() -> Result<(), Error> {
+    let mut page = open(TREE_DRAG)?;
+    page.click("files/list/row/src/a.lua")?;
+    let b = point_of(&page, "files/list/row/src/b.lua");
+    page.click_holding(b, shift())?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("files mark how=range key=src/b.lua"),
+        "{:?}",
+        log(&page)
+    );
+    assert!(page.says("2 marked"));
+    page.drag("files/list/row/src/a.lua", "files/list/row/src/lib")?;
+    assert!(
+        page.says("moved src/a.lua,src/b.lua to src/lib plain"),
+        "{:?}",
+        page.words()
+    );
+    // A row that takes no drop (a file) is no target.
+    let before = lines_that_start(&page, "files move");
+    page.drag("files/list/row/src/a.lua", "files/list/row/src/b.lua")?;
+    assert_eq!(lines_that_start(&page, "files move"), before);
+    Ok(())
+}
+
+const TILES: &str = r#"
+S.items = {}
+for index = 1, 400 do
+    table.insert(S.items, { key = "t" .. index, title = "Tile " .. index, folder = index == 1,
+        carry = index == 5 and { text = "tile five" } or nil })
+end
+S.state = { cursor = nil, marks = {} }
+S.said = "nothing moved"
+view = function(u)
+    return pencere.div():size_full():p(8)
+        :child(u:tiles("pics", { items = S.items, state = S.state, multi = true, drag = true,
+            drop = function(item) return item.folder == true end }))
+        :child(pencere.text(S.said))
+end
+on_action = function(act)
+    if act.kind == "move" then
+        S.said = "moved " .. table.concat(act.keys, ",") .. " to " .. act.target .. (act.copy and " copy" or " plain")
+    elseif act.kind == "mark" then
+        S.said = #act.marked .. " marked"
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn tiles_stand_in_as_many_lines_as_the_width_holds_and_build_only_the_lines_in_view()
+-> Result<(), Error> {
+    let mut page = open(TILES)?;
+    let first = page.bounds("pics/tile/t1").expect("the first tile");
+    assert_eq!(
+        page.bounds("pics/tile/t7").expect("t7").y,
+        first.y,
+        "seven in a line at 800"
+    );
+    assert!(page.bounds("pics/tile/t8").expect("t8").y > first.y);
+    assert!(
+        page.bounds("pics/tile/t400").is_none(),
+        "only the lines in view are built"
+    );
+    assert_eq!(accessible(&page, "pics/tile/t1").role, AccessibleRole::Cell);
+    page.resize(400.0, 500.0)?;
+    let first = page.bounds("pics/tile/t1").expect("the first tile");
+    assert_eq!(
+        page.bounds("pics/tile/t3").expect("t3").y,
+        first.y,
+        "three in a line at 400"
+    );
+    assert!(
+        page.bounds("pics/tile/t4").expect("t4").y > first.y,
+        "the fourth is on the next line"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn tiles_go_by_the_arrow_keys_a_line_down_and_a_tile_across_and_mark_a_range_with_shift()
+-> Result<(), Error> {
+    let mut page = open(TILES)?;
+    page.click("pics/tile/t1")?;
+    page.press("down")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("pics select how=key key=t8"),
+        "a line below, at seven in a line"
+    );
+    page.press("right")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("pics select how=key key=t9")
+    );
+    page.press("up")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("pics select how=key key=t2")
+    );
+    page.press("shift+right")?;
+    page.press("shift+right")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("pics mark how=range key=t4")
+    );
+    assert!(page.says("3 marked"), "t2 to t4");
+    page.press("end")?;
+    page.settle()?;
+    assert!(
+        page.bounds("pics/tile/t400").is_some(),
+        "the last tile is brought into view"
+    );
+    page.press("home")?;
+    page.settle()?;
+    assert!(page.bounds("pics/tile/t1").is_some());
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_tile_opens_asks_for_a_menu_moves_onto_a_folder_and_carries_as_a_row_does() -> Result<(), Error>
+{
+    use pencere_view::Point;
+    let mut page = open(TILES)?;
+    page.double_click("pics/tile/t2")?;
+    assert!(
+        log(&page).contains(&"pics open how=pointer key=t2".to_string()),
+        "{:?}",
+        log(&page)
+    );
+    page.right_click("pics/tile/t3")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("pics context key=t3")
+    );
+    page.drag("pics/tile/t9", "pics/tile/t1")?;
+    assert!(page.says("moved t9 to t1 plain"), "{:?}", page.words());
+    // A tile that is not a folder takes nothing.
+    page.drag("pics/tile/t9", "pics/tile/t10")?;
+    assert_eq!(lines_that_start(&page, "pics move"), 1);
+    // And a tile that carries is handed to the system's drag where it leaves the view.
+    page.drag_out("pics/tile/t5", Point::new(5000.0, 400.0))?;
+    let [carry] = page.carries() else {
+        panic!("one drag out of the view: {:?}", page.carries());
+    };
+    assert_eq!(carry.carry, pencere_view::Carry::text("tile five"));
+    Ok(())
+}
+
+/// A page whose `source` hears `files_over` and writes the row (the list's, the tree's or the tiles') the files are
+/// over to `state.target`, and says which it was.
+fn with_files_over(source: &str, component: &str, id: &str) -> String {
+    source
+        .replace(
+            "on_action = function(act)",
+            &format!(
+                r#"on_event = function(event, u)
+    if event.type == "files_over" then
+        S.state.target = u:row_at("{id}", {{ x = event.x, y = event.y }})
+        S.seen = "over " .. tostring(S.state.target)
+        return true
+    elseif event.type == "files_left" then
+        S.state.target = nil
+        S.seen = "left"
+        return true
+    end
+end
+on_action = function(act)"#
+            ),
+        )
+        .replace(
+            ":child(pencere.text(S.said))",
+            &format!(":child(pencere.text(S.said)):child(pencere.text(S.seen or \"{component}\"))"),
+        )
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn files_dragged_in_over_a_tree_and_over_tiles_give_the_row_that_takes_a_drop() -> Result<(), Error>
+{
+    let mut tree = open(&with_files_over(TREE_DRAG, "tree", "files"))?;
+    tree.drag_files_over("files/list/row/src/lib", 2)?;
+    assert!(tree.says("over src/lib"), "{:?}", tree.words());
+    // A row that takes no drop is no row: a file.
+    tree.drag_files_over("files/list/row/src/b.lua", 2)?;
+    assert!(tree.says("over nil"), "{:?}", tree.words());
+    tree.drag_files_away()?;
+    assert!(tree.says("left"), "{:?}", tree.words());
+
+    let mut tiles = open(&with_files_over(TILES, "tiles", "pics"))?;
+    tiles.drag_files_over("pics/tile/t1", 1)?;
+    assert!(tiles.says("over t1"), "{:?}", tiles.words());
+    tiles.drag_files_over("pics/tile/t2", 1)?;
+    assert!(tiles.says("over nil"), "{:?}", tiles.words());
+    tiles.drag_files_away()?;
+    assert!(tiles.says("left"), "{:?}", tiles.words());
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_page_asks_whether_the_kit_has_the_range_the_drag_the_tree_that_marks_and_the_tiles()
+-> Result<(), Error> {
+    let page = open(
+        r#"
+view = function(u)
+    local words = ""
+    for _, name in { "ui.list.range", "ui.list.drag", "ui.tree.multi", "ui.tiles", "ui.tiles.nope" } do
+        words = words .. (pencere.has(name) and "t" or "f")
+    end
+    return pencere.text("has=" .. words)
+end
+"#,
+    )?;
+    assert!(page.says("has=ttttf"), "{:?}", page.words());
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_wrong_drag_drop_or_tile_size_is_a_mistake_of_the_page() {
+    assert!(
+        failing(
+            r#"
+view = function(u)
+    return u:list("results", { items = {}, drag = "yes" })
+end
+"#
+        )
+        .contains("drag")
+    );
+    assert!(
+        failing(
+            r#"
+view = function(u)
+    return u:tiles("pics", { items = {}, tile_width = 0 })
+end
+"#
+        )
+        .contains("tile"),
+    );
+    assert!(
+        failing(
+            r#"
+view = function(u)
+    return u:tree("files", { roots = {}, children = function() end, drop = true })
+end
+"#
+        )
+        .contains("drop")
+    );
+}

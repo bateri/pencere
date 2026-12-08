@@ -131,6 +131,12 @@
     "height": 76.0,
     "width": 520.0
   },
+  "components/tiles": {
+    "bleed": false,
+    "diagnostics": [],
+    "height": 280.0,
+    "width": 440.0
+  },
   "components/toasts": {
     "bleed": true,
     "diagnostics": [],
