@@ -299,44 +299,6 @@ p {
   }
 }
 
-.install {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--sheet);
-  border: 1px solid var(--rule);
-  border-radius: 10px;
-  padding: 6px 6px 6px 14px;
-  min-width: 0;
-}
-.install code {
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  white-space: nowrap;
-  background: none;
-  padding: 6px 0;
-  font-size: 0.84rem;
-  scrollbar-width: none;
-}
-.install code::-webkit-scrollbar {
-  display: none;
-}
-.install button {
-  flex: none;
-  font: inherit;
-  font-size: 0.85rem;
-  border: 0;
-  border-radius: 7px;
-  padding: 7px 12px;
-  background: var(--ink);
-  color: var(--ground);
-  cursor: pointer;
-}
-.install button:hover {
-  background: color-mix(in srgb, var(--ink) 85%, var(--ground));
-}
-
 .section {
   padding: clamp(64px, 9vw, 112px) 0;
   border-top: 1px solid var(--rule);

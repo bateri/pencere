@@ -265,28 +265,6 @@
   background: none;
   font-size: inherit;
 }
-/* A block of code that is there to be pasted has a button in its corner that copies it. */
-.spec__copyable {
-  position: relative;
-}
-.spec__copyable pre {
-  padding-right: 84px;
-}
-.spec__copy {
-  position: absolute;
-  top: 9px;
-  right: 9px;
-  padding: 6px 11px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--ground);
-  color: var(--ink);
-  font: 520 12.5px/1 var(--font);
-  cursor: pointer;
-}
-.spec__copy:hover {
-  border-color: var(--line-strong);
-}
 
 /* A table: rows on hairlines, the first column the thing the row is about. */
 .spec table {

@@ -1,0 +1,62 @@
+/* A block of code or of commands with a button that copies it (src/scripts/copy.js). The button has a
+   column of its own at the block's right, and the lines scroll in the lane beside it: a line longer than
+   the lane fades out at the lane's end, and scrolls on until its end is clear of the fade, so that no
+   text is under the button or the fade. Read after the document's styles (layouts/Base.astro), whose
+   padding of a block this changes. */
+.copy {
+  --copy-room: 84px;
+  --copy-fade: 28px;
+  position: relative;
+}
+.copy > pre.astro-code {
+  overflow: hidden;
+  padding-right: var(--copy-room);
+}
+.copy > pre.astro-code > code {
+  display: block;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll) transparent;
+  mask-image: linear-gradient(to right, var(--mask) calc(100% - var(--copy-fade)), transparent);
+}
+.copy > pre.astro-code .line::after {
+  content: "";
+  display: inline-block;
+  width: var(--copy-fade);
+}
+.copy__button {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--ground);
+  color: var(--ink);
+  font: 520 12.5px/1 var(--font);
+  cursor: pointer;
+}
+.copy__button:hover {
+  border-color: var(--line-strong);
+}
+
+/* On a narrow screen a column for the button would take a quarter of every line, so a block of more
+   than one line has it in a strip above its lines, and the lines have the width. */
+@media (max-width: 640px) {
+  .copy:not(.copy--line) > pre.astro-code {
+    padding-top: 44px;
+    padding-right: 16px;
+  }
+}
+
+/* A block of one line is read as one line, with the button at its end and no bar under it. */
+.copy--line > pre.astro-code > code {
+  scrollbar-width: none;
+}
+.copy--line > pre.astro-code > code::-webkit-scrollbar {
+  display: none;
+}
+.copy--line .copy__button {
+  top: 50%;
+  transform: translateY(-50%);
+}

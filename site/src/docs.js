@@ -46,7 +46,8 @@
 //             element's: the elements with no page of the map have one made from the catalogue.
 //   own       a file of src/pages makes the page: it shows the document with what else the page has
 //   also      the other menus the page is in, each `{ area, group }`
-//   copy      each block of code on the page has a button that copies it (a prompt, a command to paste)
+//   copy      the page's blocks of plain text are there to be pasted (a prompt), and have the button that
+//             copies a block, as blocks of code and commands have on every page (src/scripts/copy.js)
 //   lift      the page is one section of the document, and the section is the page: its heading is the
 //             page's title (once, not as a title over a heading), and the headings inside it are one
 //             level up, and the page's sections in the side

@@ -9,6 +9,8 @@ import "../styles/site.css";
 // stylesheet a page's own layout asks for is put before the shared ones when the site is built and
 // after them while it is watched, and the two then look different wherever both say something.
 import "../styles/spec.css";
+// The button that copies a block of code changes the block's padding, so it is read after the document.
+import "../styles/copy.css";
 import Meta from "../components/Meta.astro";
 import ThemeHead from "../components/ThemeHead.astro";
 import SiteNav from "../components/SiteNav.astro";
@@ -45,6 +47,9 @@ const { title, description, path = "", index = true, apps = false } = Astro.prop
     </main>
     <SiteFoot />
     <script>
+      import { blocks } from "../scripts/copy.js";
+      blocks(document.querySelector("main") ?? document);
+
       // A page's side, which scrolls as one, says whether there is more of it above or below, so that
       // its lines fade at that edge and at no other (styles/site.css, data-more).
       for (const part of document.querySelectorAll<HTMLElement>(".side")) {

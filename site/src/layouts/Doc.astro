@@ -128,29 +128,6 @@ const listed = sections.length > 1;
 </Base>
 
 <script>
-  // On a page whose blocks of code are there to be pasted (src/docs.js, `copy`), each has a button in its
-  // corner that copies what it says. Without a script there is none, and the block is selected by hand.
-  for (const pre of document.querySelectorAll<HTMLElement>(".spec[data-copy-blocks] pre")) {
-    const box = document.createElement("div");
-    box.className = "spec__copyable";
-    pre.replaceWith(box);
-    box.append(pre);
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "spec__copy";
-    button.textContent = "Copy";
-    box.append(button);
-    button.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(pre.innerText.replace(/\n$/, ""));
-        button.textContent = "Copied";
-        setTimeout(() => (button.textContent = "Copy"), 1600);
-      } catch {
-        button.textContent = "Select it";
-      }
-    });
-  }
-
   // A heading's link copies the address of its section, and goes there as a link does. For a moment
   // the link shows a tick in place of its chain, and the page says so to a screen reader. Where the
   // browser will not let a page write to the clipboard nothing is claimed: the link has still gone

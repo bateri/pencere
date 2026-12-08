@@ -371,6 +371,7 @@ const ICONS = {
 
 <script>
   import "../scripts/pen-panes.js";
+  import { copies } from "../scripts/copy.js";
 
   // One pane plays its three moments in turn, as long as it is in view, and the line under it fills
   // with the time; a step pressed is shown from its start. Without motion the view is shown, and the
@@ -454,15 +455,7 @@ const ICONS = {
     });
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy]")) {
-    button.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(button.dataset.copy ?? "");
-        button.textContent = "Copied";
-        setTimeout(() => (button.textContent = "Copy"), 1600);
-      } catch {
-        button.textContent = "Select it";
-      }
-    });
+    copies(button, () => button.dataset.copy ?? "");
   }
 </script>
 
@@ -1281,8 +1274,10 @@ const ICONS = {
     border-radius: 10px;
     background: color-mix(in oklab, var(--warm-line) 5%, var(--ground));
   }
-  /* A command longer than its box fades out before the button; the button copies all of it. */
+  /* A command longer than its box fades out before the button, and scrolls on until its end is clear
+     of the fade; the button copies all of it. */
   .lp__cmd code {
+    --fade: 36px;
     flex: 1;
     min-width: 0;
     overflow-x: auto;
@@ -1290,7 +1285,12 @@ const ICONS = {
     white-space: nowrap;
     font-size: 12.5px;
     scrollbar-width: none;
-    mask-image: linear-gradient(to right, currentColor calc(100% - 36px), transparent);
+    mask-image: linear-gradient(to right, currentColor calc(100% - var(--fade)), transparent);
+  }
+  .lp__cmd code::after {
+    content: "";
+    display: inline-block;
+    width: var(--fade);
   }
   .lp__cmd button {
     flex: none;
