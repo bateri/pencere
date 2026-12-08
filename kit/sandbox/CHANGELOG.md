@@ -6,6 +6,8 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
 ### Changed
 
 - **The decoders of images and PDFs are `pencere-images`'**: the formats and limits are the same, in one crate that programs read pictures with too.

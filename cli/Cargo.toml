@@ -32,17 +32,17 @@ terminal = ["dep:pencere-tui"]
 [dependencies]
 # The program's side of the protocol: the handshake, the tty, the signals, the way out. The
 # runner is a program like any other that uses it; what Lua adds is the language.
-pencere = { path = "../program", version = "0.4.1" }
+pencere = { path = "../program", version = "0.5.0" }
 # The bundle of a view is the wire's; the runner reads digests and base64 with the same code.
-pencere-wire = { path = "../wire", version = "0.4.1" }
+pencere-wire = { path = "../wire", version = "0.5.0" }
 # What a release is (`app.json`) and how it is checked: the file `pencere dist` writes is read back
 # with the rule every terminal reads it by, and the earlier release it lists is read the same way.
 # The crate does no I/O and hosts no view; the command links it for this alone (`make audit`).
-pencere-host = { path = "../host/rust", version = "0.4.1" }
+pencere-host = { path = "../host/rust", version = "0.5.0" }
 # The decoders of images and PDFs, for `image.thumbnail` and `pdf.open` (both kinds of runner): the
 # crate the kit reads the pictures of a page with, so that a thumbnail is taken or refused as the
 # page's picture is. It reads bytes and links no part of the kit (`make audit`).
-pencere-images = { path = "../kit/images", version = "0.4.1" }
+pencere-images = { path = "../kit/images", version = "0.5.0" }
 # SQLite, compiled into the binary from the sources the crate carries (`bundled`): the runner needs no
 # library of the machine, a binary of a Linux that has none (static musl) runs as well, and every machine
 # has the same version. No loadable extension: the build leaves that out, and a program cannot make the

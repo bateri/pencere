@@ -1,7 +1,7 @@
 [package]
 name = "pencere-images"
 description = "The decoders of the images and documents pencere's views and programs read: PNG, JPEG, SVG and PDF, with the limits they are read under, the same in every terminal and in the programs that make thumbnails"
-version = "0.4.1"
+version = "0.5.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

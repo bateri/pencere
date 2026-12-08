@@ -6,6 +6,8 @@ All notable changes to the `pencere-editor` crate are recorded here. The format 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
 ### Added
 
 - **A long line fades out at the edge of the editor** instead of being cut off (`EditorOptions::fade`: 22 points by default, 0 turns it off). The gutter does not fade.

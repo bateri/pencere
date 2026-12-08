@@ -6,6 +6,8 @@ All notable changes to the `pencere-images` crate are recorded here. The format 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
 ### Added
 
 - The crate: the decoders of PNG, JPEG, SVG and PDF, and the limits they are read under, which were

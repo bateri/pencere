@@ -1275,7 +1275,7 @@ dependencies = [
 
 [[package]]
 name = "pencere"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "libc",
  "pencere-wire",
@@ -1311,7 +1311,7 @@ dependencies = [
 
 [[package]]
 name = "pencere-drive"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "memmap2",
  "miniz_oxide 0.8.9",
@@ -1327,7 +1327,7 @@ dependencies = [
 
 [[package]]
 name = "pencere-editor"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "pencere-view",
  "regex",
@@ -1350,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "pencere-host"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "ed25519-dalek",
  "pencere-wire",
@@ -1360,7 +1360,7 @@ dependencies = [
 
 [[package]]
 name = "pencere-images"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "hayro",
  "png",
@@ -1371,7 +1371,7 @@ dependencies = [
 
 [[package]]
 name = "pencere-sandbox"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "containers-page",
  "hound",
@@ -1414,14 +1414,14 @@ dependencies = [
 
 [[package]]
 name = "pencere-view"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "taffy",
 ]
 
 [[package]]
 name = "pencere-wire"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",

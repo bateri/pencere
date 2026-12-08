@@ -6,6 +6,8 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
 ### Changed
 
 - **Rich text with mixed faces sits on one baseline**, as inline text does in a style sheet, and a line is as tall as its tallest part needs.

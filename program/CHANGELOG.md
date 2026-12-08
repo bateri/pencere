@@ -6,6 +6,8 @@ All notable changes to the `pencere` crate are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
 ### Added
 
 - **`Call::on_cancel`, `Subscription::close` and `Subscription::would_fit`.** A handler hears of a call the view gives up without polling for it, ends a subscription from the program's side (the view is told with the error it is given, as by a topic that cannot be served), and asks whether a value is small enough to be pushed.

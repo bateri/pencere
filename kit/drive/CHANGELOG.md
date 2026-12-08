@@ -6,6 +6,8 @@ All notable changes to the `pencere-drive` crate are recorded here. The format f
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
 ### Changed
 
 - **A page's measure passes on the host's `Measure::field_baseline`**, as it does a field's line.

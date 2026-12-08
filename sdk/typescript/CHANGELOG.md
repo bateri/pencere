@@ -6,6 +6,8 @@ All notable changes to `@pencere/sdk` are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
 ### Added
 
 - **A page can leave a value with the program for when it starts again.** The router answers `pencere.kept` and `pencere.keep` itself and holds the value for as long as its `serve` runs. A page shown again after it failed is told so.

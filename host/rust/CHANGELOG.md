@@ -7,6 +7,8 @@ under this name) are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
 ### Added
 
 - **`Action::Ended`**: every end of a view, and of an open, comes with one, after the actions of that

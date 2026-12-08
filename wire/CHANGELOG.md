@@ -6,6 +6,8 @@ All notable changes to the `pencere-wire` crate are recorded here. The format fo
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
 ### Added
 
 - **`kept`**: what a page leaves with its program for when it starts again (`pencere.kept`, `pencere.keep`).
