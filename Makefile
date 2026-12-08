@@ -45,15 +45,13 @@ check:
 	@command -v cargo-nextest >/dev/null 2>&1 || { echo "check: cargo-nextest is missing — brew install cargo-nextest"; exit 1; }
 	cargo nextest run --workspace --all-targets -E 'not binary_id(pencere-fake-host::e2e)'
 	node tools/cargo-test.mjs -p pencere-fake-host --test e2e
-	# The features of `pencere-drive`: the pictures of a page (`shot`), which nothing of the workspace
-	# asks for, with no font of the system's — a picture made with no font is the same bytes on every
-	# system, and the one checked in is what it is held to — and a program in the same process
-	# (`program`), which the workspace's tests ask for. Linted as a terminal links the crate (with
-	# none), with the pictures alone and with both; tested with both.
+	# The features of `pencere-drive`: the pictures of a page (`shot`), with no font of the system's —
+	# a picture made with no font is the same bytes on every system, and the one checked in is what it
+	# is held to — and a program in the same process (`program`). The runner of tests asks for both, so
+	# the workspace's lint and tests above build the crate with every feature and test it so; here it
+	# is linted as a terminal links it (with none) and with the pictures alone.
 	cargo clippy -p pencere-drive --all-targets -- -D warnings
 	cargo clippy -p pencere-drive --features shot --all-targets -- -D warnings
-	cargo clippy -p pencere-drive --all-features --all-targets -- -D warnings
-	node tools/cargo-test.mjs -p pencere-drive --all-features --all-targets
 	# The features `compiler` and `pdf` of the sandbox, the drive and the terminal (`pencere-tui`) are
 	# on by default and a terminal that has no use for them takes them off: `compiler` off for
 	# `precompile` (the interpreter compiled by the build, which has to be asked for: with neither the
@@ -162,7 +160,6 @@ check-heavy:
 	cp target/debug/pencere target/debug/pencere-no-terminal
 	cargo build --quiet -p pencere-cli
 	node tools/cargo-test.mjs --workspace --all-targets -- --ignored
-	node tools/cargo-test.mjs -p pencere-drive --all-features --lib -- --ignored shot_tests in_process_tests
 	# With `compiler` and `pdf` off and `precompile` on: the interpreter is the one the build compiled.
 	# The sandbox and the drive run it in their tests, and the terminal in a pty, in the example built
 	# with them so (and built again with the defaults after, as the tests above leave it).
