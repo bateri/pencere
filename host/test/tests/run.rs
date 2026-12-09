@@ -2378,6 +2378,9 @@ fn a_test_reads_the_colours_the_images_in_a_thing_are_drawn_in() {
 			:child(box("warm", pencere.image("assets/icon.svg"):size(16, 16):tint("warning")))
 			:child(box("own", pencere.image("assets/icon.svg"):size(16, 16):tint("#d9a441")))
 			:child(box("none", pencere.image("assets/icon.svg"):size(16, 16)))
+			:child(pencere.div():id("lit"):bg(pencere.alpha("accent", 0.18)):child(pencere.text("lit")))
+			:child(pencere.div():id("dim"):bg("warning"):child(pencere.text("dim")))
+			:child(pencere.div():id("bare"):child(pencere.text("bare")))
 	end,
 }
 "##,
@@ -2393,11 +2396,18 @@ test("the colour an image is a shape in is a role's name or the value the page g
 	expect(page:get_by_id("own"):tints()):to_equal({ "#d9a441" })
 	expect(page:get_by_id("none"):tints()):to_equal({ "none" })
 end)
+
+test("the fill the words stand on is a role's name, a share of one, or nothing", function()
+	local page = test.open({ calls = {} })
+	expect(page:get_by_id("lit"):grounds()):to_equal({ "accent@0.18" })
+	expect(page:get_by_id("dim"):grounds()):to_equal({ "warning" })
+	expect(page:get_by_id("bare"):grounds()):to_equal({})
+end)
 "##,
     );
     let (code, text) = tap(&app, &[]);
     assert_eq!(code, 0, "{text}");
-    assert_eq!(text.matches("\nok ").count(), 1, "{text}");
+    assert_eq!(text.matches("\nok ").count(), 2, "{text}");
 }
 
 const SUBCOMMANDS: &str = r#"local pencere = require("@pencere")

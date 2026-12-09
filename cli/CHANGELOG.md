@@ -8,7 +8,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Added
 
-- **A test holds a drag as a person does**: `locator:hold_drag_to(other)` and `page:hold_drag_between(x1, y1, x2, y2)` take hold and move and do not let go, `page:let_go()` puts it down, and `locator:opacity()` and `locator:tints()` read how much of a thing shows and the colours of the images in it.
+- **A test holds a drag as a person does**: `locator:hold_drag_to(other)` and `page:hold_drag_between(x1, y1, x2, y2)` take hold and move and do not let go, `page:let_go()` puts it down, and `locator:opacity()`, `locator:tints()` and `locator:grounds()` read how much of a thing shows, the colours of the images in it and the fills its words stand on.
 
 ### Removed
 

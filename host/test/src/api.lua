@@ -626,6 +626,19 @@ function Locator:tints()
 	return out
 end
 
+-- locator:grounds(): what the words inside the one thing it names are read against, nearest first: the fills under
+-- them, named as `tints` names colours (a share of a role's as "accent@0.18"); {} where the words have none, or the
+-- thing has no words. None or two things fail the test.
+function Locator:grounds()
+	local item = the_one(self, "grounds")
+	for _, run in ipairs(self.page.raw:snapshot().runs) do
+		if run.x >= item.x - 0.5 and run.y >= item.y - 0.5 and run.x < item.x + item.w and run.y < item.y + item.h then
+			return run.grounds
+		end
+	end
+	return {}
+end
+
 -- locator:state(): what a screen reader is told of the one thing it names, `{ checked =, mixed =,
 -- selected =, expanded =, disabled =, value = }`; `{}` for words found as text, fields found by
 -- words or label, and an id it is not told of. None or two things fail the test.

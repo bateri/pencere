@@ -233,11 +233,17 @@ fn point(x: f32, y: f32) -> Point {
 
 /// How a test is told the colour of a shape: the role of the theme (`warning`) or the value the page gave (`#d9a441`).
 fn tint_name(color: &pencere_view::Color) -> String {
-    match color.source {
+    let name = match color.source {
         pencere_view::Source::Role(role) => format!("{role:?}").to_lowercase(),
         pencere_view::Source::Rgba { light, .. } => {
             format!("#{:02x}{:02x}{:02x}", light.r, light.g, light.b)
         }
+    };
+    // A colour that is a share of its own says how much: `accent@0.18`.
+    if (color.alpha - 1.0).abs() > f32::EPSILON {
+        format!("{name}@{:.2}", color.alpha)
+    } else {
+        name
     }
 }
 
@@ -396,6 +402,11 @@ fn snapshot(lua: &Lua, page: &Headless<Any>) -> mlua::Result<Table> {
                 ));
                 let table = rect_table(lua, rect)?;
                 table.set("text", run.text.as_str())?;
+                let grounds = lua.create_table()?;
+                for (at, ground) in run.grounds.iter().enumerate() {
+                    grounds.raw_set(at + 1, tint_name(ground))?;
+                }
+                table.set("grounds", grounds)?;
                 count += 1;
                 runs.raw_set(count, table)?;
             }

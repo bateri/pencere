@@ -8125,7 +8125,7 @@ S.places = {
 S.side = { cursor = nil, marks = {} }
 S.said = "nothing moved"
 view = function(u)
-    local dragging = u.pointer:dragging()
+    local dragging = u:dragging()
     return pencere.div():size_full():row():gap(8)
         :child(pencere.div():w(180):h_full():col()
             :child(u:list("places", { items = S.places, state = S.side, height = 24, container_name = "Places",

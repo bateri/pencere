@@ -441,6 +441,13 @@ function Ctx:drag_of()
 	return nil
 end
 
+-- What is dragged now, once the pointer has moved far enough for it to be a drag: `{ source, from, at, target }` (the
+-- name of the element dragged, where the button went down, where the pointer is, and the element that takes a drop
+-- where it is: a row of a list, or what the page made a `drop_target`), nil where nothing is.
+function Ctx:dragging()
+	return self.pointer:dragging()
+end
+
 -- The card that goes with the pointer while rows are dragged (`card`, an overlay a component made): written on the
 -- page's outermost box by `finish`, so that it is over everything and the rows it stands over are not what holds it.
 -- One drag is one card.
