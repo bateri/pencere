@@ -34,7 +34,9 @@
 --                       as the page lives, and `read` ends with nothing left;
 --   `message-too-long`  the program refuses the value (it does not fit an answer), and `bad-params`
 --                       when its params carry no value: the value the program holds stays what it
---                       was, the same value is not sent again, and a different one is;
+--                       was, and the value is not sent again for as long as it is the one the page
+--                       has. A different value is sent; if the page then comes back to the value
+--                       that was refused, it is tried once more;
 --   any other code      is taken for a failure of the moment (`not-read` too, which a page that
 --                       leaves nothing before it has read does not come to). A value is sent again
 --                       here, `RESENDS` times at most and `RESEND_AFTER` seconds apart, and let go of
@@ -66,8 +68,11 @@ local MOST = 1000000
 local read_asked = false -- `read` has been called
 local asked = false -- the answer to `read` has come, and the page may leave a value
 local silent = false -- the program has no such call, or the page was not told what it left
-local last = nil -- the text of the value the program holds, as far as its answers say
-local sent = nil -- the text last sent, answered or not: what a value is compared with
+local held = nil -- the text of the value the program holds, as far as its answers say
+local held_call = 0 -- the number of the call that left it (0 for the value `read` brought)
+local calls = 0 -- the number of the last call made
+local sent = nil -- the text the program holds or will hold when the calls on their way are answered
+local want = nil -- the text of the value the page gave `keep` last, whether it was sent or not
 local refused = nil -- the text the program refused or that is over `MOST`, which is not sent again
 local waiting = nil -- { text = } of a value that waits to stand still
 local timer = nil
@@ -80,10 +85,16 @@ local function text_of(value)
 	return pencere.json.encode(value)
 end
 
--- The params that leave what `text` says: a value read from the text, which is the value as it was
--- given. A value that is nil is kept as JSON null: a table with no `value` is no call.
-local function params_of(text)
-	local value = pencere.json.decode(text)
+-- The params that leave a value. `given` is the value itself, where it is sent as `keep` is called:
+-- the text was written from it a moment ago, so they are the same, and a long value is not read
+-- from its text again. Where it is sent later (it stood still, or it is sent again) the value is read
+-- from the text, which is the value as it was given and not as the page has changed it since. A
+-- value that is nil is kept as JSON null: a table with no `value` is no call.
+local function params_of(text, given)
+	local value = given
+	if value == nil then
+		value = pencere.json.decode(text)
+	end
 	if value == nil then
 		return pencere.json.decode('{"value":null}')
 	end
@@ -113,26 +124,43 @@ local function stop_again()
 	end
 end
 
--- `left` is how many times the value may be sent again if the program cannot take it.
-local function send(text, left)
+-- `left` is how many times the value may be sent again if the program cannot take it, and `given`
+-- the value itself where it is sent as `keep` is called.
+local function send(text, left, given)
 	stop_again()
+	calls = calls + 1
+	local number = calls
 	sent = text
 	refused = nil
-	pencere.call("pencere.keep", params_of(text), function(_, err)
+	pencere.call("pencere.keep", params_of(text, given), function(_, err)
 		if not err then
-			last = text
+			-- The program answers in the order it was asked: the last call it took is what it holds.
+			if number > held_call then
+				held = text
+				held_call = number
+			end
 			return
 		end
-		-- A different value is on its way or waits to stand still, and is the one that counts now:
-		-- this one is let go of.
-		local current = sent == text
+		local moment = false
 		if err.code == "not-found" then
 			silent = true
 			stop_waiting()
 			stop_again()
 		elseif err.code == "message-too-long" or err.code == "bad-params" then
 			refused = text
-		elseif current and waiting == nil and left > 0 then
+		else
+			moment = true
+		end
+		-- A later call has been made: what the program holds is what that one comes to, and this
+		-- answer is of no account.
+		if number ~= calls then
+			return
+		end
+		-- What the program holds is still what it held.
+		sent = held
+		-- A failure of the moment is sent again if the value is still the page's: a different one, sent
+		-- or waiting, or one that is not sent at all, is the one that counts now, and this is let go of.
+		if moment and want == text and left > 0 then
 			again = { text = text }
 			again.timer = pencere.time.after(RESEND_AFTER, function()
 				again = nil
@@ -140,10 +168,6 @@ local function send(text, left)
 					send(text, left - 1)
 				end
 			end)
-		end
-		-- What the program holds is still what it held, unless a later value is on its way.
-		if current then
-			sent = last
 		end
 	end)
 end
@@ -157,8 +181,8 @@ function kept.read(done)
 		pencere.call("pencere.kept", nil, function(result, err)
 			if err == nil and type(result) == "table" then
 				asked = true
-				last = text_of(result.value)
-				sent = last
+				held = text_of(result.value)
+				sent = held
 				return done(result.value, result.failed == true)
 			end
 			-- A failure of the moment is asked again, a few times.
@@ -182,6 +206,7 @@ function kept.keep(value, quiet)
 		return
 	end
 	local text = text_of(value)
+	want = text
 	if again and again.text ~= text then
 		stop_again()
 	end
@@ -211,7 +236,7 @@ function kept.keep(value, quiet)
 	end
 	stop_waiting()
 	if not unchanged(text) then
-		send(text, RESENDS)
+		send(text, RESENDS, value)
 	end
 end
 

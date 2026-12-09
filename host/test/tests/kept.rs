@@ -20,7 +20,10 @@ const KEPT: &str = include_str!("../../../cli/templates/lua/src/view/lib/kept.lu
 /// the keys that do something to it. `a` changes the state and leaves it, `b` leaves it as it is, `q`
 /// changes it and leaves it once it has stood still for two seconds, `z` leaves one value and, before
 /// the program has answered, changes it and leaves the next as `q` does, and `y` changes the table it
-/// left in place right after.
+/// left in place right after. `r` leaves 1, the value the program is first given. `w` leaves 2, 3 and
+/// 2 and `v` leaves 2, 1 and 2, each as one event, so that the program has answered none of them
+/// when the next is left. `p` leaves 1 and then a value too long to send, `k` leaves 7 and then 8, and
+/// `j` leaves 7.
 const PAGE: &str = r#"
 local kept = require("./lib/kept")
 local keys, state, shown = {}, { n = 0 }, "waiting"
@@ -52,6 +55,35 @@ keys.y = function()
 	state = { n = state.n + 1 }
 	kept.keep(state)
 	state.n = 100
+end
+keys.r = function()
+	state = { n = 1 }
+	kept.keep(state)
+end
+keys.w = function()
+	kept.keep({ n = 2 })
+	kept.keep({ n = 3 })
+	state = { n = 2 }
+	kept.keep(state)
+end
+keys.v = function()
+	kept.keep({ n = 2 })
+	kept.keep({ n = 1 })
+	state = { n = 2 }
+	kept.keep(state)
+end
+keys.p = function()
+	state = { n = 1 }
+	kept.keep(state)
+	kept.keep({ s = string.rep("x", 999993) })
+end
+keys.k = function()
+	kept.keep({ n = 7 })
+	state = { n = 8 }
+	kept.keep(state)
+end
+keys.j = function()
+	kept.keep({ n = 7 })
 end
 return {
 	render = function()
@@ -125,6 +157,11 @@ struct Library {
     reads: VecDeque<Option<&'static str>>,
     /// The same for `pencere.keep`.
     keeps: VecDeque<Option<&'static str>>,
+    /// How many of the next failures are held back instead of said: the page is answered when the
+    /// test says so ([`Library::release`]), and what it does meanwhile is what it does before the
+    /// program has answered.
+    parking: usize,
+    parked: VecDeque<String>,
     /// How many `pencere.kept` calls the program heard, a failed one included.
     asked: usize,
     /// The value of every `pencere.keep` the program heard, a failed one included, in order.
@@ -142,6 +179,28 @@ impl Library {
     fn failing_keeps(mut self, codes: &[&'static str]) -> Self {
         self.keeps.extend(codes.iter().map(|code| Some(*code)));
         self
+    }
+
+    /// The next `pencere.keep` calls are answered as given: a code fails the call, `None` lets it
+    /// through.
+    fn keeps_as(mut self, plan: &[Option<&'static str>]) -> Self {
+        self.keeps.extend(plan.iter().copied());
+        self
+    }
+
+    /// The first `count` failures are not said until they are released.
+    fn parking(mut self, count: usize) -> Self {
+        self.parking = count;
+        self
+    }
+
+    /// The program says the first `count` failures it held back.
+    fn release(&mut self, count: usize) {
+        for _ in 0..count {
+            if let Some(failure) = self.parked.pop_front() {
+                self.calls.say(&failure);
+            }
+        }
     }
 }
 
@@ -175,7 +234,12 @@ impl Peer for Library {
                 let failure = serde_json::json!({
                     "response": { "id": id, "error": { "code": code, "message": "refused for a test" } }
                 });
-                self.calls.say(&failure.to_string());
+                if self.parking > 0 {
+                    self.parking -= 1;
+                    self.parked.push_back(failure.to_string());
+                } else {
+                    self.calls.say(&failure.to_string());
+                }
                 return;
             }
         }
@@ -439,5 +503,98 @@ fn a_read_that_keeps_failing_ends_empty_and_the_page_leaves_nothing_over_what_th
     assert_eq!(left(&page).len(), heard, "nothing more was said");
     assert_eq!(page.peer().asked - asked, 4, "nor was the program asked");
     assert_eq!(held(&page), serde_json::json!({ "n": 2 }));
+    Ok(())
+}
+
+/// The program holds 1. The page leaves 2, another value and 2 again before any answer has come (`key`
+/// does it), and the program fails the first of them for the moment: that answer is of no account,
+/// the later two are taken, and the program holds 2. The page then goes back to 1, and leaves it.
+fn goes_back_after_an_answer_that_came_late(key: &str) -> Result<(), Error> {
+    let bundle = Bundle::new("older");
+    let library = Library::default().keeps_as(&[None, Some("busy"), None, None]);
+    let mut page = bundle.open_with(library)?;
+    page.press("r")?;
+    assert_eq!(held(&page), serde_json::json!({ "n": 1 }));
+    page.press(key)?;
+    assert_eq!(
+        held(&page),
+        serde_json::json!({ "n": 2 }),
+        "what was left last"
+    );
+    assert_eq!(left(&page).len(), 4);
+    page.press("r")?;
+    assert_eq!(left(&page).len(), 5, "left again");
+    assert_eq!(
+        held(&page),
+        serde_json::json!({ "n": 1 }),
+        "the program holds what the page has"
+    );
+    after(&mut page, 10.0)?;
+    assert_eq!(left(&page).len(), 5, "and nothing is sent again");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_value_is_left_again_when_the_answer_of_the_first_of_three_calls_fails_after_they_were_made()
+-> Result<(), Error> {
+    // 2, 3, 2: the failed call and the last are the same value.
+    goes_back_after_an_answer_that_came_late("w")
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_value_is_left_again_when_the_page_went_to_a_value_and_back_while_the_first_call_failed()
+-> Result<(), Error> {
+    // 2, 1, 2: the page went to the value the program held and came back.
+    goes_back_after_an_answer_that_came_late("v")
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_value_on_its_way_is_not_sent_again_once_the_page_has_a_value_that_is_not_sent()
+-> Result<(), Error> {
+    let bundle = Bundle::new("not-sent");
+    let mut page = bundle.open_with(Library::default().failing_keeps(&["busy"]))?;
+    // The page leaves 1, and before the answer comes it has a value that is over the limit.
+    page.press("p")?;
+    assert_eq!(left(&page), numbers(&[1]));
+    after(&mut page, 10.0)?;
+    assert_eq!(
+        left(&page),
+        numbers(&[1]),
+        "1 is not the page's value, and is not sent again"
+    );
+    assert_eq!(held(&page), Value::Null);
+    // The page is back at 1, and the program does not hold it: it is left.
+    page.press("b")?;
+    assert_eq!(left(&page), numbers(&[1, 1]));
+    assert_eq!(held(&page), serde_json::json!({ "n": 1 }));
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_value_on_its_way_is_not_sent_again_once_the_page_is_back_at_a_value_the_program_refused()
+-> Result<(), Error> {
+    let bundle = Bundle::new("back");
+    // The program refuses 7 and fails 8 for the moment, and says neither until the test lets it.
+    let library = Library::default()
+        .keeps_as(&[Some("message-too-long"), Some("busy")])
+        .parking(2);
+    let mut page = bundle.open_with(library)?;
+    page.press("k")?;
+    assert_eq!(left(&page), numbers(&[7, 8]));
+    page.peer_mut().release(1);
+    page.settle()?;
+    // The refusal of 7 has come, and the page is back at 7: nothing is sent for it.
+    page.press("j")?;
+    assert_eq!(left(&page), numbers(&[7, 8]));
+    // The answer for 8 comes: the page does not have 8 any more, and it is not sent again.
+    page.peer_mut().release(1);
+    page.settle()?;
+    after(&mut page, 10.0)?;
+    assert_eq!(left(&page), numbers(&[7, 8]));
+    assert_eq!(held(&page), Value::Null);
     Ok(())
 }

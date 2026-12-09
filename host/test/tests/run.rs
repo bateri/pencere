@@ -966,7 +966,8 @@ end)
 /// A page that leaves values by key, to look at what the helper of the templates sends: `a` changes
 /// its state and leaves it, `b` leaves it as it is, `q` changes it and leaves it once it has stood
 /// still for two seconds, `m` does that and changes the table in place right after, `g` leaves a value
-/// whose text is one byte over a million and `l` one of a million bytes. It leaves a value as it
+/// whose text is one byte over a million, `l` one of a million bytes and `h` one of a million and a
+/// hundred thousand, which the kit's limit on a call would end the page for. It leaves a value as it
 /// opens too, before it has been answered what it was left. What it shows is what it read, and how
 /// long the value is when that is a long text.
 const KEYS_PAGE: &str = r#"local kept = require("./lib/kept")
@@ -1007,6 +1008,9 @@ keys.g = function()
 end
 keys.l = function()
 	kept.keep({ s = string.rep("x", 999992) })
+end
+keys.h = function()
+	kept.keep({ s = string.rep("x", 1100000) })
 end
 return {
 	render = function()
@@ -1132,7 +1136,8 @@ fn the_helper_of_the_templates_does_not_send_a_value_over_a_million_bytes_and_th
             r#"{KEYS_LEFT}
 test("a value over the limit is not sent, it is not asked again, and the page lives", function()
 	local page = test.open()
-	-- A call of this length is not refused by the program: it would end the page.
+	-- One byte over: the call would be within what a page may say, and the program would take it, but
+	-- the helper holds a value to a million bytes.
 	page:press("g")
 	page:advance(5)
 	expect(#page:calls("pencere.keep")):to_equal(0)
@@ -1142,6 +1147,18 @@ test("a value over the limit is not sent, it is not asked again, and the page li
 	-- Another value is sent, and the program holds it.
 	page:press("a")
 	expect(left(page)):to_equal({{ 1 }})
+end)
+
+test("a value that would end the page if it were sent is not sent, and the program keeps the one it has", function()
+	local page = test.open()
+	page:press("a")
+	expect(left(page)):to_equal({{ 1 }})
+	-- A call of this length is more than a page may say at once (1 MiB): sent, it ends the page.
+	page:press("h")
+	expect(#page:calls("pencere.keep")):to_equal(1)
+	expect(page):to_say("read nothing failed=false n=1")
+	page:restart()
+	expect(page):to_say('read {{"n":1}} failed=false n=1')
 end)
 
 test("a value of a million bytes is within the limit, and the program holds it", function()
@@ -1156,7 +1173,7 @@ end)
     );
     let (code, text) = tap(&app, &[]);
     assert_eq!(code, 0, "{text}");
-    assert!(text.contains("1..2"), "{text}");
+    assert!(text.contains("1..3"), "{text}");
 }
 
 #[test]
