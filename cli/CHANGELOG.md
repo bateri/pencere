@@ -15,6 +15,10 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 - **No file for an Intel Mac.** A release has the command for Macs with Apple silicon and for Linux; `pencere build --target` and `pencere dist` name no Intel Mac target, and `install.sh` says so on an Intel Mac. `sys.cpu()` no longer reads a core's frequency on a Mac.
 
+### Fixed
+
+- **`lib/kept.lua` of a new project is surer.** A page that could not read what it was left asks again and leaves nothing over it, a value the program could not take is sent again, and one over a million bytes is not sent. A project made before has its own copy of the file.
+
 ## [0.5.0] - 2026-12-08
 
 ### Changed

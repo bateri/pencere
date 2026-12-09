@@ -12,7 +12,7 @@ local greeting = "Press the button."
 local seconds = nil
 
 kept.read(function(was)
-	if was and was.greeting then
+	if type(was) == "table" and was.greeting then
 		greeting = was.greeting
 	end
 	return true

@@ -963,42 +963,212 @@ end)
     assert_eq!(code, 0, "{text}");
 }
 
+/// A page that leaves values by key, to look at what the helper of the templates sends: `a` changes
+/// its state and leaves it, `b` leaves it as it is, `q` changes it and leaves it once it has stood
+/// still for two seconds, `m` does that and changes the table in place right after, `g` leaves a value
+/// whose text is one byte over a million and `l` one of a million bytes. It leaves a value as it
+/// opens too, before it has been answered what it was left. What it shows is what it read, and how
+/// long the value is when that is a long text.
+const KEYS_PAGE: &str = r#"local kept = require("./lib/kept")
+local keys, state, shown = {}, { n = 0 }, "waiting"
+kept.read(function(was, failed)
+	if was == nil then
+		shown = "nothing"
+	elseif type(was) == "table" and was.s then
+		shown = "text of " .. #was.s
+	else
+		shown = pencere.json.encode(was)
+	end
+	shown = shown .. " failed=" .. tostring(failed)
+	if type(was) == "table" and was.n then
+		state = was
+	end
+	return true
+end)
+kept.keep({ n = 99 })
+keys.a = function()
+	state = { n = state.n + 1 }
+	kept.keep(state)
+end
+keys.b = function()
+	kept.keep(state)
+end
+keys.q = function()
+	state = { n = state.n + 1 }
+	kept.keep(state, 2)
+end
+keys.m = function()
+	state = { n = state.n + 1 }
+	kept.keep(state, 2)
+	state.n = 100
+end
+keys.g = function()
+	kept.keep({ s = string.rep("x", 999993) })
+end
+keys.l = function()
+	kept.keep({ s = string.rep("x", 999992) })
+end
+return {
+	render = function()
+		return pencere.text("read " .. shown .. " n=" .. state.n)
+	end,
+	handle = function(event)
+		if event.type == "key" and keys[event.key] ~= nil then
+			keys[event.key]()
+			return true
+		end
+	end,
+}
+"#;
+
+/// The part of a test file that says what the program heard the page leave: the `n` of each value, or
+/// `s` for a long text.
+const KEYS_LEFT: &str = r#"local test = require("pencere.test")
+local expect = test.expect
+
+local function left(page)
+	local list = {}
+	for _, call in ipairs(page:calls("pencere.keep")) do
+		list[#list + 1] = call.params.value.n or "text"
+	end
+	return list
+end
+"#;
+
 #[test]
 #[ignore = "heavy: opens pages, which compiles the interpreter"]
-fn the_helper_of_the_templates_does_not_send_a_value_the_program_refused_again_and_the_one_it_holds_stays()
+fn the_helper_of_the_templates_leaves_nothing_before_it_was_answered_and_a_value_once() {
+    let app = App::template("page-keeps-once");
+    app.write("src/view/page.lua", KEYS_PAGE);
+    app.write(
+        "test/page_test.lua",
+        &format!(
+            r#"{KEYS_LEFT}
+test("nothing is left before the answer to the read, and the same value is left once", function()
+	local page = test.open()
+	-- The page left a value as it opened: the program was not asked, and nothing was sent.
+	expect(page):to_say("read nothing failed=false n=0")
+	expect(left(page)):to_equal({{}})
+	page:press("b")
+	page:press("b")
+	expect(left(page)):to_equal({{ 0 }})
+	page:press("a")
+	page:press("b")
+	page:press("b")
+	expect(left(page)):to_equal({{ 0, 1 }})
+end)
+
+test("what the page was given back is not left again until it changes", function()
+	local page = test.open()
+	page:press("a")
+	page:press("a")
+	page:restart()
+	expect(page):to_say('read {{"n":2}} failed=false n=2')
+	page:press("b")
+	expect(left(page)):to_equal({{}})
+	page:press("a")
+	expect(left(page)):to_equal({{ 3 }})
+end)
+"#
+        ),
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("1..2"), "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn the_helper_of_the_templates_leaves_a_value_that_changes_with_every_key_once_it_stood_still_and_as_it_was_given()
  {
-    let app = App::template("page-keeps-refused");
-    // A request of this length is within a message's limit and its answer is not: one byte more than
-    // the widest answer can carry.
+    let app = App::template("page-keeps-still");
+    app.write("src/view/page.lua", KEYS_PAGE);
+    app.write(
+        "test/page_test.lua",
+        &format!(
+            r#"{KEYS_LEFT}
+test("a value that comes while another waits takes its place, and the time starts again", function()
+	local page = test.open()
+	page:press("q")
+	page:advance(1.5)
+	expect(left(page)):to_equal({{}})
+	page:press("q")
+	page:advance(1.5)
+	expect(left(page)):to_equal({{}})
+	page:advance(1.0)
+	expect(left(page)):to_equal({{ 2 }})
+	page:advance(10)
+	expect(left(page)):to_equal({{ 2 }})
+	page:restart()
+	expect(page):to_say('read {{"n":2}} failed=false n=2')
+end)
+
+test("what is left is the value as it was given, and not the table the page changes after", function()
+	local page = test.open()
+	page:press("m")
+	page:advance(3)
+	expect(left(page)):to_equal({{ 1 }})
+	page:restart()
+	expect(page):to_say('read {{"n":1}} failed=false n=1')
+end)
+"#
+        ),
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("1..2"), "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn the_helper_of_the_templates_does_not_send_a_value_over_a_million_bytes_and_the_page_goes_on() {
+    let app = App::template("page-keeps-long");
+    app.write("src/view/page.lua", KEYS_PAGE);
+    // Each long value is made and sent in a step of its own: a call into the page is given a quarter
+    // of a second, and a machine with much else to do must have all of it for the one value.
+    app.write(
+        "test/page_test.lua",
+        &format!(
+            r#"{KEYS_LEFT}
+test("a value over the limit is not sent, it is not asked again, and the page lives", function()
+	local page = test.open()
+	-- A call of this length is not refused by the program: it would end the page.
+	page:press("g")
+	page:advance(5)
+	expect(#page:calls("pencere.keep")):to_equal(0)
+	page:press("g")
+	expect(#page:calls("pencere.keep")):to_equal(0)
+	expect(page):to_say("read nothing failed=false n=0")
+	-- Another value is sent, and the program holds it.
+	page:press("a")
+	expect(left(page)):to_equal({{ 1 }})
+end)
+
+test("a value of a million bytes is within the limit, and the program holds it", function()
+	local page = test.open()
+	page:press("l")
+	expect(#page:calls("pencere.keep")):to_equal(1)
+	page:restart()
+	expect(page):to_say("read text of 999992 failed=false")
+end)
+"#
+        ),
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("1..2"), "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn the_helper_of_the_templates_fails_a_page_that_reads_twice_at_the_line_of_the_second_read() {
+    let app = App::template("page-reads-twice");
     app.write(
         "src/view/page.lua",
         r#"local kept = require("./lib/kept")
-local shown = "waiting"
-local big = string.rep("x", 1048510)
--- Each step is a call of its own into the page, which is given no more than a quarter of a second:
--- the long value is left in one step and nothing else is done in it, so that a machine with much
--- else to do has the whole of that time for it.
-kept.read(function()
-	kept.keep("small")
-	kept.keep("small")
-	pencere.time.after(0.05, function()
-		kept.keep(big)
-		pencere.time.after(0.05, function()
-			-- The refusal has come by now: the value is not sent again,
-			kept.keep(big)
-			pencere.time.after(0.05, function()
-				-- and what stands is not either.
-				kept.keep("small")
-				pencere.call("pencere.kept", nil, function(result)
-					shown = "holds " .. tostring(result.value)
-					return true
-				end)
-			end)
-		end)
-	end)
-	return true
-end)
-return { render = function() return pencere.text(shown) end }
+kept.read(function() return true end)
+kept.read(function() return true end)
+return { render = function() return pencere.text("never") end }
 "#,
     );
     app.write(
@@ -1006,16 +1176,11 @@ return { render = function() return pencere.text(shown) end }
         r#"local test = require("pencere.test")
 local expect = test.expect
 
-test("a refused value is not the one the program holds, and is sent once", function()
-	local page = test.open()
-	page:advance(0.3)
-	expect(page):to_say("holds small")
-	local keeps = page:calls("pencere.keep")
-	expect(#keeps):to_equal(2)
-	expect(keeps[1].params.value):to_equal("small")
-	expect(keeps[2].params.value == string.rep("x", 1048510)):to_be(true)
-	page:restart()
-	expect(page):to_say("holds small")
+test("the page that asks twice what it was left ends at the second ask", function()
+	local ok, why = pcall(test.open)
+	expect(ok):to_be(false)
+	expect(why):to_contain("page.lua:3:")
+	expect(why):to_contain("kept.read asks once")
 end)
 "#,
     );
