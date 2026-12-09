@@ -456,7 +456,10 @@ pub enum Action {
         end: bool,
     },
     /// Throw away what has been written for the place to save whose handle this is: a write failed,
-    /// or the view ended before the program's last write (specification §8.10).
+    /// the view ended before the program's last write, or the person gave the place up
+    /// ([`Session::abandon_save`]) (specification §8.10). A terminal that has given a place up never
+    /// gives its part the person's name; one that has named the file already has kept its promise and
+    /// does not give the place up, so that what the program is told (`cancelled`) is so.
     AbortWrite {
         /// The handle.
         handle: String,
@@ -482,7 +485,8 @@ pub enum Action {
     /// [`Session::pipe_ready`] with `fetch` once it exists, then open it for reading (which waits
     /// for the program to open it for writing) and write what comes, from `offset`, to the part
     /// beside the place of the handle the person chose, as [`Action::WriteFile`] does, until `size`
-    /// bytes of the file are there; the part then takes the person's name. It answers with
+    /// bytes of the file are there; the part then takes the person's name, never in place of a file
+    /// that is there. It answers with
     /// [`Session::fetched`]: how long the file is, or why it did not come. Whatever the answer, the
     /// terminal closes the pipe and deletes it. A part that holds `offset` bytes is the one the
     /// bytes are added to; for `offset` 0 the terminal makes it anew.
