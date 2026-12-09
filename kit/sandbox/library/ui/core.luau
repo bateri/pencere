@@ -91,6 +91,15 @@ function core.new(options)
 		capture = nil,
 		-- The pointer's shape the context last asked for.
 		cursor = nil,
+		-- The modifiers held as the last event told them (`{ shift =, control =, alt =, command = }`), and
+		-- the pointer's last place: where a drag goes on (a card with the copy's mark while alt is held) and
+		-- is pointed again at the rows it is over when they move under a pointer that does not.
+		mods = {},
+		at = nil,
+		-- The card of the drag the render drew (`Ctx:drag_card`), and what the press that began the drag held:
+		-- `{ source, mount, part, key, list }`, the part of a component it is (`Ctx:drag_of`).
+		card = nil,
+		held_drag = nil,
 		-- The ids around the element the pointer is over and the one the keyboard is on, as the page
 		-- was last laid out: sets, read by `within` and `focus_within`.
 		hover_path = {},
@@ -136,6 +145,8 @@ end
 --   hover(u, id, props, state, part, key)             the pointer came over it or a part of it
 --   cursor(u, id, props, state, part, key)            the pointer's shape over it
 --   settle(u, id, props, state) -> boolean            the page was laid out
+--   dragging(u, id, props, state, drag) -> shape      the pointer's shape while what is dragged is a part of it
+--                                                     (`drag`: `{ source, at, target }`, as `Ui:dragging` says)
 --
 -- A handler answers `reply, action`: a reply of the kit's (`false` for "taken, no frame") and the
 -- action that came of it, or nil for "not mine", and the event goes on to the component around it.
@@ -417,6 +428,26 @@ function Ctx:wake_at(at)
 	end
 end
 
+-- What is dragged now where it is a part of a component: `{ source, mount, part, key, list }` (the name of the element
+-- dragged, the component and the part of it that is, and whether it is rows of a list that go), nil where nothing is
+-- dragged or what is has no component. Said as the button went down, so that a component asks it as it is drawn, before the
+-- parts of this render are made.
+function Ctx:drag_of()
+	local dragging = self.pointer:dragging()
+	local held = self.held_drag
+	if dragging ~= nil and held ~= nil and held.source == dragging.source then
+		return held
+	end
+	return nil
+end
+
+-- The card that goes with the pointer while rows are dragged (`card`, an overlay a component made): written on the
+-- page's outermost box by `finish`, so that it is over everything and the rows it stands over are not what holds it.
+-- One drag is one card.
+function Ctx:drag_card(card)
+	self.card = card
+end
+
 -- The layer `id` (a dialog, a palette) is drawn in this render, in front of those drawn before it:
 -- while it is in front, the keyboard steps among what is inside it alone, and escape closes it.
 -- When it opens the keyboard goes into it (to `options.initial`, else the first thing in it that
@@ -578,6 +609,7 @@ end
 function Ctx:begin(size, now, reduce_motion)
 	self.size, self.now, self.reduce_motion = size, now, reduce_motion and true or false
 	self.mounts, self.parts, self.fields, self.layers, self.stack = {}, {}, {}, {}, {}
+	self.card = nil
 	self.commands = {}
 	self.queued = {}
 	self.animating, self.wake = false, nil
@@ -596,6 +628,10 @@ function Ctx:finish(root)
 	self.building = false
 	for _, command in self.queued do
 		root:command(command.id, command.title, command.keys, true)
+	end
+	if self.card ~= nil then
+		-- The card of a drag is the last thing on the page and over all of it (an overlay).
+		root:child(self.card)
 	end
 	for id, kept in self.memory do
 		if not kept.seen then
@@ -646,6 +682,11 @@ end
 -- view). Whether something changed, and the page is to be drawn again.
 function Ctx:settle()
 	local again = false
+	-- What a drag is over is what the page was laid out with: rows that scrolled under a pointer that did not move are
+	-- not the ones it was over.
+	if self.at ~= nil and self.pointer:dragging() ~= nil and self.pointer:point(layout, self.at) then
+		again = true
+	end
 	for _, mount in self.mounts do
 		if mount.spec.settle and mount.spec.settle(self, mount.id, mount.props, mount.state) then
 			again = true
@@ -748,6 +789,17 @@ end
 
 -- The pointer's shape over what it is over now, as the component that owns it says.
 function Ctx:_cursor()
+	-- Rows that are dragged say what the pointer is while they go, wherever it is: over what takes them or not.
+	local drag = self.pointer:dragging()
+	if drag ~= nil then
+		local source = self:_owner(drag.source)
+		if source ~= nil and source.spec.dragging ~= nil then
+			local shape = call(self, source, "dragging", drag)
+			if shape ~= nil then
+				return shape
+			end
+		end
+	end
 	local capture = self.capture
 	if capture then
 		local mount = self.mounts[capture.mount]
@@ -840,7 +892,15 @@ end
 function Ctx:handle(event)
 	local out = outcome()
 	local kind = event.type
-	if kind == "move" or kind == "leave" then
+	if event.mods ~= nil then
+		self.mods = event.mods
+	end
+	if kind == "mods" then
+		-- A modifier went down or up with no other key: a drag that shows what it does with alt held shows it.
+		if self.pointer:dragging() ~= nil then
+			out.reply = merge(out.reply, true)
+		end
+	elseif kind == "move" or kind == "leave" then
 		local at = kind == "move" and { x = event.x, y = event.y } or nil
 		self.at = at
 		if self.pointer:point(layout, at) then
@@ -881,6 +941,14 @@ function Ctx:handle(event)
 		local at = { x = event.x, y = event.y }
 		local hit = self.pointer:press(layout, at)
 		out.reply = merge(out.reply, true)
+		self.held_drag = nil
+		local held = self.pointer.drag
+		if held ~= nil then
+			local owner, part, key = self:_owner(held.source)
+			if owner ~= nil then
+				self.held_drag = { source = held.source, mount = owner.id, part = part, key = key, list = owner.spec.dragging ~= nil }
+			end
+		end
 		-- A component that a press outside it closes (a popover) is told of it.
 		for _, away in self.mounts do
 			if away.spec.away and not (hit ~= nil and inside(hit, away.id)) then

@@ -50,10 +50,20 @@ local function flatten(props, state)
 	return rows, parent_of
 end
 
+-- The colour of the words of a node, and of its icon: the node's `tone` in both, `icon_tone` for the icon alone.
+local function ink_of(t, shown)
+	return shown.tone and theme.tone(t, shown.tone) or t.ink
+end
+
+local function icon_ink_of(t, shown)
+	return shown.icon_tone and theme.tone(t, shown.icon_tone) or ink_of(t, shown)
+end
+
 -- A tree of what has children (files, symbols, a schema): `roots` are the keys of its top level,
 -- `children(key)` the keys under one (nil for what has none; an empty list for a node whose children
 -- the page has not read yet, which it reads when it hears `expand`), `item(key)` what to show of it:
--- `{ title, icon, tone, badge, hint }` and what a list's item has (`enabled`, `selectable`, `tip`, `carry`). `state` is `{ expanded, cursor }`: a set of the keys open and the
+-- `{ title, icon, tone, icon_tone, badge, hint }` and what a list's item has (`enabled`, `selectable`, `tip`, `carry`): `tone` colours the
+-- icon and the words, and `icon_tone` the icon alone (the words keep the colour of their own: the icon says what kind the node is). `state` is `{ expanded, cursor }`: a set of the keys open and the
 -- key chosen, the page's, so that what is open outlives the tree being drawn. A long tree builds the rows in
 -- view as it is scrolled, as a list does; but at each frame it goes through every row it has (the top level,
 -- and what is under each folder that is open), built or not, and asks `children` and `item` of each, for the
@@ -67,7 +77,7 @@ end
 -- closes it and goes out of it, enter opens a file or toggles a folder. A folder that is `enabled = false` is neither
 -- opened nor closed. `guides` (the default) draws a line down each level of depth.
 -- `multi`, `drag` and `drop(item)` (the item as `item(key)` said it, with its `key`) are a list's, and the actions
--- `mark` and `move` its own.
+-- `mark` and `move` its own; a drag has the card a list's has, of the node's icon and title.
 -- `row(item, index, look)` makes what is in a row as a list's does, in place of the arrow, the guides and
 -- the words the tree draws (`item` is what `item(key)` said, with its `key`; `look` has `level` and
 -- `expanded` too), and `current` is the key of the item that is the page's current.
@@ -148,6 +158,13 @@ local Tree = core.component("tree", {
 				item.key = item.key or row.key
 				return props.drop(item)
 			end or nil,
+			card = function(row)
+				local shown = row.shown
+				return {
+					icon = shown.icon ~= nil and look.icon(shown.icon, 15, icon_ink_of(t, shown)) or nil,
+					title = row.label,
+				}
+			end,
 			current = props.current,
 			pad = props.pad,
 			inset = props.inset,
@@ -181,10 +198,9 @@ local Tree = core.component("tree", {
 					end
 					line:child(chevron)
 				end
-				local tone = shown.tone and theme.tone(t, shown.tone) or nil
-				local ink = tone or t.ink
+				local ink = ink_of(t, shown)
 				if shown.icon ~= nil then
-					line:child(pencere.div():mr(6):no_shrink():child(look.icon(shown.icon, t.size.icon - 1, ink)))
+					line:child(pencere.div():mr(6):no_shrink():child(look.icon(shown.icon, t.size.icon - 1, icon_ink_of(t, shown))))
 				end
 				line:child(pencere.text(row.label):color(ink):truncate():grow(1):min_w(0))
 				if shown.hint ~= nil then
@@ -276,7 +292,7 @@ local Tree = core.component("tree", {
 		elseif act.kind == "mark" then
 			return true, { kind = "mark", marked = act.marked, key = act.key, how = act.how }
 		elseif act.kind == "move" then
-			return true, { kind = "move", keys = act.keys, target = act.target, copy = act.copy }
+			return true, { kind = "move", keys = act.keys, target = act.target, copy = act.copy, into = act.into }
 		end
 		return true
 	end,

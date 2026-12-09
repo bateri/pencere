@@ -2281,6 +2281,125 @@ end)
     assert_eq!(code, 0, "{text}");
 }
 
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_drag_the_test_holds_is_seen_as_a_person_sees_it_and_is_put_down_or_given_up() {
+    let app = App::new("drag-held", &[]);
+    app.write(
+        "src/view/page.lua",
+        r#"local ui = require("@pencere/ui")
+local u = ui.new()
+local items = {
+	{ key = "dir", title = "Folder", folder = true },
+	{ key = "a", title = "Alpha" },
+	{ key = "b", title = "Beta" },
+}
+local state = { cursor = nil, marks = {} }
+local said = "nothing moved"
+return {
+	render = function(size, now, reduce_motion)
+		u:begin(size, now, reduce_motion)
+		local root = pencere.div():size_full():col():gap(4)
+			:child(u:list("files", { items = items, state = state, height = 24, multi = true, drag = true,
+				drop = function(item) return item.folder == true end }))
+			:child(pencere.text(said))
+		return u:finish(root)
+	end,
+	settle = function()
+		return u:settle()
+	end,
+	handle = function(event)
+		local reply, actions = u:handle(event)
+		for _, act in actions do
+			if act.kind == "move" then
+				said = "moved " .. table.concat(act.keys, ",") .. " to " .. act.target .. (act.copy and " copy" or " plain")
+				reply = pencere.merge(reply, true)
+			end
+		end
+		return reply
+	end,
+}
+"#,
+    );
+    app.write(
+        "test/drag_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("a drag that is held shows the card, the faint row and the pointer, and is put down where it is let go", function()
+	local page = test.open({ calls = {} })
+	local alpha, folder = page:get_by_id("files/row/a"), page:get_by_id("files/row/dir")
+	expect(page:get_by_id("drag-card"):exists()):to_be(false)
+	expect(alpha:opacity()):to_equal(1)
+	alpha:hold_drag_to(folder)
+	expect(page:get_by_id("drag-card"):exists()):to_be(true)
+	expect(page:get_by_id("drag-card"):get_by_text("Alpha"):exists()):to_be(true)
+	expect(alpha:opacity() < 0.5):to_be(true)
+	expect(folder:opacity()):to_equal(1)
+	expect(page:cursor()):to_be("grabbing")
+	page:hold("alt")
+	expect(page:get_by_id("drag-card/copy"):exists()):to_be(true)
+	page:let_go()
+	expect(page:says("moved a to dir copy")):to_be_truthy()
+	expect(page:get_by_id("drag-card"):exists()):to_be(false)
+	expect(alpha:opacity()):to_equal(1)
+end)
+
+test("a drag that is held where nothing takes it is not allowed, and the escape key gives it up", function()
+	local page = test.open({ calls = {} })
+	page:get_by_id("files/row/a"):hold_drag_to(page:get_by_id("files/row/b"))
+	expect(page:cursor()):to_be("notallowed")
+	page:press("escape")
+	expect(page:get_by_id("drag-card"):exists()):to_be(false)
+	expect(page:get_by_id("files/row/a"):opacity()):to_equal(1)
+	page:let_go()
+	expect(page:says("nothing moved")):to_be_truthy()
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(text.matches("\nok ").count(), 2, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_test_reads_the_colours_the_images_in_a_thing_are_drawn_in() {
+    let app = App::new("tints", &[]);
+    app.write("src/assets/icon.svg", ICON);
+    app.write(
+        "src/view/page.lua",
+        r##"return {
+	render = function()
+		local function box(id, image)
+			return pencere.div():id(id):size(24, 24):child(image)
+		end
+		return pencere.div():row():gap(8)
+			:child(box("warm", pencere.image("assets/icon.svg"):size(16, 16):tint("warning")))
+			:child(box("own", pencere.image("assets/icon.svg"):size(16, 16):tint("#d9a441")))
+			:child(box("none", pencere.image("assets/icon.svg"):size(16, 16)))
+	end,
+}
+"##,
+    );
+    app.write(
+        "test/tint_test.lua",
+        r##"local test = require("pencere.test")
+local expect = test.expect
+
+test("the colour an image is a shape in is a role's name or the value the page gave", function()
+	local page = test.open({ calls = {} })
+	expect(page:get_by_id("warm"):tints()):to_equal({ "warning" })
+	expect(page:get_by_id("own"):tints()):to_equal({ "#d9a441" })
+	expect(page:get_by_id("none"):tints()):to_equal({ "none" })
+end)
+"##,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(text.matches("\nok ").count(), 1, "{text}");
+}
+
 const SUBCOMMANDS: &str = r#"local pencere = require("@pencere")
 local time = pencere.time
 local what = pencere.args[1]

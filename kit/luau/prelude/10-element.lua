@@ -1286,6 +1286,11 @@ local HAS = {
 	-- `drag`, `drop`, `move`), a tree that marks (`ui.tree.multi`, and takes `drag` and `drop`) and the tiles that
 	-- wrap to the width of the view (`ui.tiles`).
 	["ui.list.range"] = true, ["ui.list.drag"] = true, ["ui.tree.multi"] = true, ["ui.tiles"] = true,
+	-- What they took after that for the same page: the card that goes with the pointer as rows are dragged (rows faint
+	-- where they were, alt's copy mark, the pointer's shape, a list that scrolls at its edge: `ui.list.drag_card`), a
+	-- drop on a row of another list or on anything the page made a target (`ui.list.drop_anywhere`: `move`'s `into`
+	-- and a `target` that is the page's own name), and a tree's `icon_tone` (`ui.tree.icon_tone`).
+	["ui.list.drag_card"] = true, ["ui.list.drop_anywhere"] = true, ["ui.tree.icon_tone"] = true,
 	-- The modules of the library that a page asks for before it requires them.
 	["library.query"] = true,
 	-- What the motion of an element took after the first kit, as `element.<method>` and

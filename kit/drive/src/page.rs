@@ -634,8 +634,9 @@ impl Page {
     /// Where the pointer is, in the page's points, about what an element that carries asks of it:
     /// pressed on one with the main button, it is a drag out of the view once it has moved
     /// [`DRAG_START`] points (one that the page also drags, once it is out of the view); from then
-    /// on the page is told none of the pointer's moves nor its release, and `Drained::carry` has
-    /// what the host starts the system's drag with. The input, or none where it is the system's now.
+    /// on the page is told none of the pointer's moves nor its release (but that the pointer left the
+    /// view as it began, where the page also drags the element), and `Drained::carry` has what the
+    /// host starts the system's drag with. The input, or none where it is the system's now.
     fn carrying(&mut self, input: Input) -> Option<Input> {
         let state = &mut self.state;
         if !state.can_carry {
@@ -685,7 +686,8 @@ impl Page {
                 if !begins {
                     return Some(input);
                 }
-                let (id, carry, rect) = (held.id, held.carry.clone(), held.rect);
+                let (id, carry, rect, draggable) =
+                    (held.id, held.carry.clone(), held.rect, held.draggable);
                 // The sandbox held what a page says to the rule already; a host does not hand on
                 // what breaks it whatever the page was made of.
                 if !carriable(&carry) {
@@ -701,7 +703,10 @@ impl Page {
                 });
                 state.carrier = Carrier::Going { id };
                 state.redraw = true;
-                return None;
+                // Where the element is the page's own drag too, the page is told the pointer left the view as the system
+                // takes the drag: what it showed of its drag (a card at the pointer) is not left where the pointer
+                // was before, under the system's. The move itself is the system's.
+                return draggable.then_some(Input::Leave);
             }
             _ => {}
         }

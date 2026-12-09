@@ -6,6 +6,10 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ## [Unreleased]
 
+### Added
+
+- **A test holds a drag as a person does**: `locator:hold_drag_to(other)` and `page:hold_drag_between(x1, y1, x2, y2)` take hold and move and do not let go, `page:let_go()` puts it down, and `locator:opacity()` and `locator:tints()` read how much of a thing shows and the colours of the images in it.
+
 ### Removed
 
 - **No file for an Intel Mac.** A release has the command for Macs with Apple silicon and for Linux; `pencere build --target` and `pencere dist` name no Intel Mac target, and `install.sh` says so on an Intel Mac. `sys.cpu()` no longer reads a core's frequency on a Mac.

@@ -379,6 +379,8 @@ struct Seen {
     carries: Vec<CarryOut>,
     menu: Option<Menu>,
     closed: bool,
+    /// Where the pointer last was: where a drag that is held ([`Headless::hold_drag`]) is let go.
+    at: Option<Point>,
     /// The host's field that has the keyboard, where one has it.
     field: Option<Id>,
     /// A press the host took (a field's, or one that closed a menu): its moves and its release are
@@ -1654,6 +1656,47 @@ impl<P: Peer> Headless<P> {
         })
     }
 
+    /// The person takes hold of the element named `from` and moves to the middle of the one named
+    /// `to`, and does not let go: the page is as it is while a hand holds a drag there (the card at
+    /// the pointer, the rows faint, the pointer's shape). It goes on with [`Headless::move_to`], ends
+    /// with [`Headless::let_go`] or with the escape key ([`Headless::press`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Headless::click`].
+    pub fn hold_drag(&mut self, from: &str, to: &str) -> Result<(), Error> {
+        let start = self.reach(from)?;
+        let end = self
+            .bounds(to)
+            .ok_or_else(|| Error::NoSuch(to.to_owned()))?;
+        self.hold_drag_between(start, middle(end))
+    }
+
+    /// The person takes hold at `from` and moves to `to`, the host's points, and does not let go
+    /// ([`Headless::hold_drag`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Headless::settle`].
+    pub fn hold_drag_between(&mut self, from: Point, to: Point) -> Result<(), Error> {
+        self.press_and_move(from, to)
+    }
+
+    /// The person lets go of the button where the pointer is, which ends a drag that is held
+    /// ([`Headless::hold_drag`]); a click where none is.
+    ///
+    /// # Errors
+    ///
+    /// As [`Headless::settle`].
+    pub fn let_go(&mut self) -> Result<(), Error> {
+        let at = self.seen.at.unwrap_or_default();
+        self.pointer(Input::Release {
+            at,
+            button: Button::Left,
+            mods: self.page.mods(),
+        })
+    }
+
     /// The button goes down at `from` and the pointer moves to `to` in steps, the button held.
     fn press_and_move(&mut self, from: Point, to: Point) -> Result<(), Error> {
         const STEPS: u8 = 8;
@@ -1936,6 +1979,10 @@ impl<P: Peer> Headless<P> {
     ///
     /// As [`Headless::settle`].
     pub fn pointer(&mut self, input: Input) -> Result<(), Error> {
+        if let Input::Press { at, .. } | Input::Move { at, .. } | Input::Release { at, .. } = input
+        {
+            self.seen.at = Some(at);
+        }
         if self.seen.taken {
             match input {
                 Input::Release { .. } => {

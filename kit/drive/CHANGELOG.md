@@ -6,6 +6,14 @@ All notable changes to the `pencere-drive` crate are recorded here. The format f
 
 ## [Unreleased]
 
+### Added
+
+- **`Headless::hold_drag`, `hold_drag_between` and `let_go`** take hold and move and do not let go: the page as it is while a hand holds a drag.
+
+### Changed
+
+- **A page that also drags an element that carries is told the pointer left the view** (`Leave`) as the system takes the drag, so that what it drew of its own drag (a card at the pointer) does not stay where the pointer was before, under the system's.
+
 ## [0.5.0] - 2026-12-08
 
 ### Changed

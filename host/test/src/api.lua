@@ -607,6 +607,25 @@ function Locator:bounds()
 	return { x = item.x, y = item.y, w = item.w, h = item.h }
 end
 
+-- locator:tints(): the colours the images inside the one thing it names are drawn in, in the order they are drawn: the
+-- name of a role of the theme ("warning", "info", "foreground") or "#rrggbb", and "none" for a picture that is no
+-- shape. None or two things fail the test.
+function Locator:tints()
+	local item = the_one(self, "tints")
+	local out = {}
+	for _, image in ipairs(self.page.raw:snapshot().images) do
+		if
+			image.x >= item.x - 0.5
+			and image.y >= item.y - 0.5
+			and image.x + image.w <= item.x + item.w + 0.5
+			and image.y + image.h <= item.y + item.h + 0.5
+		then
+			out[#out + 1] = image.tint or "none"
+		end
+	end
+	return out
+end
+
 -- locator:state(): what a screen reader is told of the one thing it names, `{ checked =, mixed =,
 -- selected =, expanded =, disabled =, value = }`; `{}` for words found as text, fields found by
 -- words or label, and an id it is not told of. None or two things fail the test.
@@ -816,6 +835,28 @@ function Locator:drag_to(other)
 	return self.page.raw:drag_between(x1, y1, x2, y2)
 end
 
+-- locator:hold_drag_to(other): as `drag_to`, the person drags from this thing's middle to that of `other`, but does
+-- not let go: the page is as it is while a hand holds the drag. `page:move_to(x, y)` goes on with it,
+-- `page:let_go()` puts it down where the pointer is and `page:press("escape")` gives it up.
+function Locator:hold_drag_to(other)
+	local from, x1, y1 = reach(self, "hold_drag_to", true)
+	local to, x2, y2 = reach(other, "hold_drag_to", true)
+	if from.role == "id" and to.role == "id" then
+		return self.page.raw:hold_drag_ids(from.id, to.id)
+	end
+	return self.page.raw:hold_drag_between(x1, y1, x2, y2)
+end
+
+-- locator:opacity(): how much of the one thing it names shows, 1 where it is whole and less where it or a box
+-- around it is faint (a row that is dragged is), as the element at the middle of it has it in the last frame.
+-- None or two things fail the test.
+function Locator:opacity()
+	local item = the_one(self, "opacity")
+	local x, y = point_of(item)
+	local seen = self.page.raw:inspect_at(x, y)
+	return seen and seen.opacity or 1
+end
+
 -- locator:fill(text): the field it names holds `text` in place of what it held and has the
 -- keyboard; the page is told it as when a person types it. None or two things, or one that is not a
 -- field (by id: no host field of that name), fail the test; it need not be in reach.
@@ -940,6 +981,15 @@ for _, name in ipairs({
 	-- page:drag_between(x1, y1, x2, y2): the person drags from `x1`, `y1` to `x2`, `y2`, the host's
 	-- points: the left button pressed at the first, moved to the second in eight steps, let go there.
 	"drag_between",
+	-- page:hold_drag_between(x1, y1, x2, y2): the person takes hold at `x1`, `y1`, the host's points, and moves
+	-- to `x2`, `y2` in eight steps, and does not let go: the page is as it is while a hand holds a drag (the card
+	-- that goes with the pointer, the rows that are dragged faint, the pointer's shape). `page:move_to(x, y)` goes
+	-- on, `page:let_go()` puts it down where the pointer is, `page:press("escape")` gives it up; `page:hold("alt")`
+	-- before a move holds alt through it.
+	"hold_drag_between",
+	-- page:let_go(): the person lets go of the left button where the pointer is (a drag held by
+	-- `hold_drag_between` or `locator:hold_drag_to` is put down there; the modifiers held stay).
+	"let_go",
 	-- page:wheel_at(x, y, dx, dy): the wheel turns over `x`, `y`, the host's points, by `dx` and `dy`
 	-- points, positive moving the content left and up: the box under it scrolls, else the page is told.
 	"wheel_at",

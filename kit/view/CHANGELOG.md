@@ -6,6 +6,10 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 
 ## [Unreleased]
 
+### Added
+
+- **`Inspected::opacity`** says how much of an element shows: its own opacity times those of the boxes that hold it.
+
 ## [0.5.0] - 2026-12-08
 
 ### Changed

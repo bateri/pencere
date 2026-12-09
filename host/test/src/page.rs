@@ -231,6 +231,16 @@ fn point(x: f32, y: f32) -> Point {
     Point::new(x, y)
 }
 
+/// How a test is told the colour of a shape: the role of the theme (`warning`) or the value the page gave (`#d9a441`).
+fn tint_name(color: &pencere_view::Color) -> String {
+    match color.source {
+        pencere_view::Source::Role(role) => format!("{role:?}").to_lowercase(),
+        pencere_view::Source::Rgba { light, .. } => {
+            format!("#{:02x}{:02x}{:02x}", light.r, light.g, light.b)
+        }
+    }
+}
+
 fn rect_table(lua: &Lua, rect: Rect) -> mlua::Result<Table> {
     let table = lua.create_table()?;
     table.set("x", rect.x)?;
@@ -392,6 +402,30 @@ fn snapshot(lua: &Lua, page: &Headless<Any>) -> mlua::Result<Table> {
         }
     }
     out.set("runs", runs)?;
+    // The images, as the runs are: where each is drawn and the colour it is a shape in (a role's name, as `warning`, or
+    // `#rrggbb`; nothing for a picture that is not a shape).
+    let images = lua.create_table()?;
+    if let Some(laid) = page.laid() {
+        let scale = laid.scale().max(f32::MIN_POSITIVE);
+        let mut count = 0;
+        for item in &page.list().items {
+            if let pencere_view::Paint::Image(picture) = item {
+                let rect = place.to_host(Rect::new(
+                    picture.rect.x / scale,
+                    picture.rect.y / scale,
+                    picture.rect.w / scale,
+                    picture.rect.h / scale,
+                ));
+                let table = rect_table(lua, rect)?;
+                table.set("src", picture.src.as_str())?;
+                table.set("tint", picture.tint.map(|color| tint_name(&color)))?;
+                table.set("opacity", picture.opacity)?;
+                count += 1;
+                images.raw_set(count, table)?;
+            }
+        }
+    }
+    out.set("images", images)?;
     Ok(out)
 }
 
@@ -795,6 +829,21 @@ impl UserData for Handle {
                 })
             },
         );
+        methods.add_method("hold_drag_ids", |_, this, (from, to): (String, String)| {
+            this.act(|page| page.hold_drag(&from, &to))
+        });
+        methods.add_method(
+            "hold_drag_between",
+            |_, this, (x1, y1, x2, y2): (f64, f64, f64, f64)| {
+                this.act(|page| {
+                    page.hold_drag_between(
+                        point(to_f32(x1), to_f32(y1)),
+                        point(to_f32(x2), to_f32(y2)),
+                    )
+                })
+            },
+        );
+        methods.add_method("let_go", |_, this, ()| this.act(Headless::let_go));
         methods.add_method(
             "drag_out_id",
             |_, this, (name, x, y): (String, f64, f64)| {

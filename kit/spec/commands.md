@@ -37,7 +37,7 @@ Where two say the same keys, the one nearer the keyboard is done. One that is no
 - An element that can be **dragged** (`draggable(id)`) answers the pointer as a pressed one does.
 - A **drop target** (`drop_target(id)`) is where what is dragged can be put down.
 
-The page's `Ui` keeps the drag ([Layout and scrolling](layout.md)). What the page draws of it while it goes (an overlay at the pointer, the target marked) is the page's.
+The page's `Ui` keeps the drag ([Layout and scrolling](layout.md)). What the page draws of it while it goes (an overlay at the pointer, the target marked) is the page's; the library's lists, trees and tiles draw the drag of their rows themselves ([Library](library.md#a-range-a-drag-of-rows-and-tiles)).
 
 ## Carrying
 

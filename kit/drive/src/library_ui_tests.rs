@@ -8090,6 +8090,411 @@ fn a_row_dropped_with_alt_held_is_a_copy_and_escape_gives_the_drag_up() -> Resul
     Ok(())
 }
 
+// --- What a drag of rows shows: the card, the faint rows, the pointer, the scroll, and where it may be put down -----
+
+/// How much of the element named `name` shows in the last frame (its own opacity and its boxes').
+fn opacity_of(page: &mut Headless, name: &str) -> f32 {
+    page.inspect(true);
+    let id = pencere_view::Id::named(name);
+    page.inspection()
+        .expect("an inspection")
+        .items
+        .iter()
+        .find(|item| item.element.id == Some(id))
+        .unwrap_or_else(|| panic!("no {name}"))
+        .element
+        .opacity
+}
+
+/// A list of rows that are dragged, a list at the side that only takes what is dragged onto it, and an element of the
+/// page that takes it; what came of a drop is said in words.
+const DRAG_PAGE: &str = r#"
+S.items = {
+    { key = "dir", title = "Folder", folder = true },
+    { key = "other", title = "Other folder", folder = true },
+    { key = "a", title = "Alpha" },
+    { key = "b", title = "Beta" },
+    { key = "c", title = "Gamma" },
+    { key = "d", title = "Delta" },
+}
+S.state = { cursor = nil, marks = {} }
+S.places = {
+    { key = "home", title = "Home", place = true },
+    { key = "docs", title = "Documents", place = true },
+}
+S.side = { cursor = nil, marks = {} }
+S.said = "nothing moved"
+view = function(u)
+    local dragging = u.pointer:dragging()
+    return pencere.div():size_full():row():gap(8)
+        :child(pencere.div():w(180):h_full():col()
+            :child(u:list("places", { items = S.places, state = S.side, height = 24, container_name = "Places",
+                drop = function(item) return item.place == true end,
+                row = function(item, _, look)
+                    return pencere.text(item.title .. (look.dropping and " [drop here]" or ""))
+                end })))
+        :child(pencere.div():grow(1):h_full():col():gap(4)
+            :child(u:list("results", { items = S.items, state = S.state, height = 24, multi = true, drag = true,
+                drop = function(item) return item.folder == true end }))
+            :child(pencere.text(S.said)))
+        :child(pencere.div():w(100):h(40):drop_target("bin")
+            :child(pencere.text(dragging and dragging.target == "bin" and "bin [hot]" or "bin")))
+end
+on_action = function(act)
+    if act.kind == "move" then
+        S.said = "moved " .. table.concat(act.keys, ",") .. " to " .. tostring(act.target)
+            .. (act.into and (" into " .. act.into.list .. ":" .. act.into.key) or "")
+            .. (act.copy and " copy" or " plain")
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn rows_that_are_dragged_go_with_a_card_at_the_pointer_that_names_them_and_it_is_gone_when_they_are_put_down()
+-> Result<(), Error> {
+    let mut page = open(DRAG_PAGE)?;
+    assert!(page.bounds("drag-card").is_none(), "no card before a drag");
+    let start = point_of(&page, "results/row/c");
+    let at = point_of(&page, "results/row/b");
+    page.hold_drag_between(start, at)?;
+    let card = page.bounds("drag-card").expect("the card of the drag");
+    assert!(
+        (card.x - (at.x + 14.0)).abs() < 0.5
+            && (card.y - (at.y + 14.0)).abs() < 0.5
+            && (card.h - 30.0).abs() < 0.5,
+        "14 points right of the pointer and 14 below it, 30 high: {card:?} for {at:?}"
+    );
+    assert!(card.w >= 96.0 && card.w <= 320.0, "{card:?}");
+    assert_eq!(page.words_in("drag-card"), ["Gamma"]);
+    // It goes with the pointer.
+    let further = point_of(&page, "results/row/d");
+    page.move_to(further)?;
+    let card = page.bounds("drag-card").expect("the card of the drag");
+    assert!(
+        (card.x - (further.x + 14.0)).abs() < 0.5 && (card.y - (further.y + 14.0)).abs() < 0.5,
+        "{card:?} for {further:?}"
+    );
+    page.let_go()?;
+    assert!(page.bounds("drag-card").is_none(), "{:?}", page.words());
+    // Two rows marked: the card counts them, whichever of them is held.
+    let b = point_of(&page, "results/row/b");
+    page.click_holding(b, control())?;
+    let a = point_of(&page, "results/row/a");
+    page.click_holding(a, control())?;
+    page.hold_drag("results/row/a", "results/row/d")?;
+    assert_eq!(page.words_in("drag-card"), ["2 items"]);
+    // The escape key gives the drag up, and the card goes with it: nothing is moved.
+    page.press("escape")?;
+    assert!(page.bounds("drag-card").is_none(), "{:?}", page.words());
+    page.let_go()?;
+    assert!(page.says("nothing moved"), "{:?}", page.words());
+    assert_eq!(lines_that_start(&page, "results move"), 0);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_rows_that_are_dragged_are_faint_where_they_were_while_it_goes_and_whole_after()
+-> Result<(), Error> {
+    let mut page = open(DRAG_PAGE)?;
+    let b = point_of(&page, "results/row/b");
+    page.click_holding(b, control())?;
+    let a = point_of(&page, "results/row/a");
+    page.click_holding(a, control())?;
+    assert_eq!(opacity_of(&mut page, "results/row/a"), 1.0);
+    page.hold_drag("results/row/a", "results/row/d")?;
+    // The rows marked go together; a row that is not among them stays as it is.
+    assert!(opacity_of(&mut page, "results/row/a") < 0.5);
+    assert!(opacity_of(&mut page, "results/row/b") < 0.5);
+    assert_eq!(opacity_of(&mut page, "results/row/c"), 1.0);
+    page.let_go()?;
+    for name in ["a", "b", "c"] {
+        assert_eq!(
+            opacity_of(&mut page, &format!("results/row/{name}")),
+            1.0,
+            "{name} after the drop"
+        );
+    }
+    // Given up with escape they are whole again too.
+    page.hold_drag("results/row/c", "results/row/dir")?;
+    assert!(opacity_of(&mut page, "results/row/c") < 0.5);
+    page.press("escape")?;
+    assert_eq!(opacity_of(&mut page, "results/row/c"), 1.0);
+    page.let_go()?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn alt_held_puts_the_mark_of_a_copy_on_the_card_and_the_drop_is_a_copy() -> Result<(), Error> {
+    let mut page = open(DRAG_PAGE)?;
+    page.hold_drag("results/row/c", "results/row/dir")?;
+    assert!(page.bounds("drag-card").is_some());
+    assert!(
+        page.bounds("drag-card/copy").is_none(),
+        "no mark while alt is up"
+    );
+    // Alt goes down with the pointer still: the card says so at once.
+    page.hold(alt())?;
+    assert!(
+        page.bounds("drag-card/copy").is_some(),
+        "{:?}",
+        page.words()
+    );
+    assert_eq!(page.words_in("drag-card/copy"), ["+"]);
+    // And up again.
+    page.release()?;
+    assert!(page.bounds("drag-card/copy").is_none());
+    page.hold(alt())?;
+    page.let_go()?;
+    assert!(page.says("moved c to dir copy"), "{:?}", page.words());
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("results move copy=true target=dir")
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_pointer_is_grabbing_over_what_takes_a_drag_and_not_allowed_where_nothing_does()
+-> Result<(), Error> {
+    use pencere_view::Cursor;
+    let mut page = open(DRAG_PAGE)?;
+    // Over a row that takes nothing.
+    page.hold_drag("results/row/c", "results/row/b")?;
+    assert_eq!(page.cursor(), Some(Cursor::NotAllowed));
+    // Over a folder of the list, a row of the other list, and what the page made a target.
+    for target in ["results/row/dir", "places/row/docs", "bin"] {
+        let at = point_of(&page, target);
+        page.move_to(at)?;
+        assert_eq!(page.cursor(), Some(Cursor::Grabbing), "over {target}");
+    }
+    // Over the gap between them, where nothing is.
+    page.move_to(pencere_view::Point::new(5.0, 495.0))?;
+    assert_eq!(page.cursor(), Some(Cursor::NotAllowed));
+    // Given up: the pointer is the page's again, as the host is told at the next move (a key's reply carries no shape).
+    page.press("escape")?;
+    page.move_to(pencere_view::Point::new(6.0, 495.0))?;
+    assert_eq!(page.cursor(), Some(Cursor::Arrow));
+    page.let_go()?;
+    // Put down on a folder, the drag is over and the shape with it, and so where nothing took it.
+    page.hold_drag("results/row/c", "results/row/dir")?;
+    assert_eq!(page.cursor(), Some(Cursor::Grabbing));
+    page.let_go()?;
+    assert!(page.says("moved c to dir plain"), "{:?}", page.words());
+    assert_ne!(page.cursor(), Some(Cursor::Grabbing));
+    assert_ne!(page.cursor(), Some(Cursor::NotAllowed));
+    page.hold_drag("results/row/a", "results/row/b")?;
+    assert_eq!(page.cursor(), Some(Cursor::NotAllowed));
+    page.let_go()?;
+    assert_ne!(page.cursor(), Some(Cursor::NotAllowed));
+    Ok(())
+}
+
+const DRAG_LONG: &str = r#"
+S.items = {}
+for index = 1, 200 do
+    table.insert(S.items, { key = "k" .. index, title = "Item " .. index })
+end
+S.state = { cursor = nil, marks = {} }
+view = function(u)
+    return pencere.div():size_full():gap(4)
+        :child(u:list("results", { items = S.items, state = S.state, height = 24, drag = true }))
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_goes_by_itself_while_a_drag_is_held_at_its_bottom_edge_and_stops_where_it_is_not()
+-> Result<(), Error> {
+    use pencere_view::Point;
+    let mut page = open(DRAG_LONG)?;
+    let offset = |page: &Headless| {
+        page.scroll_extent("results")
+            .expect("a list that scrolls")
+            .offset
+            .y
+    };
+    assert_eq!(offset(&page), 0.0);
+    let list = page.bounds("results").expect("the list");
+    let start = point_of(&page, "results/row/k2");
+    let edge = Point::new(start.x, list.y + list.h - 4.0);
+    page.hold_drag_between(start, edge)?;
+    page.advance(0.5)?;
+    let down = offset(&page);
+    assert!(down > 100.0, "the list went down by itself: {down}");
+    // It goes on as the time goes while the pointer stays, and not by itself where it does not.
+    page.advance(0.5)?;
+    assert!(
+        offset(&page) > down + 100.0,
+        "{} after {down}",
+        offset(&page)
+    );
+    let middle = Point::new(start.x, list.y + list.h / 2.0);
+    page.move_to(middle)?;
+    let held = offset(&page);
+    page.advance(0.5)?;
+    assert_eq!(offset(&page), held, "away from the edge it stays");
+    // At the top edge it goes back up.
+    page.move_to(Point::new(start.x, list.y + 4.0))?;
+    page.advance(0.5)?;
+    assert!(
+        offset(&page) < held - 100.0,
+        "{} from {held}",
+        offset(&page)
+    );
+    page.let_go()?;
+    // And a list that no drag is held in does not go by itself.
+    let at_rest = offset(&page);
+    page.advance(0.5)?;
+    assert_eq!(offset(&page), at_rest);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn rows_put_down_on_a_row_of_another_list_are_a_move_into_it_and_on_what_the_page_took_they_are_a_move_to_its_name()
+-> Result<(), Error> {
+    let mut page = open(DRAG_PAGE)?;
+    // The other list draws the row as the target while the drag is over it, though it drags nothing itself.
+    page.hold_drag("results/row/a", "places/row/docs")?;
+    assert!(page.says("Documents [drop here]"), "{:?}", page.words());
+    assert!(!page.says("Home [drop here]"));
+    page.let_go()?;
+    assert!(
+        page.says("moved a to docs into places:docs plain"),
+        "{:?}",
+        page.words()
+    );
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("results move copy=false target=docs")
+    );
+    assert!(!page.says("[drop here]"), "{:?}", page.words());
+    // Two marked ones go together, in the list's order.
+    let b = point_of(&page, "results/row/b");
+    page.click_holding(b, control())?;
+    let c = point_of(&page, "results/row/c");
+    page.click_holding(c, control())?;
+    page.hold_drag("results/row/c", "places/row/home")?;
+    page.hold(alt())?;
+    page.let_go()?;
+    assert!(
+        page.says("moved b,c to home into places:home copy"),
+        "{:?}",
+        page.words()
+    );
+    // An element of the page that is no row: the target is its name, and the page draws it as the target.
+    page.hold_drag("results/row/d", "bin")?;
+    assert!(page.says("bin [hot]"), "{:?}", page.words());
+    page.let_go()?;
+    assert!(page.says("moved d to bin plain"), "{:?}", page.words());
+    assert!(page.says("bin") && !page.says("bin [hot]"));
+    // Let go over nothing, nothing is moved; and a row of the list that takes nothing is none.
+    let before = lines_that_start(&page, "results move");
+    page.hold_drag("results/row/a", "results/row/b")?;
+    page.let_go()?;
+    assert_eq!(
+        lines_that_start(&page, "results move"),
+        before,
+        "{:?}",
+        log(&page)
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_row_that_carries_is_the_systems_drag_once_it_leaves_the_view_and_the_kits_card_and_faint_rows_go()
+-> Result<(), Error> {
+    use pencere_view::Point;
+    let mut page = open(TILES)?;
+    let start = point_of(&page, "pics/tile/t5");
+    // Inside the view the kit shows the drag.
+    page.hold_drag_between(start, point_of(&page, "pics/tile/t9"))?;
+    assert!(page.bounds("drag-card").is_some());
+    assert!(opacity_of(&mut page, "pics/tile/t5") < 0.5);
+    // Past the edge of the view the system's card is the drag, and the kit's is not left under it; the tile stays faint
+    // while the system carries it, and whole when that is over.
+    page.move_to(Point::new(5000.0, 400.0))?;
+    assert!(page.bounds("drag-card").is_none(), "{:?}", page.words());
+    assert!(opacity_of(&mut page, "pics/tile/t5") < 0.5);
+    assert_eq!(page.carries().len(), 1, "{:?}", page.carries());
+    page.finish_carry(false)?;
+    assert!(page.bounds("drag-card").is_none());
+    assert_eq!(opacity_of(&mut page, "pics/tile/t5"), 1.0);
+    Ok(())
+}
+
+/// The colours of the icon and of the words of the one node of a tree that says `fields` besides its title and icon.
+fn node_colours(fields: &str) -> Result<(String, String), Error> {
+    let page = open(&format!(
+        r#"
+local by = {{ a = {{ title = "alpha", icon = "dot", {fields} }} }}
+view = function(u)
+    return pencere.div():h(80):child(u:tree("tree", {{ roots = {{ "a" }}, children = function() return nil end,
+        item = function(key) return by[key] end, state = {{ expanded = {{}} }} }}))
+end
+"#
+    ))?;
+    let (mut icon, mut words) = (None, None);
+    for item in &page.list().items {
+        match item {
+            Paint::Figure(figure) if icon.is_none() => {
+                icon = Some(format!("{:?}", figure.paths[0].fill));
+            }
+            Paint::Text(run) if run.text == "alpha" => words = Some(format!("{:?}", run.color)),
+            _ => {}
+        }
+    }
+    Ok((icon.expect("the icon"), words.expect("the words")))
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_tree_node_with_an_icon_tone_has_its_icon_in_the_colour_and_its_words_in_their_own()
+-> Result<(), Error> {
+    let (plain_icon, plain_words) = node_colours("")?;
+    let (toned_icon, toned_words) = node_colours(r##"tone = "#d9a441""##)?;
+    let (kind_icon, kind_words) = node_colours(r##"icon_tone = "#d9a441""##)?;
+    assert_ne!(plain_icon, toned_icon, "a tone colours the icon");
+    assert_ne!(plain_words, toned_words, "and the words");
+    assert_eq!(
+        kind_icon, toned_icon,
+        "an icon tone colours the icon the same"
+    );
+    assert_eq!(kind_words, plain_words, "and leaves the words their own");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_tree_and_tiles_have_the_card_and_the_faint_rows_a_list_has_and_a_list_that_drags_nothing_is_as_it_was()
+-> Result<(), Error> {
+    let mut page = open(TREE_DRAG)?;
+    page.hold_drag("files/list/row/src/a.lua", "files/list/row/src/lib")?;
+    assert_eq!(page.words_in("drag-card"), ["a.lua"], "{:?}", page.words());
+    assert!(opacity_of(&mut page, "files/list/row/src/a.lua") < 0.5);
+    page.let_go()?;
+    assert!(page.bounds("drag-card").is_none());
+    let mut page = open(TILES)?;
+    page.hold_drag("pics/tile/t9", "pics/tile/t1")?;
+    assert_eq!(page.words_in("drag-card"), ["Tile 9"], "{:?}", page.words());
+    assert!(opacity_of(&mut page, "pics/tile/t9") < 0.5);
+    page.let_go()?;
+    assert!(page.bounds("drag-card").is_none());
+    // A list with no `drag` draws no card for a press and a move on a row.
+    let mut page = open(LIST)?;
+    let start = point_of(&page, "results/row/k2");
+    let to = point_of(&page, "results/row/k5");
+    page.hold_drag_between(start, to)?;
+    assert!(page.bounds("drag-card").is_none());
+    page.let_go()?;
+    Ok(())
+}
+
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
 fn a_list_gives_the_row_that_files_dragged_in_are_over_and_draws_it_as_a_row_dragged_in_the_view()

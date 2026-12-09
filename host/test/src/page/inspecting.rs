@@ -134,6 +134,7 @@ fn item_table(lua: &Lua, item: &Item) -> mlua::Result<Table> {
     table.set("hidden", element.hidden)?;
     table.set("overlay", element.overlay)?;
     table.set("exiting", element.exiting)?;
+    table.set("opacity", element.opacity)?;
     table.set("parent", element.parent.map(|parent| parent + 1))?;
     if let Some(placing) = &element.placing {
         table.set("placing", placing_table(lua, placing)?)?;

@@ -149,6 +149,8 @@ pub struct Inspected {
     /// It is going out ([`crate::Motion::exit`]): drawn where it was, fainter, and it has no place
     /// in the tree, no name and no style. The element that holds it is `parent`.
     pub exiting: bool,
+    /// How much of what it draws shows, `0.0..=1.0`: its own opacity times those of the boxes that hold it.
+    pub opacity: f32,
     /// The element that holds it, as a place in the list [`Laid::inspect`] gave.
     pub parent: Option<usize>,
     /// What the page wrote of how it is placed; `None` for what is going out, and where the tree
@@ -214,6 +216,7 @@ impl Laid {
                     hidden: node.hidden,
                     overlay: node.overlay,
                     exiting: node.exiting,
+                    opacity: node.opacity,
                     parent: node.parent.and_then(|parent| place.get(parent).copied()),
                     placing,
                     accessible: said.get_mut(at).map(std::mem::take).unwrap_or_default(),

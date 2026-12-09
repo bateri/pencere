@@ -573,7 +573,7 @@ function(argv, input) return { stdout = "…", code = 0 } end }` answers for the
   labels and names match as a part, in either case (`get_by_text("save")` finds "Save changes", and a
   role's `name = "Item 1"` finds "Item 10" too); `{ exact = true }` wants the whole of them, as
   written (`get_by_role("checkbox", { name = "Item 1", exact = true })`).
-- **Doing**: `click`, `double_click`, `right_click`, `hover`, `drag_to`, `wheel`, `fill`, and `press("cmd+f")`,
+- **Doing**: `click`, `double_click`, `right_click`, `hover`, `drag_to` (`hold_drag_to` goes as far and holds the button: the page at that moment is what a person sees, `page:let_go()` puts it down), `wheel`, `fill`, and `press("cmd+f")`,
   `type`, `paste`, `compose` for the keyboard; `advance`, `step`, `idle` for the clock, which
   only the test moves (the page's, and a Lua program's); `idle` goes on until nothing moves that
   comes to an end, and does not wait for what spins. `fill(text)` writes into the field a locator
@@ -584,7 +584,8 @@ function(argv, input) return { stdout = "…", code = 0 } end }` answers for the
   `expect(value):to_equal` (with the difference), `to_contain`, `to_match`, `to_throw`. `.never` turns
   any of them round. `to_have_value` is a field's text (`""` where nothing was written) or the value
   a progress or a slider shows; a thing with neither fails. A test reads a secret field's text, and
-  the reading and a failure's report keep it hidden.
+  the reading and a failure's report keep it hidden. `locator:opacity()` is how much of a thing shows (a
+  row that is dragged is faint) and `locator:tints()` the colours the images inside it are drawn in.
 - **A call with a dot** fails the test at its line: expectations, locators and the page are called
   with a colon, `expect(x):to_equal(y)` and `page:says("done")`.
 - **Structure**: `test.describe`, `before_each`, `after_each`, `test.skip`, `test.only` (refused when

@@ -167,6 +167,45 @@ local function move_action(props, state, source, target, event)
 	return true, { kind = "move", keys = keys, target = target, copy = mods.alt == true }
 end
 
+-- The name a page knows the list `mount` by: its own, or the tree's that it is the list of.
+local function page_name(u, mount)
+	local made = u.mounts[mount]
+	local holder = made ~= nil and made.parent ~= nil and u.mounts[made.parent] or nil
+	if holder ~= nil and holder.name == "tree" then
+		return holder.id
+	end
+	return mount
+end
+
+-- What came of a row of the list `id` (`part_name`: "row" or "tile") put down on `dropped.target`, whatever it is: a row
+-- of its own is `move_action`'s; a row of another list is `move { keys, target = its key, into = { list, key }, copy }`,
+-- and anything else on the page that takes a drop is `move { keys, target = its name, copy }`, which the page marked and
+-- draws. Nil where what was dragged is not a row of this list; false (taken, nothing done) where it came down on nothing
+-- that takes it.
+local function dropped_on(u, id, props, state, dropped, event, part_name)
+	local source = u:part_of(dropped.source)
+	if not props.drag or source == nil or source.mount ~= id or source.part ~= part_name then
+		return nil
+	end
+	if dropped.target == nil then
+		return false
+	end
+	local target = u:part_of(dropped.target)
+	if target ~= nil and target.mount == id then
+		if target.part ~= part_name then
+			return false
+		end
+		return move_action(props, state, source.key, target.key, event)
+	end
+	local mods = event and event.mods or {}
+	local action = { kind = "move", keys = dragged_keys(props, state, source.key), target = dropped.target, copy = mods.alt == true }
+	if target ~= nil and (target.part == "row" or target.part == "tile") then
+		action.target = target.key
+		action.into = { list = page_name(u, target.mount), key = target.key }
+	end
+	return true, action
+end
+
 -- What a press on the row `key` (or the tile) does where it chooses, marks, opens or asks for a menu: the
 -- reply and the action. The shift key held marks the rows from the anchor to it (`multi`); command or control
 -- marks or unmarks it alone; either way the anchor is the row.
@@ -234,25 +273,167 @@ local function drag_check(props, what)
 	if props.drop ~= nil and type(props.drop) ~= "function" then
 		return what .. "'s drop is a function (item) that says whether a row takes what is dragged onto it"
 	end
+	if props.card ~= nil and type(props.card) ~= "function" then
+		return what .. "'s card is a function (item) that says what the card of a drag shows of an item: { icon =, title = }"
+	end
 	return nil
 end
 
--- What the pointer drags where it is a drag of the rows of the list `id`: the set of the keys dragged, nil where it
--- is not one (nothing is dragged, or it is another list's).
+-- What the pointer drags where it is a drag of rows of lists (a list, tiles, a tree) that has `drag` or `drop`: the set of
+-- the keys dragged and the keys in the list's order, nil where the rows are not this list's, and the drag itself (`Ui:dragging`),
+-- nil where nothing is dragged or what is dragged is no row of a list (a list draws and takes only what lists drag).
 local function dragged_of(u, id, props, state, part_name)
-	local dragging = props.drag and u.pointer:dragging() or nil
+	local dragging = (props.drag or props.drop) and u.pointer:dragging() or nil
 	if dragging == nil then
-		return nil, nil
+		return nil, nil, nil
 	end
-	local from = u:part_of(dragging.source)
-	if from == nil or from.mount ~= id or from.part ~= part_name then
-		return nil, dragging
+	local from = u:drag_of()
+	if from == nil or not from.list then
+		return nil, nil, nil
 	end
+	if not props.drag or from.mount ~= id or from.part ~= part_name then
+		return nil, dragging, nil
+	end
+	local keys = dragged_keys(props, state, from.key)
 	local set = {}
-	for _, key in dragged_keys(props, state, from.key) do
+	for _, key in keys do
 		set[key] = true
 	end
-	return set, dragging
+	return set, dragging, keys
+end
+
+-- --- What goes with a drag ------------------------------------------------------------------------------------
+
+-- The card that goes with the pointer: bateri's own (the card the system's drag shows past the edge of the view), 30
+-- high and 12 in, 96 to 320 wide, standing 14 right of the pointer and 14 below it; the end of a line that does not
+-- fit fades. The rows dragged are faint where they were.
+local CARD_HEIGHT, CARD_PAD, CARD_NARROWEST, CARD_WIDEST, CARD_CORNER, CARD_OFFSET, CARD_ICON = 30, 12, 96, 320, 9, 14, 15
+local CARRIED = 0.45
+
+-- What the card says of the rows `keys` of the list: the icon and the words of the first (the page's `card(item)`, else
+-- the item's `icon` and `title`), or the count where there are many.
+local function card_of(props, keys)
+	local at = index_of(props, count_of(props), keys[1])
+	local item = at ~= nil and props.items[at] or nil
+	local shown = nil
+	if item ~= nil then
+		shown = props.card ~= nil and props.card(item) or { icon = item.icon, title = item.title or item.label }
+	end
+	shown = shown or {}
+	local words = #keys > 1 and (#keys .. " items") or shown.title or tostring(keys[1])
+	return shown.icon, words
+end
+
+-- Whether the pointer is over the page: a drag that has gone past its edge, or that the system took as it left (the page is
+-- told the pointer left), has no card of the page's.
+local function over_page(u, at)
+	return u.at ~= nil and at.x >= 0 and at.y >= 0 and at.x <= u.size.w and at.y <= u.size.h
+end
+
+-- The card of the drag of the rows `keys`, `copy` where alt is held: an overlay over the page, which the context writes
+-- as the last thing on it.
+local function drag_card(u, props, keys, at, copy)
+	local t = u.theme
+	local icon, words = card_of(props, keys)
+	local card = pencere.div()
+		:id("drag-card")
+		:overlay()
+		:row()
+		:items_center()
+		:gap(8)
+		:h(CARD_HEIGHT)
+		:min_w(CARD_NARROWEST)
+		:max_w(CARD_WIDEST)
+		:px(CARD_PAD)
+		:bg(alpha(t.popup, 0.97))
+		:rounded(CARD_CORNER)
+		:border(1, t.line)
+		:shadow(t.elevation.dx, t.elevation.dy, t.elevation.blur, t.elevation.color)
+	if icon ~= nil then
+		local mark = getmetatable(icon) == pencere.Element and icon or glyphs.icon(icon, CARD_ICON, t.ink)
+		if #keys > 1 then
+			-- Many are a stack: a rim behind the first one's.
+			mark = pencere.div():size(CARD_ICON, CARD_ICON):no_shrink():child(
+				pencere.div():absolute():inset(-2, -3, 2, 3):border(1, alpha(t.ink, 0.3)):rounded(3)
+			):child(mark)
+		else
+			mark = pencere.div():no_shrink():child(mark)
+		end
+		card:child(mark)
+	end
+	card:child(pencere.text(words):id("drag-card/words"):family("system"):text_size(12):color(t.ink):truncate("fade"):grow(1):min_w(0))
+	if copy then
+		-- Alt makes it a copy: the plus the system's drag has.
+		card:child(
+			pencere.div()
+				:id("drag-card/copy")
+				:size(16, 16)
+				:no_shrink()
+				:rounded(8)
+				:bg("success")
+				:items_center()
+				:justify_center()
+				:child(pencere.text("+"):family("system"):text_size(13):weight(700):color("background"))
+		)
+	end
+	-- Right and below the pointer, and on the other side of it where the page has no room that way: never under it, where
+	-- it would be what the pointer is over.
+	local left, right, top, bottom = nil, nil, nil, nil
+	if at.x + CARD_OFFSET + CARD_NARROWEST > u.size.w then
+		right = u.size.w - at.x + CARD_OFFSET
+	else
+		left = at.x + CARD_OFFSET
+	end
+	if at.y + CARD_OFFSET + CARD_HEIGHT > u.size.h then
+		bottom = u.size.h - at.y + CARD_OFFSET
+	else
+		top = at.y + CARD_OFFSET
+	end
+	return card:inset(top, right, bottom, left)
+end
+
+-- How near the edge of its box the pointer makes a list go by itself, points, and how fast at the edge, points a second.
+local EDGE_BAND, EDGE_SPEED = 36, 480
+
+-- How fast (points a second, up negative) the list `id` is to scroll for a drag at `at`: the nearer the edge, the faster; at
+-- an edge or past it (as far again as the band) the fastest; nothing where the pointer is not across the list.
+local function edge_speed(id, at)
+	local box = layout.bounds(id)
+	if box == nil or at.x < box.x or at.x > box.x + box.w then
+		return 0
+	end
+	local above, below = at.y - box.y, box.y + box.h - at.y
+	if above <= below and above < EDGE_BAND and above > -EDGE_BAND then
+		return -EDGE_SPEED * math.min((EDGE_BAND - above) / EDGE_BAND, 1)
+	elseif below < above and below < EDGE_BAND and below > -EDGE_BAND then
+		return EDGE_SPEED * math.min((EDGE_BAND - below) / EDGE_BAND, 1)
+	end
+	return 0
+end
+
+-- Whether the render is to ask for frames: rows are dragged and the pointer is at an edge of the list `id`, which goes by
+-- as the time does and not as the pointer moves.
+local function edge_wants_frames(id, dragging)
+	return dragging ~= nil and edge_speed(id, dragging.at) ~= 0
+end
+
+-- The list `id` goes by itself while the pointer holds rows of a list at its edge: by the time since it last did (`state.edge_at`
+-- is when), so that it is the clock that moves it. Whether the pointer is at an edge.
+local function edge_scroll(u, id, props, state)
+	local dragging = (props.drag or props.drop) and u.pointer:dragging() or nil
+	local from = dragging ~= nil and u:drag_of() or nil
+	local speed = from ~= nil and from.list and edge_speed(id, dragging.at) or 0
+	if speed == 0 then
+		state.edge_at = nil
+		return false
+	end
+	local was = state.edge_at
+	state.edge_at = u.now
+	if was ~= nil and u.now > was then
+		local offset = (layout.scroll_offset(id))
+		layout.scroll_to(id, { y = offset + speed * math.min(u.now - was, 0.05) })
+	end
+	return true
 end
 
 -- The key of the row of the list, tree or tiles `id` that the files being dragged in from outside the view are
@@ -539,7 +720,13 @@ local List = core.component("list", {
 		local rows, height = rows_of(u, props)
 		local has_keys = props.active or u:focus_within(id)
 		state.marks = state.marks or {}
-		local dragged, dragging = dragged_of(u, id, props, state, "row")
+		local dragged, dragging, drag_keys = dragged_of(u, id, props, state, "row")
+		if drag_keys ~= nil and over_page(u, dragging.at) then
+			u:drag_card(drag_card(u, props, drag_keys, dragging.at, u.mods.alt == true))
+		end
+		if edge_wants_frames(id, dragging) then
+			u:animate()
+		end
 		local box = pencere.div():id(id):grow(1):min_h(0):scroll():scrollbar_width(props.scrollbar or "auto"):role(props.container_role or "listbox"):fallback_name(props.container_name or "List")
 		if props.focusable ~= false then
 			box:focusable()
@@ -659,6 +846,9 @@ local List = core.component("list", {
 			if item.enabled == false then
 				row:opacity(0.5)
 			end
+			if look.dragged then
+				row:opacity(CARRIED)
+			end
 			if item.carry ~= nil then
 				row:carry(item.carry)
 			end
@@ -673,15 +863,13 @@ local List = core.component("list", {
 		return press_on(props, state, key, event)
 	end,
 	drop = function(u, id, props, state, dropped, event)
-		local source = u:part_of(dropped.source)
-		if not props.drag or source == nil or source.mount ~= id or source.part ~= "row" then
+		return dropped_on(u, id, props, state, dropped, event, "row")
+	end,
+	dragging = function(_, _, props, _, drag)
+		if not props.drag then
 			return nil
 		end
-		local target = dropped.target and u:part_of(dropped.target)
-		if target == nil or target.mount ~= id or target.part ~= "row" then
-			return false
-		end
-		return move_action(props, state, source.key, target.key, event)
+		return drag.target ~= nil and "grabbing" or "not_allowed"
 	end,
 	reveal = function(u, id, props, state, part, key, event)
 		-- The row `index` (from 1) of this list, as the whole list numbers them: scrolled into view, so
@@ -777,6 +965,7 @@ local List = core.component("list", {
 		return true, { kind = "need", first = from, last = to }
 	end,
 	settle = function(u, id, props, state)
+		edge_scroll(u, id, props, state)
 		if state.cursor == nil or state.revealed == state.cursor then
 			return false
 		end
@@ -915,7 +1104,13 @@ local Tiles = core.component("tiles", {
 		state.marks = state.marks or {}
 		local lines, line = lines_of(props, columns)
 		local has_keys = props.active or u:focus_within(id)
-		local dragged, dragging = dragged_of(u, id, props, state, "tile")
+		local dragged, dragging, drag_keys = dragged_of(u, id, props, state, "tile")
+		if drag_keys ~= nil and over_page(u, dragging.at) then
+			u:drag_card(drag_card(u, props, drag_keys, dragging.at, u.mods.alt == true))
+		end
+		if edge_wants_frames(id, dragging) then
+			u:animate()
+		end
 		local count = count_of(props)
 		local lines_count = math.ceil(count / columns)
 		local box = pencere.div():id(id):grow(1):min_h(0):scroll():scrollbar_width(props.scrollbar or "auto"):role("table"):fallback_name(props.container_name or "Tiles"):table_size(lines_count, columns)
@@ -975,6 +1170,9 @@ local Tiles = core.component("tiles", {
 					if item.enabled == false then
 						tile:opacity(0.5)
 					end
+					if look.dragged then
+						tile:opacity(CARRIED)
+					end
 					if item.carry ~= nil then
 						tile:carry(item.carry)
 					end
@@ -992,15 +1190,13 @@ local Tiles = core.component("tiles", {
 		return press_on(props, state, key, event)
 	end,
 	drop = function(u, id, props, state, dropped, event)
-		local source = u:part_of(dropped.source)
-		if not props.drag or source == nil or source.mount ~= id or source.part ~= "tile" then
+		return dropped_on(u, id, props, state, dropped, event, "tile")
+	end,
+	dragging = function(_, _, props, _, drag)
+		if not props.drag then
 			return nil
 		end
-		local target = dropped.target and u:part_of(dropped.target)
-		if target == nil or target.mount ~= id or target.part ~= "tile" then
-			return false
-		end
-		return move_action(props, state, source.key, target.key, event)
+		return drag.target ~= nil and "grabbing" or "not_allowed"
 	end,
 	reveal = function(u, id, props, state, part, key, event)
 		local index = event.index
@@ -1064,6 +1260,7 @@ local Tiles = core.component("tiles", {
 		if extent == nil then
 			return false
 		end
+		edge_scroll(u, id, props, state)
 		local again = false
 		if extent.view_w ~= nil and extent.view_w ~= state.view_w then
 			-- The tiles stand in as many lines as the view holds: a view of another width draws them again.
