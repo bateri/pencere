@@ -17,7 +17,7 @@
 --       The person did something. `event` is { type = "move" | "leave" | "press" | "release" |
 --       "extra_press" | "extra_release" | "wheel" | "magnify" | "smart_magnify" | "rotate" |
 --       "swipe" | "pressure" | "scrolled" | "key" | "key_up" | "mods" | "text" | "focus" | "menu" |
---       "command" | "files" | "files_over" | "files_left" | "link_dropped" | "carried" | "saving" |
+--       "command" | "files" | "files_over" | "files_left" | "link_dropped" | "carried" | "saving" | "delivering" |
 --       "terminal_look",
 --       ... } in the page's points: move/press/release/wheel/files/link_dropped have x and y (press and
 --       release a button, "left", "right" or "middle"; press its `count`, 2 for the second of a
@@ -58,6 +58,13 @@
 --       on the page (x, y and its `url`, an http or https link); the page opens it or ignores it.
 --       "saving": the person chose a place in the Save panel the page asked for, its `handle` (passed on to the program, which writes the
 --       file by it) and the `name` given; neither when the person turned the panel away.
+--       "delivering": an application the person let a drag out of the view go on (Finder, Mail) asks
+--       for one of the `files` the element named `carry` said it carries (`:carry({ files = ... })`),
+--       the `index`th (from 1), after "carried" and for each in any order: the `handle` of a place
+--       the host made to write it to (passed on to the program, which writes the file by it as it
+--       does for "saving") and the `name` the host gives the file (the page's, cut to one part of a
+--       path); neither where that file will not be written (the person gave it up, or the host could
+--       not make a place), which the page tells its program, which is writing it.
 --       A browser (`pencere.browser`) tells "browser", the `browser` and all of what it is, at each
 --       change: the `url` it is at and the `title` of its page, whether it is `loading`, whether there
 --       is a page to go `back` or `forward` to, its `status` ("ready", "starting", "crashed",

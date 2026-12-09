@@ -39,7 +39,7 @@ use std::mem;
 use std::sync::Arc;
 
 pub use files::{
-    ATTACHED_SCHEME, AttachedFiles, FileError, FileGrant, MAX_FILE_PIECE, MAX_OPEN_READS,
+    ATTACHED_SCHEME, AttachedFiles, Dropped, FileError, FileGrant, MAX_FILE_PIECE, MAX_OPEN_READS,
     MAX_OPEN_TRANSFERS, attached_digest, has_files,
 };
 pub use probing::MOST_TTL;

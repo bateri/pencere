@@ -7,6 +7,11 @@ under this name) are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`pencere_host::carry`** is the rule of what a view may carry out of it (`file_name` among it) as the host that shows the names of the files of a drag reads it.
+- **`Session::grant_dropped` and `abandon_save`**: a place to write one file an application asked for of a drag out of the view (its name cut to one part of a path, any number at a time, no panel), and the taking back of one the person gave up.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added

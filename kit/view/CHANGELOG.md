@@ -8,6 +8,7 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 
 ### Added
 
+- **`Carry::files`, `CarryFile` and `Event::Delivering`**: the files an element says it carries for an application that takes files, and the ask of that application for one.
 - **`Inspected::opacity`** says how much of an element shows: its own opacity times those of the boxes that hold it.
 
 ## [0.5.0] - 2026-12-08

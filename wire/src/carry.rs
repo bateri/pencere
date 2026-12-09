@@ -34,6 +34,50 @@ pub fn is_carriable_url(url: &str) -> bool {
     link::is_openable(url)
 }
 
+/// The most files one drag may carry out of a view for another application to take as files.
+pub const MAX_FILES: usize = 64;
+
+/// The most bytes the name of one of them may have: what a file's name may be on the disks a host
+/// writes to.
+pub const MAX_NAME: usize = 255;
+
+/// Whether `name` may be the name of a file a drag carries: a name is words the host shows the
+/// person and, cut to one part of a path ([`file_name`]), gives the file it writes, so it is held
+/// to the rule of a carried text (one line, no control character) and to [`MAX_NAME`] bytes. A name
+/// is never a path the host reads (Section 12.3).
+pub fn is_carriable_name(name: &str) -> bool {
+    name.len() <= MAX_NAME && is_carriable(name)
+}
+
+/// Whether `media_type` may be the type a drag says of a file it carries: the same line as a name.
+pub fn is_carriable_type(media_type: &str) -> bool {
+    is_carriable_name(media_type)
+}
+
+/// What a host calls the file it writes of a carried file `name`: one part of a path, whatever the
+/// page said. The page chose the words and the person never sees them before the drop, so the host
+/// keeps what follows the last `/` or `\` of it, takes out the control characters and the unseen
+/// ones (as [`is_carriable`] does), the spaces at its ends, and cuts it to [`MAX_NAME`] bytes
+/// between characters. `None` where nothing is left, or what is left is `.` or `..`: such a file
+/// is not written (Section 12.3).
+pub fn file_name(name: &str) -> Option<String> {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let clean: String = last
+        .chars()
+        .filter(|c| !c.is_control() && !is_unseen(*c))
+        .collect();
+    let clean = clean.trim();
+    if clean.is_empty() || clean == "." || clean == ".." {
+        return None;
+    }
+    let mut end = clean.len().min(MAX_NAME);
+    while !clean.is_char_boundary(end) {
+        end -= 1;
+    }
+    let cut = clean.get(..end)?.trim_end();
+    (!cut.is_empty() && cut != "." && cut != "..").then(|| cut.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,6 +132,48 @@ mod tests {
         assert!(!is_carriable(&"a".repeat(MAX_CARRY + 1)));
         // Bytes, not characters.
         assert!(!is_carriable(&"é".repeat(MAX_CARRY / 2 + 1)));
+    }
+
+    #[test]
+    fn the_name_of_a_carried_file_is_one_line_of_at_most_255_bytes() {
+        assert!(is_carriable_name("report.pdf"));
+        assert!(is_carriable_name("日本語.txt"));
+        assert!(is_carriable_name(&"a".repeat(MAX_NAME)));
+        assert!(!is_carriable_name(&"a".repeat(MAX_NAME + 1)));
+        // Bytes, not characters.
+        assert!(!is_carriable_name(&"é".repeat(MAX_NAME / 2 + 1)));
+        for bad in [
+            "",
+            "a\nb",
+            "tab\there",
+            "nul\0",
+            "\u{202e}gnp.exe",
+            "line\u{2028}x",
+        ] {
+            assert!(!is_carriable_name(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_host_writes_a_carried_file_under_one_part_of_its_name() {
+        assert_eq!(file_name("report.pdf").as_deref(), Some("report.pdf"));
+        assert_eq!(file_name("a/../b.txt").as_deref(), Some("b.txt"));
+        assert_eq!(file_name("/etc/passwd").as_deref(), Some("passwd"));
+        assert_eq!(file_name("..\\..\\x.txt").as_deref(), Some("x.txt"));
+        assert_eq!(file_name("a\nb\u{7}.txt").as_deref(), Some("ab.txt"));
+        assert_eq!(file_name("  spaced name  ").as_deref(), Some("spaced name"));
+        for none in ["", ".", "..", "a/", "a/..", "a/.", "/", "\u{202e}", "\n"] {
+            assert_eq!(file_name(none), None, "{none:?}");
+        }
+        // Cut to 255 bytes between characters.
+        let long = "é".repeat(200);
+        let cut = file_name(&long).unwrap();
+        assert!(
+            cut.len() <= MAX_NAME && cut.chars().all(|c| c == 'é'),
+            "{}",
+            cut.len()
+        );
+        assert_eq!(file_name(&"a".repeat(300)).unwrap().len(), MAX_NAME);
     }
 
     #[test]

@@ -47,6 +47,16 @@ The element has a name already (`id`, or `draggable(id)` first). A person who pr
 
 An element that is also `draggable` is the page's own drag while the pointer is in the view, and the system's from the moment it leaves. The page does not hear the pointer move or let go while the system carries. It is told `carried` when that is over ([Events](events.md#what-a-page-is-told)).
 
+### Carrying files
+
+`carry({ text = "/a/file", files = { { name = "file.png", size = 1200, type = "image/png" } } })` also says the files the element is, for the applications that take files (Finder, Mail, Slack): names and sizes, never paths. `type` is a media type and may be left out. A page asks `pencere.has("element.carry_files")` first.
+
+- A drop on another application gives it a file for each, and not the `text` or the `path` (a terminal pane takes those, as it does for a carry that says no files).
+- The host asks for each file when the person lets go, which may be after `carried`, and the page is told `delivering` for it ([Events](events.md#what-a-page-is-told)): the handle of a place to write the file to, and its name. The page passes the handle to its program, which writes the file by it with `files.send(handle, from)`, as for a place chosen in the Save panel.
+- The name is the page's words and the person does not see it before the drop: the host writes the file under one part of it (what follows the last `/` or `\`, no control character, no space at either end, at most 255 bytes, never `.` or `..`), and shows the person the names it will write.
+- A file is copied: the one the page named stays where it is.
+- A file the person gave up, or one nothing arrived for, is told again with no handle, and what was written is thrown away. Writes the program sends after that are refused.
+
 ### What may be carried
 
 What a page says to carry is one line:
@@ -54,5 +64,6 @@ What a page says to carry is one line:
 - at least 1 byte and at most 64 KiB;
 - with no line break and no control character: the C0 characters, DEL, the C1 characters, U+2028, U+2029, U+FEFF and the controls of the direction of text, U+202A to U+202E and U+2066 to U+2069;
 - and its `url` is a link a host opens ([What a host does for a kit view](host.md)).
+- and its `files`, where it says any, are at least 1 and at most 64, each with a `name` of one line (as above) of at most 255 bytes, a whole `size` of bytes from 0, and a `type` of one line of at most 255 bytes where it is given.
 
 Anything else is the script's mistake where `carry` is called (the protocol, Section 12.3, has why).

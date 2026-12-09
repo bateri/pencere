@@ -39,6 +39,13 @@ pub trait Peer {
     fn closed(&mut self) -> Option<String> {
         None
     }
+    /// The host made a place for the program to write a file to, as the Save panel's or an
+    /// application's that took files dragged out of the view: the file is written to `target` as
+    /// the program sends it by `handle`. A peer that does not write files holds none.
+    fn place(&mut self, _handle: &str, _target: std::path::PathBuf) {}
+    /// The host took the place of `handle` back (the person gave the file up): what was written to
+    /// it is thrown away, and a piece that comes for it is refused.
+    fn displace(&mut self, _handle: &str) {}
 }
 
 /// A call the page made, as its program heard it.

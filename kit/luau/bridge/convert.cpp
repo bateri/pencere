@@ -60,6 +60,7 @@ struct Arenas {
     // What few elements have, a list of its own: an element names its place in it.
     std::vector<pencere_view_types_editor_options_t> editors;
     std::vector<pencere_view_types_browser_options_t> browsers;
+    std::vector<pencere_view_types_carry_file_t> carry_files;
 };
 
 // A list for the host: a malloc'ed copy of `items` (the generated `_free` functions release it),
@@ -1937,6 +1938,39 @@ void flatten(lua_State* L, int element, Flat& flat, int depth) {
                 out.val.url.val = add_words(flat.arenas, bytes, length);
             }
             lua_pop(L, 1);
+            // The files it is, for an application that takes files: { { name =, size =, type = }, ... }.
+            get(L, carry, "files");
+            if (lua_type(L, -1) == LUA_TTABLE) {
+                int list = lua_gettop(L);
+                size_t count = (size_t)lua_objlen(L, list);
+                if (count > 64) luaL_error(L, "a carry has more files than it may");
+                out.val.files.start = (uint32_t)flat.arenas.carry_files.size();
+                out.val.files.len = (uint32_t)count;
+                for (size_t item = 0; item < count; item++) {
+                    lua_rawgeti(L, list, (int)item + 1);
+                    if (lua_type(L, -1) != LUA_TTABLE) luaL_error(L, "a file of a carry is { name =, size =, type = }");
+                    int file = lua_gettop(L);
+                    pencere_view_types_carry_file_t made = {};
+                    made.name = words_at(L, file, "name", flat.arenas);
+                    get(L, file, "size");
+                    if (lua_type(L, -1) == LUA_TNUMBER) {
+                        double size = lua_tonumber(L, -1);
+                        if (size >= 0 && size <= 9007199254740992.0) made.size = (uint64_t)size;
+                    }
+                    lua_pop(L, 1);
+                    get(L, file, "type");
+                    if (lua_type(L, -1) == LUA_TSTRING) {
+                        size_t length = 0;
+                        const char* bytes = lua_tolstring(L, -1, &length);
+                        made.type.is_some = true;
+                        made.type.val = add_words(flat.arenas, bytes, length);
+                    }
+                    lua_pop(L, 1);
+                    flat.arenas.carry_files.push_back(made);
+                    lua_pop(L, 1);
+                }
+            }
+            lua_pop(L, 1);
         }
         lua_pop(L, 1);
         nodes.ptr[at].drop_target = flag(L, meta, "drop_target");
@@ -2119,6 +2153,7 @@ int frame_call(lua_State* L) {
     take_list(job->out->commands, flat.arenas.commands);
     take_list(job->out->editors, flat.arenas.editors);
     take_list(job->out->browsers, flat.arenas.browsers);
+    take_list(job->out->carry_files, flat.arenas.carry_files);
     job->out->animating = job->animating;
     job->out->wake_at.is_some = job->has_wake_at;
     job->out->wake_at.val = job->wake_at;
@@ -2458,6 +2493,22 @@ void push_event(lua_State* L, const pencere_view_types_event_t& event) {
                 lua_pushlstring(L, (const char*)saving.handle.ptr, saving.handle.len);
                 lua_setfield(L, -2, "handle");
                 lua_pushlstring(L, (const char*)saving.name.ptr, saving.name.len);
+                lua_setfield(L, -2, "name");
+            }
+            break;
+        case PENCERE_VIEW_TYPES_EVENT_DELIVERING:
+            // { type = "delivering", carry =, index =, handle =, name = }: an application asks for the
+            // `index`th (from 1) of the files the element named `carry` carried; neither handle nor
+            // name where that file will not be written.
+            set_word(L, "type", "delivering");
+            push_id(L, event.val.delivering.carry);
+            lua_setfield(L, -2, "carry");
+            set_number(L, "index", (double)event.val.delivering.index + 1);
+            if (event.val.delivering.place.is_some) {
+                const auto& place = event.val.delivering.place.val;
+                lua_pushlstring(L, (const char*)place.handle.ptr, place.handle.len);
+                lua_setfield(L, -2, "handle");
+                lua_pushlstring(L, (const char*)place.name.ptr, place.name.len);
                 lua_setfield(L, -2, "name");
             }
             break;

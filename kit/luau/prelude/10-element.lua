@@ -1226,6 +1226,9 @@ local HAS = {
 	["element.items_baseline"] = true,
 	-- A ring over a box that takes no room: `outline(width, color, offset)`.
 	["element.outline"] = true,
+	-- The files an element carries for another application to take as files: `carry({ files = ... })`,
+	-- and the `delivering` event that asks for each.
+	["element.carry_files"] = true,
 	-- What an editor took after the first kit, as `editor.<option>`: a zone that is as tall as `rows`
 	-- of the editor's rows (`{ zone = name, rows = 3 }`), and the row's height in `scroll_extent`.
 	["editor.zone_rows"] = true,
@@ -1630,21 +1633,68 @@ local function carriable_url(url)
 		and not string.find(url, "[^\x21-\x7E]")
 end
 
+-- The files a drag out of the view may say it is, for an application that takes files: at least one
+-- and at most 64, each { name =, size =, type = } (the rule of `kit/spec/commands.md`): a name of one
+-- line (as a carry's words are) of at most 255 bytes, a size of whole bytes, a media type of the same
+-- kind of line when it is given. The host holds a page to the same rule when it takes the frame.
+local function carriable_files(files)
+	if type(files) ~= "table" then
+		refuse("the files of a carry are a list of { name =, size =, type = }, not a " .. type(files))
+	end
+	local count = #files
+	for key in pairs(files) do
+		if type(key) ~= "number" or key < 1 or key > count or key ~= math.floor(key) then
+			refuse("the files of a carry are a list of { name =, size =, type = }")
+		end
+	end
+	if count < 1 or count > 64 then
+		refuse("a carry says at least 1 file and at most 64, not " .. count)
+	end
+	local made = {}
+	for index, file in ipairs(files) do
+		if type(file) ~= "table" then
+			refuse("a file of a carry is { name =, size =, type = }, not a " .. type(file))
+		end
+		for key in pairs(file) do
+			if key ~= "name" and key ~= "size" and key ~= "type" then
+				refuse("a file of a carry has no " .. tostring(key) .. " (name, size, type)")
+			end
+		end
+		if not carriable(file.name) or #file.name > 255 then
+			refuse("the name of a carried file is one line (a string of at least 1 byte and at most 255, with no line break and no control character)")
+		end
+		local size = file.size
+		if type(size) ~= "number" or size ~= size or size < 0 or size > 9007199254740992 or size ~= math.floor(size) then
+			refuse("the size of a carried file is a whole number of bytes, from 0")
+		end
+		if file.type ~= nil and (not carriable(file.type) or #file.type > 255) then
+			refuse("the type of a carried file is one line of at most 255 bytes (a media type: image/png)")
+		end
+		made[index] = { name = file.name, size = size, type = file.type }
+	end
+	return made
+end
+
 -- Makes the element something a person drags out of the view, to a terminal pane or another
 -- application: pressed on and moved past `pencere.DRAG_START` points, the host's system drag
 -- begins with what it carries, `{ text = "words" }` or `{ path = "/a/file" }` (a terminal quotes a
--- path for its shell), and `url = "https://..."` for the applications that take an address. The
+-- path for its shell), and `url = "https://..."` for the applications that take an address. With
+-- `files = { { name =, size =, type = }, ... }` (at most 64, `pencere.has("element.carry_files")`)
+-- it is also files for the applications that take files: by name and never by path, which the host
+-- never reads; the text or the path still goes to a terminal pane. Such an application asks for
+-- each file when the person lets go, and the page is told `delivering` for it (below `carried`),
+-- with the handle of a place to write it to, which it passes on to its program. The
 -- element has a name already (`:id`, or `:draggable(id)` first); one that is also `draggable` is the
 -- page's own drag while the pointer is in the view and the system's from the moment it leaves. The
 -- page does not hear the pointer move or let go while the system carries: it is told `carried`
 -- (`{ type = "carried", id =, done = }`) when that is over, and its `Ui` lets go of what it held.
 function Element:carry(spec)
 	if type(spec) ~= "table" then
-		refuse("carry takes { text = | path =, url = }, not a " .. type(spec))
+		refuse("carry takes { text = | path =, url =, files = }, not a " .. type(spec))
 	end
 	for key in pairs(spec) do
-		if key ~= "text" and key ~= "path" and key ~= "url" then
-			refuse("carry has no " .. tostring(key) .. " (text, path, url)")
+		if key ~= "text" and key ~= "path" and key ~= "url" and key ~= "files" then
+			refuse("carry has no " .. tostring(key) .. " (text, path, url, files)")
 		end
 	end
 	if (spec.text ~= nil) == (spec.path ~= nil) then
@@ -1659,7 +1709,11 @@ function Element:carry(spec)
 	if spec.url ~= nil and not carriable_url(spec.url) then
 		refuse("the url of a carry is an http or https address of printable ASCII without spaces, at most 8192 bytes")
 	end
-	self.meta.carry = { text = spec.text, path = spec.path, url = spec.url }
+	local files = nil
+	if spec.files ~= nil then
+		files = carriable_files(spec.files)
+	end
+	self.meta.carry = { text = spec.text, path = spec.path, url = spec.url, files = files }
 	return self
 end
 

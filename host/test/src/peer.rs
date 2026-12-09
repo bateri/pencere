@@ -177,4 +177,19 @@ impl Peer for Any {
             Self::Program(peer) => peer.closed(),
         }
     }
+    fn place(&mut self, handle: &str, target: std::path::PathBuf) {
+        match self {
+            Self::Calls(peer) => peer.place(handle, target),
+            Self::InProcess(peer) => peer.place(handle, target),
+            Self::Program(peer) => peer.place(handle, target),
+        }
+    }
+
+    fn displace(&mut self, handle: &str) {
+        match self {
+            Self::Calls(peer) => peer.displace(handle),
+            Self::InProcess(peer) => peer.displace(handle),
+            Self::Program(peer) => peer.displace(handle),
+        }
+    }
 }

@@ -693,6 +693,113 @@ fn a_write_to_a_place_whose_file_is_saved_is_told_so() {
 }
 
 #[test]
+fn a_place_for_a_file_dragged_out_of_the_view_has_one_part_of_the_name_the_page_said() {
+    let mut rig = up_with_files();
+    let dropped = rig.host.grant_dropped("a/../b.txt").expect("a place");
+    assert_eq!(dropped.name, "b.txt");
+    // Any number at a time, and each is a place to save in of its own.
+    let second = rig.host.grant_dropped("c.txt").expect("a second place");
+    assert_ne!(dropped.handle, second.handle);
+    // The Save panel's place is made as it was, while these are out; and a Save panel that is open
+    // is not in the way of a place for a file dragged out of the view.
+    assert!(rig.host.grant_save().is_some());
+    rig.host.module_save("notes.txt", None);
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::Save { .. }]),
+        "the panel is open: {acted:?}"
+    );
+    let beside = rig
+        .host
+        .grant_dropped("d.txt")
+        .expect("a place beside an open panel");
+    assert_eq!(beside.name, "d.txt");
+    for (name, kept) in [
+        ("/etc/passwd", Some("passwd")),
+        ("..\\..\\x", Some("x")),
+        ("..", None),
+        (".", None),
+        ("a/", None),
+        ("", None),
+        ("\u{202e}", None),
+    ] {
+        let made = rig.host.grant_dropped(name);
+        assert_eq!(made.map(|made| made.name).as_deref(), kept, "{name:?}");
+    }
+    let long = rig.host.grant_dropped(&"a".repeat(300)).expect("a place");
+    assert_eq!(long.name.len(), 255);
+    // What the program writes by its handle is written as for any place to save in.
+    let id = rig.send_keyed(
+        "write",
+        pencere_host::frame::FileParams {
+            handle: Some(&dropped.handle),
+            offset: Some(0),
+            end: true,
+            error: None,
+        },
+        &pencere_host::base64::encode(b"hi"),
+    );
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::WriteFile { write, .. }] if *write == id),
+        "{acted:?}"
+    );
+}
+
+#[test]
+fn no_place_is_made_for_a_file_dragged_out_of_a_view_that_has_no_files() {
+    let mut rig = Rig::new();
+    rig.up_web(None);
+    assert_eq!(rig.host.grant_dropped("a.txt"), None);
+}
+
+#[test]
+fn a_place_that_is_given_up_throws_away_what_was_written_and_refuses_the_rest() {
+    let mut rig = up_with_files();
+    let dropped = rig.host.grant_dropped("a.txt").expect("a place");
+    let write = |rig: &mut Rig, offset: u64, end: bool| {
+        rig.send_keyed(
+            "write",
+            pencere_host::frame::FileParams {
+                handle: Some(&dropped.handle),
+                offset: Some(offset),
+                end,
+                error: None,
+            },
+            &pencere_host::base64::encode(b"hi"),
+        )
+    };
+    let first = write(&mut rig, 0, false);
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::WriteFile { .. }]),
+        "{acted:?}"
+    );
+    rig.host.file_written(first, Ok(()));
+    let _ = rig.take();
+    rig.host.abandon_save(&dropped.handle);
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::AbortWrite { handle }] if *handle == dropped.handle),
+        "{acted:?}"
+    );
+    // What the program goes on to send is refused, so that it stops, and nothing is written.
+    let next = write(&mut rig, 2, true);
+    let (wrote, acted) = rig.take();
+    assert!(acted.is_empty(), "{acted:?}");
+    assert_eq!(wrote.len(), 1);
+    assert_eq!(wrote[0].re(), Some(next));
+    assert_eq!(wrote[0].payload, r#"{"code":"handle"}"#);
+    // A place nothing was written to has nothing to throw away; one that was written to its end,
+    // and a handle that is no place to save in, are left as they are.
+    let unwritten = rig.host.grant_dropped("b.txt").expect("a place");
+    rig.host.abandon_save(&unwritten.handle);
+    rig.host.abandon_save("nothing");
+    let (_, acted) = rig.take();
+    assert!(acted.is_empty(), "{acted:?}");
+}
+
+#[test]
 fn a_host_that_does_not_show_scripts_leaves_them_out_and_refuses_one() {
     let mut rig = rig(&[ViewKind::Web]);
     assert_eq!(hello(&mut rig)["views"], offers(&[ViewKind::Web]));

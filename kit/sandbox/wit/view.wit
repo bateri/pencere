@@ -1257,9 +1257,23 @@ interface types {
     /// at least one byte and at most 65536; the address is one a `link` may be (an `http` or
     /// `https` address of printable ASCII without the space, at most 8192 bytes). A page that
     /// breaks either is not a page.
+    ///
+    /// It may also say the files it is: what another application is to take as files, by name and
+    /// not by path (the application never reads a path). `files` is a part of the frame's
+    /// `carry-files` (none: it carries no files, only the payload), at most 64.
     record carry {
         payload: carry-payload,
         url: option<slice>,
+        files: slice,
+    }
+
+    /// A file a drag out of the view says it is, for an application that takes files: its name (one
+    /// line of at most 255 bytes: the application writes the file under one part of it), how many
+    /// bytes it will have and its media type, the page's say. A part of the frame's `text`.
+    record carry-file {
+        name: slice,
+        size: u64,
+        %type: option<slice>,
     }
 
     /// What a drag takes: words, or a path as words (a terminal quotes it for its shell; the
@@ -1388,6 +1402,8 @@ interface types {
         editors: list<editor-options>,
         /// The options of every browser (`node.browser`).
         browsers: list<browser-options>,
+        /// The files of every element that carries files (`carry.files`).
+        carry-files: list<carry-file>,
         /// The page is still moving: the application asks for the next frame itself until this
         /// says no, so a page at rest costs no frames.
         animating: bool,
@@ -1635,6 +1651,21 @@ interface types {
         name: string,
     }
 
+    /// The application a drag out of the view was let go on asks for one file the element carried:
+    /// the host made a place to write it to, and the page passes its handle on to its program,
+    /// which writes the file by it as it does for the Save panel's. The page may be told of it
+    /// after `carried`, and for each file, in any order.
+    record delivering {
+        /// The element that carried.
+        carry: id,
+        /// Which of the files it carried, from 0.
+        index: u32,
+        /// The place and the name the host will give the file (the page's, cut to one part of a
+        /// path); none: this file will not be written, whether it was given up or the host could
+        /// not make a place for it.
+        place: option<saving>,
+    }
+
     /// What became of a drag out of the view.
     record carried {
         /// The element that carried.
@@ -1840,6 +1871,9 @@ interface types {
         link-dropped(link-dropped),
         /// The person chose a place in the Save panel the page asked for, or turned it away (none).
         saving(option<saving>),
+        /// The application a drag out of the view was let go on asks for one of the files the
+        /// element carried (see `delivering`).
+        delivering(delivering),
         /// The system drag of what an element carried out of the view is over: where the person
         /// let it go (`done`) or nowhere (they gave it up, or let it go where nothing takes it).
         carried(carried),

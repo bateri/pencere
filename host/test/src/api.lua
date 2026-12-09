@@ -770,7 +770,7 @@ end
 -- point x, y of the page's view: pressed at its middle and moved there. An element that carries
 -- something (`:carry`) is then handed to the system once the pointer has moved far enough, and the
 -- page hears no more of the pointer until `page:finish_carry(done)` ends the system's drag;
--- `page:carries()` lists what was handed over: `{ text = | path =, url =, x =, y =, rect = }`.
+-- `page:carries()` lists what was handed over: `{ text = | path =, url =, files =, x =, y =, rect = }`.
 function Locator:drag_out(x, y)
 	local item = the_one(self, "drag_out")
 	if item.role ~= "id" then
@@ -1139,12 +1139,28 @@ for _, name in ipairs({
 	-- name the page draws them by, "sha256:" and their digest. The page is not told.
 	"attach",
 	-- page:carries(): every drag out of the view handed to the system, oldest first, each { text = |
-	-- path =, url =, x =, y =, rect = }: what it carries, where the pointer was (host's points) and
-	-- the box { x, y, w, h } of the element.
+	-- path =, url =, files =, x =, y =, rect = }: what it carries, the files it says it is for an
+	-- application that takes files ({ { name =, size =, type = }, ... }, as the page said them), where
+	-- the pointer was (host's points) and the box { x, y, w, h } of the element.
 	"carries",
 	-- page:finish_carry([done]): the system's drag out of the view ends, `done` (true where left out)
 	-- where something took what it carried; the page is told and hears the pointer again.
 	"finish_carry",
+	-- page:deliver(index, directory[, carry]): the application a drag out of the view was let go on
+	-- (Finder, Mail) asks for the `index`th file (from 1) of what the drag said it is (of `carries()`'s
+	-- `carry`th, from 1; the last by default), as it does once the drag is over (after
+	-- `finish_carry`), for each file and in any order. The host makes a place for it in `directory`
+	-- under the name the page said cut to one part of a path, and the page is told `delivering` with
+	-- its handle and that name. Gives { handle =, name =, path = }: where the file will be, which the
+	-- program's `files.send(handle, from)` writes to (the bytes are written beside it and the file has
+	-- its name once the last has been). nil where nothing is left of the name to name a file by: the
+	-- page is told that file will not be written. No such drag or file fails the test.
+	"deliver",
+	-- page:give_up_delivery(index[, carry]): the person gives that file up in the application that
+	-- asked for it: the host takes its place back and throws away what was written there (a piece the
+	-- program sends after that is refused with `handle`), and the page is told `delivering` with no
+	-- handle.
+	"give_up_delivery",
 	-- page:links(): the addresses the page asked to open, in order, each one the sandbox let through.
 	"links",
 
@@ -1492,7 +1508,8 @@ end
 -- the page's: `page:advance` moves it again once the page's time has caught up. `programs` answers for
 -- the programs it starts, as in `test.run`. What the program does with the page's files
 -- (`files.receive`, `files.send`) is not played here: it fails with "no view that has files runs",
--- and a `calls` handler stands in for it.
+-- and a `calls` handler stands in for it; but for the places `page:deliver` makes for the files of a
+-- drag out of the view, where `files.send` writes the file.
 function M.open(options)
 	options = options or {}
 	local merged = {}

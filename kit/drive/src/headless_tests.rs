@@ -4,7 +4,7 @@
 //! (`make check-heavy`).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use pencere_editor::UNDO_PAUSE;
 use pencere_sandbox::Fault;
@@ -1658,6 +1658,90 @@ return {
     end,
 }
 "#;
+
+/// A page whose box says the files it carries for an application that takes files: a name that is a
+/// path, one that is nothing a file can be named by, and one that is fine.
+const FILE_CARRIERS: &str = r#"
+local last = "-"
+return {
+    render = function()
+        return pencere.div():row()
+            :child(pencere.div():id("tab"):size(60, 30):carry({ text = "hello", files = {
+                { name = "a/../b.txt", size = 3 },
+                { name = "..", size = 1 },
+                { name = "c.txt", size = 2, type = "text/plain" },
+            } }))
+            :child(pencere.text(last))
+    end,
+    handle = function(event)
+        if event.type == "delivering" then
+            last = "delivering " .. event.carry .. " " .. event.index .. " " .. tostring(event.handle) .. " " .. tostring(event.name)
+        elseif event.type == "carried" then
+            last = "carried " .. tostring(event.done)
+        end
+        return true
+    end,
+}
+"#;
+
+/// The application a drag out of the view is let go on asks for the files it said, one at a time
+/// and after the drag is over: the page is told each place the host made, by the name the host gives
+/// the file, and that a file will not be written where nothing is left of the name.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn an_application_that_takes_the_files_of_a_drag_out_is_given_a_place_for_each_by_the_name_the_host_chose()
+-> Result<(), Error> {
+    let mut page = Headless::script(FILE_CARRIERS).open()?;
+    page.drag_out("tab", Point::new(500.0, 300.0))?;
+    let [carry] = page.carries() else {
+        panic!("one drag out of the view: {:?}", page.carries());
+    };
+    assert_eq!(carry.carry.files.len(), 3);
+    assert_eq!(
+        carry.carry.files[2].media_type.as_deref(),
+        Some("text/plain")
+    );
+    page.finish_carry(true)?;
+    assert_eq!(page.words().last().copied(), Some("carried true"));
+    // The page may be told after the drag is over, in any order.
+    let into = Path::new("/somewhere");
+    let third = page.deliver(0, 2, into)?.expect("a place");
+    assert_eq!(third.name, "c.txt");
+    assert_eq!(third.path, into.join("c.txt"));
+    assert_eq!(
+        page.words().last().map(ToString::to_string),
+        Some(format!("delivering tab 3 {} c.txt", third.handle))
+    );
+    let first = page.deliver(0, 0, into)?.expect("a place");
+    assert_eq!(first.name, "b.txt", "one part of the page's words");
+    assert_ne!(first.handle, third.handle);
+    assert_eq!(
+        page.words().last().map(ToString::to_string),
+        Some(format!("delivering tab 1 {} b.txt", first.handle))
+    );
+    // Nothing a file can be named by: the page is told that file will not be written.
+    assert_eq!(page.deliver(0, 1, into)?, None);
+    assert_eq!(
+        page.words().last().copied(),
+        Some("delivering tab 2 nil nil")
+    );
+    // The person gave a file up.
+    page.give_up_delivery(0, 0)?;
+    assert_eq!(
+        page.words().last().copied(),
+        Some("delivering tab 1 nil nil")
+    );
+    for (carry, index) in [(0, 3), (1, 0)] {
+        assert!(
+            matches!(
+                page.deliver(carry, index, into),
+                Err(Error::NoCarriedFile { .. })
+            ),
+            "{carry} {index}"
+        );
+    }
+    Ok(())
+}
 
 /// What the page was told: the line it draws of what the pointer did to it.
 fn heard(page: &Headless) -> String {

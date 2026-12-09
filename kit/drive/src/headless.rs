@@ -42,7 +42,7 @@ mod peer;
 
 use std::collections::HashMap;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -234,6 +234,9 @@ pub enum Error {
     NoMenu,
     /// No panel of the kind is up to choose in.
     NoPanel,
+    /// The drag out of the view the test named did not carry that file: no such drag began, or it
+    /// said fewer files.
+    NoCarriedFile { carry: usize, index: usize },
     /// The open menu has no entry of that place or title.
     NoEntry(String),
     /// A menu is open: it takes the keyboard until an entry is picked or it is closed with escape.
@@ -270,6 +273,10 @@ impl fmt::Display for Error {
             Self::NoEditor => f.write_str("no editor and no field has the keyboard"),
             Self::NoMenu => f.write_str("no menu is open"),
             Self::NoPanel => f.write_str("no panel of that kind is up"),
+            Self::NoCarriedFile { carry, index } => write!(
+                f,
+                "no drag out of the view, the {carry}th, said it carries a file at {index} (from 0)"
+            ),
             Self::NoEntry(entry) => write!(f, "the menu has no entry {entry}"),
             Self::MenuOpen => {
                 f.write_str("a menu is open: pick an entry from it, or press escape to close it")
@@ -359,6 +366,18 @@ pub struct Headless<P: Peer = Calls> {
     beside: Arc<Beside>,
 }
 
+/// What the host made of a file an application asked for of a drag out of the view
+/// ([`Headless::deliver`]): the place it will write the file to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Delivery {
+    /// The handle of the place, which the page was told and passes on to its program.
+    pub handle: String,
+    /// What the host calls the file: the name the page said, cut to one part of a path.
+    pub name: String,
+    /// Where the file will be: the name, in the folder the test gave.
+    pub path: PathBuf,
+}
+
 /// What the host did of what the page asked, and what it keeps of its own.
 #[derive(Default)]
 struct Seen {
@@ -377,6 +396,9 @@ struct Seen {
     /// Every drag out of the view the person began, oldest first: the system's drag of what an
     /// element carries, which goes on until the test ends it ([`Headless::finish_carry`]).
     carries: Vec<CarryOut>,
+    /// The handle the host made for each file asked for of a drag out of the view, by the drag's
+    /// place in `carries` and the file's: what a test that gives one up takes back.
+    deliveries: HashMap<(usize, usize), String>,
     menu: Option<Menu>,
     closed: bool,
     /// Where the pointer last was: where a drag that is held ([`Headless::hold_drag`]) is let go.
@@ -1760,6 +1782,79 @@ impl<P: Peer> Headless<P> {
     pub fn finish_carry(&mut self, done: bool) -> Result<(), Error> {
         self.page.carried(done);
         self.settle()
+    }
+
+    /// The application the `carry`th drag out of the view ([`Headless::carries`], from 0) was let go
+    /// on asks for its `index`th file (from 0, of those the element said it carries): the host makes a
+    /// place for it in `directory`, under its name cut to one part of a path (the page's word is
+    /// never a path the host writes to), and the page is told ([`Page::delivering`]) the handle and
+    /// the name. What the program then writes by the handle (`files.send`) is written there, and the
+    /// file has its name once the last piece has. `None` where nothing is left of the name to give
+    /// the file: the page is told that file will not be written.
+    ///
+    /// The page may be told after [`Headless::finish_carry`], as an application asks once the drag
+    /// is let go, and for each file, in any order.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoCarriedFile`] where no such drag or file is, and as [`Headless::settle`].
+    pub fn deliver(
+        &mut self,
+        carry: usize,
+        index: usize,
+        directory: &Path,
+    ) -> Result<Option<Delivery>, Error> {
+        let (id, name) = self.carried_file(carry, index)?;
+        let delivery = pencere_wire::carry::file_name(&name).map(|name| Delivery {
+            handle: self.beside.handle(),
+            path: directory.join(&name),
+            name,
+        });
+        if let Some(delivery) = &delivery {
+            self.peer.place(&delivery.handle, delivery.path.clone());
+            self.seen
+                .deliveries
+                .insert((carry, index), delivery.handle.clone());
+        }
+        let place = delivery.as_ref().map(|delivery| Saving {
+            handle: delivery.handle.clone(),
+            name: delivery.name.clone(),
+        });
+        self.page.delivering(id, index, place);
+        self.settle()?;
+        Ok(delivery)
+    }
+
+    /// The person gave up the `index`th file of the `carry`th drag out of the view in the
+    /// application that asked for it (Finder's progress, closed): the host takes the place it made
+    /// for it back, throws away what was written there, and the page is told that file will not be
+    /// written ([`Page::delivering`], with no place). A file the host made no place for is told so
+    /// as well.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoCarriedFile`] where no such drag or file is, and as [`Headless::settle`].
+    pub fn give_up_delivery(&mut self, carry: usize, index: usize) -> Result<(), Error> {
+        let (id, _) = self.carried_file(carry, index)?;
+        if let Some(handle) = self.seen.deliveries.remove(&(carry, index)) {
+            self.peer.displace(&handle);
+        }
+        self.page.delivering(id, index, None);
+        self.settle()
+    }
+
+    /// The element and the name of the `index`th file the `carry`th drag out of the view said.
+    fn carried_file(&self, carry: usize, index: usize) -> Result<(Id, String), Error> {
+        self.seen
+            .carries
+            .get(carry)
+            .and_then(|out| {
+                out.carry
+                    .files
+                    .get(index)
+                    .map(|file| (out.id, file.name.clone()))
+            })
+            .ok_or(Error::NoCarriedFile { carry, index })
     }
 
     /// The wheel turns over the middle of the element named `name`, by `dx` and `dy` points

@@ -2,6 +2,7 @@
 //! what a test may do to either.
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::process::ExitStatus;
 use std::rc::Rc;
 
@@ -621,6 +622,34 @@ fn to_f32(value: f64) -> f32 {
     narrowed
 }
 
+/// The place of a carried file in the page's drags (from 0 for both): the `carry`th of them from 1,
+/// the last by default, and the `index`th file from 1.
+fn carried_place(
+    this: &Handle,
+    carry: Option<f64>,
+    index: f64,
+    what: &str,
+) -> mlua::Result<(usize, usize)> {
+    if index < 1.0 {
+        return Err(words(format!(
+            "{what}: files are counted from 1, not {index}"
+        )));
+    }
+    let carry = match carry {
+        Some(carry) if carry >= 1.0 => index_of(carry) - 1,
+        Some(carry) => {
+            return Err(words(format!(
+                "{what}: drags out of the view are counted from 1, not {carry}"
+            )));
+        }
+        None => this
+            .look(|page| page.carries().len())?
+            .checked_sub(1)
+            .ok_or_else(|| words(format!("{what}: no drag out of the view began")))?,
+    };
+    Ok((carry, index_of(index) - 1))
+}
+
 fn index_of(value: f64) -> usize {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let index = value.max(0.0) as usize;
@@ -873,6 +902,19 @@ impl UserData for Handle {
                 if let Some(url) = &carry.carry.url {
                     item.set("url", url.as_str())?;
                 }
+                if !carry.carry.files.is_empty() {
+                    let files = lua.create_table()?;
+                    for (place, file) in carry.carry.files.iter().enumerate() {
+                        let made = lua.create_table()?;
+                        made.set("name", file.name.as_str())?;
+                        made.set("size", file.size)?;
+                        if let Some(media_type) = &file.media_type {
+                            made.set("type", media_type.as_str())?;
+                        }
+                        files.set(place + 1, made)?;
+                    }
+                    item.set("files", files)?;
+                }
                 item.set("x", carry.at.x)?;
                 item.set("y", carry.at.y)?;
                 item.set("rect", rect_table(lua, carry.rect)?)?;
@@ -883,6 +925,36 @@ impl UserData for Handle {
         methods.add_method("finish_carry", |_, this, done: Option<bool>| {
             this.act(|page| page.finish_carry(done.unwrap_or(true)))
         });
+        // The application a drag out of the view was let go on asks for the `index`th (from 1) of
+        // the files the drag said (the `n`th of `carries()`, the last by default): the host makes a
+        // place for it in `directory` under the page's name cut to one part of a path, and the page
+        // is told. Gives { handle =, name =, path = }, or nil where the name left nothing to name a
+        // file by (the page is told that file will not be written).
+        methods.add_method(
+            "deliver",
+            |lua, this, (index, directory, carry): (f64, String, Option<f64>)| {
+                let (carry, index) = carried_place(this, carry, index, "deliver")?;
+                let made = this.act(|page| page.deliver(carry, index, Path::new(&directory)))?;
+                let Some(made) = made else {
+                    return Ok(Value::Nil);
+                };
+                let table = lua.create_table()?;
+                table.set("handle", made.handle)?;
+                table.set("name", made.name)?;
+                table.set("path", made.path.to_string_lossy().into_owned())?;
+                Ok(Value::Table(table))
+            },
+        );
+        // The person gives up that file in the application that asked for it: the host takes its
+        // place back, what was written there is thrown away, and the page is told it will not be
+        // written.
+        methods.add_method(
+            "give_up_delivery",
+            |_, this, (index, carry): (f64, Option<f64>)| {
+                let (carry, index) = carried_place(this, carry, index, "give_up_delivery")?;
+                this.act(|page| page.give_up_delivery(carry, index))
+            },
+        );
         methods.add_method("wheel_id", |_, this, (name, dx, dy): (String, f64, f64)| {
             this.act(|page| page.wheel(&name, to_f32(dx), to_f32(dy)))
         });

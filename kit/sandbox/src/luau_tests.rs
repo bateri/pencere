@@ -3715,6 +3715,112 @@ fn an_element_that_carries_says_it_in_the_frame_and_the_end_of_the_system_drag_l
     );
 }
 
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
+fn an_element_that_carries_files_says_them_in_the_frame_and_an_application_that_asks_for_one_is_told_the_page()
+ {
+    let mut page = open_script(
+        r##"
+        local last = "none"
+        return {
+            render = function()
+                local files = {}
+                for i = 1, 64 do
+                    files[i] = { name = "f" .. i .. ".txt", size = i }
+                end
+                files[1].type = "text/plain"
+                return pencere.div()
+                    :child(pencere.div():id("card"):size(40, 20)
+                        :carry({ path = "/Users/a/a b.txt", files = { { name = "a b.txt", size = 12, type = "text/plain" }, { name = "c.bin", size = 0 } } }))
+                    :child(pencere.div():id("many"):size(40, 20):carry({ text = "x", files = files }))
+                    :child(pencere.div():id("plain"):size(40, 20):carry({ text = "y" }))
+                    :child(pencere.text(pencere.has("element.carry_files") and ("has " .. last) or "no"))
+            end,
+            handle = function(event)
+                if event.type == "delivering" then
+                    last = event.carry .. " " .. event.index .. " " .. tostring(event.handle) .. " " .. tostring(event.name)
+                end
+                return true
+            end,
+        }
+        "##,
+        ModuleLimits::default(),
+    );
+    page.module.render(SIZE, 0.0, false);
+    let update = page.until(Duration::from_secs(20), |u| {
+        u.frame.is_some() || u.closed.is_some()
+    });
+    assert_eq!(update.closed, None, "{:?}", update.closed);
+    let root = update.frame.expect("a page").root;
+    let carries: Vec<_> = root
+        .fold()
+        .into_iter()
+        .filter_map(|node| node.meta.carry.map(|carry| (node.meta.id, carry)))
+        .collect();
+    assert_eq!(
+        carries[0],
+        (
+            Some(Id::named("card")),
+            pencere_view::Carry::path("/Users/a/a b.txt").files(vec![
+                pencere_view::CarryFile {
+                    name: "a b.txt".to_owned(),
+                    size: 12,
+                    media_type: Some("text/plain".to_owned()),
+                },
+                pencere_view::CarryFile {
+                    name: "c.bin".to_owned(),
+                    size: 0,
+                    media_type: None,
+                },
+            ])
+        )
+    );
+    assert_eq!(carries[1].1.files.len(), 64);
+    assert_eq!(carries[1].1.files[63].name, "f64.txt");
+    assert_eq!(carries[1].1.files[63].size, 64);
+    assert_eq!(carries[2].1, pencere_view::Carry::text("y"));
+    assert!(carries[2].1.files.is_empty());
+    assert_eq!(words(&root).last().map(String::as_str), Some("has none"));
+    // An application asks for the second file, and the page is told its place, counted from 1; for
+    // the first, that it will not be written.
+    let told = |event: Event, page: &mut Open| -> String {
+        page.module.event(event);
+        page.module.render(SIZE, 0.0, false);
+        let replies = page.seen.replies.len();
+        until_seen(page, Duration::from_secs(10), |seen| {
+            seen.replies.len() > replies
+        });
+        page.take(Duration::from_millis(200));
+        let frame = page.seen.frame.clone().expect("a page");
+        words(&frame.root).last().cloned().unwrap_or_default()
+    };
+    assert_eq!(
+        told(
+            Event::Delivering {
+                carry: Id::named("card"),
+                index: 1,
+                place: Some(pencere_view::Saving {
+                    handle: "0123".to_owned(),
+                    name: "c.bin".to_owned(),
+                }),
+            },
+            &mut page
+        ),
+        "has card 2 0123 c.bin"
+    );
+    assert_eq!(
+        told(
+            Event::Delivering {
+                carry: Id::named("card"),
+                index: 0,
+                place: None,
+            },
+            &mut page
+        ),
+        "has card 1 nil nil"
+    );
+}
+
 /// Each line of a script that gives the page API something it refuses names the script's own line
 /// in the error (`script.lua:3:`), however many helpers of the prelude lie between that line and
 /// the refusal; the families are those of the prelude's parts.
@@ -3817,6 +3923,25 @@ fn what_the_page_api_refuses_it_refuses_at_the_line_of_the_script_that_gave_it()
                 r#"pencere.div():id("a"):carry({ text = "x", url = "javascript:alert(1)" })"#,
                 r#"pencere.div():id("a"):carry({ text = "x", url = "https://a.b/\n" })"#,
                 r#"pencere.div():id("a"):carry({ text = "x", url = 5 })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = 5 })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = {} })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { 5 } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { size = 1 } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "", size = 1 } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a\nb", size = 1 } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a\tb", size = 1 } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "\226\128\174gnp", size = 1 } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = string.rep("a", 256), size = 1 } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a" } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = -1 } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 1.5 } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 0 / 0 } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = "1" } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 1, type = 5 } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 1, type = "a\nb" } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 1, path = "/a" } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 1 }, [3] = { name = "b", size = 1 } } })"#,
+                r#"pencere.div():id("a"):carry({ path = "/a", files = (function() local t = {} for i = 1, 65 do t[i] = { name = "f" .. i, size = 1 } end return t end)() })"#,
             ],
         ),
         (

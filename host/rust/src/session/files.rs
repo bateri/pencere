@@ -153,6 +153,17 @@ pub struct FileGrant {
     pub size: u64,
 }
 
+/// The place made for one file an application asked for of a drag out of the view
+/// ([`Session::grant_dropped`]): its handle, and the name the terminal is to give the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dropped {
+    /// The handle, which the terminal hands the view and by which the program writes the file.
+    pub handle: String,
+    /// What the terminal calls the file: the name the view said, cut to one part of a path
+    /// ([`pencere_wire::carry::file_name`]).
+    pub name: String,
+}
+
 /// What a handle is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Use {
@@ -538,6 +549,50 @@ impl<S: Store, E: Entropy> Session<S, E> {
             },
         );
         Some(handle)
+    }
+
+    /// An application the person let a drag out of the view go on (Finder, Mail) asks for the file
+    /// of the name `name` that the view said the element carries (specification §8.10, §12.3): the
+    /// session makes a place of it, a handle by which the program writes the file, as for the Save
+    /// panel's. Nobody saw the name before the drop and the view chose it, so the session keeps one
+    /// part of it ([`pencere_wire::carry::file_name`]: what follows the last `/` or `\`, with no
+    /// control character or space at either end, at most 255 bytes, never `.` or `..`) and the terminal gives the file that, never
+    /// the words as they came. `None` when no view that has files runs, or when nothing is left of
+    /// the name to give a file.
+    ///
+    /// No panel is up for it: a place is made for each file asked for, any number at a time, and
+    /// the open Save panel (one is open at a time) is not in their way.
+    pub fn grant_dropped(&mut self, name: &str) -> Option<Dropped> {
+        let name = pencere_wire::carry::file_name(name)?;
+        let handle = self.grant_save()?;
+        Some(Dropped { handle, name })
+    }
+
+    /// The person gave up one of the files asked for of a drag out of the view, or the terminal
+    /// gave up waiting for it: what was written to the place of `handle` is thrown away
+    /// ([`Action::AbortWrite`], where anything was written), and what the program sends for it after
+    /// this is refused (`handle`, §8.10), so that it stops. Nothing happens for a file that was
+    /// written to its end, a fetch that is under way (the terminal stops that one and answers it with
+    /// `fetched`) or a handle that is not a place to save in.
+    pub fn abandon_save(&mut self, handle: &str) {
+        let Some(h) = self
+            .files_mut()
+            .and_then(|files| files.handles.get_mut(handle))
+            .filter(|h| h.usage == Use::Save)
+        else {
+            return;
+        };
+        // A fetch under way is the terminal's to stop and to answer (`fetched`); a file that came
+        // to its end, or a place that failed, has nothing left to throw away.
+        let Saving::Open { written, .. } = h.saving else {
+            return;
+        };
+        h.saving = Saving::Ended;
+        if written {
+            self.actions.push(Action::AbortWrite {
+                handle: handle.to_owned(),
+            });
+        }
     }
 
     /// Whether `handle` is one of a file the person gave the view that runs, which the terminal

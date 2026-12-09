@@ -22,12 +22,12 @@ use pencere_view::wire::{
 };
 use pencere_view::{
     AccessibleRole, Align, Anchor, Blend, Border, BrowserAsk, BrowserOptions, BrowserRefusal,
-    BrowserWindows, Brush, Button, Cap, Carry, Color, Command, Cursor, Cycle, Ease, Element, Event,
-    Extent, Family, FileSource, Fill, GesturePhase, Gradient, Id, Input, Join, Key, KeyConvention,
-    Keyboard, Laid, LinkAxis, MOST_KEYS, Matrix, Menu, MenuEntry, Mix, Mods, Motion, PROFILE_CHARS,
-    Panel, Path, Payload, Phase, Point, Rect, Reply, Rgba, Ring, Role, ScrollLink, ScrollTo,
-    ScrollbarWidth, Segment, Shadow, Shift, Shortcut, Side, Size, Sort, Source, Span, State, Stop,
-    Stroke, Tip, Track, Truncate, Zoom, profile_allowed,
+    BrowserWindows, Brush, Button, Cap, Carry, CarryFile, Color, Command, Cursor, Cycle, Ease,
+    Element, Event, Extent, Family, FileSource, Fill, GesturePhase, Gradient, Id, Input, Join, Key,
+    KeyConvention, Keyboard, Laid, LinkAxis, MOST_KEYS, Matrix, Menu, MenuEntry, Mix, Mods, Motion,
+    PROFILE_CHARS, Panel, Path, Payload, Phase, Point, Rect, Reply, Rgba, Ring, Role, ScrollLink,
+    ScrollTo, ScrollbarWidth, Segment, Shadow, Shift, Shortcut, Side, Size, Sort, Source, Span,
+    State, Stop, Stroke, Tip, Track, Truncate, Zoom, profile_allowed,
 };
 use pencere_wire::bundle::{LUA_MEDIA_TYPE, is_path};
 use pencere_wire::json::unescaped_len;
@@ -625,6 +625,18 @@ fn event_in(event: Event) -> wit::Event {
             handle: saving.handle,
             name: saving.name,
         })),
+        Event::Delivering {
+            carry,
+            index,
+            place,
+        } => wit::Event::Delivering(wit::Delivering {
+            carry: id_out(carry),
+            index: u32::try_from(index).unwrap_or(u32::MAX),
+            place: place.map(|place| wit::Saving {
+                handle: place.handle,
+                name: place.name,
+            }),
+        }),
         Event::Scrolled(boxes) => wit::Event::Scrolled(
             boxes
                 .into_iter()
@@ -1000,6 +1012,7 @@ struct Lists<'a> {
     commands: &'a [wit::Command],
     editors: &'a [wit::EditorOptions],
     browsers: &'a [wit::BrowserOptions],
+    carry_files: &'a [wit::CarryFile],
     /// Bytes of parts read so far.
     read: usize,
     /// The most bytes a frame may say.
@@ -1020,6 +1033,7 @@ impl<'a> Lists<'a> {
             commands: &frame.commands,
             editors: &frame.editors,
             browsers: &frame.browsers,
+            carry_files: &frame.carry_files,
             read: 0,
             most,
         };
@@ -1034,7 +1048,8 @@ impl<'a> Lists<'a> {
             .saturating_add(size_of_val(lists.stops))
             .saturating_add(size_of_val(lists.commands))
             .saturating_add(size_of_val(lists.editors))
-            .saturating_add(size_of_val(lists.browsers));
+            .saturating_add(size_of_val(lists.browsers))
+            .saturating_add(size_of_val(lists.carry_files));
         if held > most {
             return Err(Fault::Malformed(format!(
                 "a page that says {held} bytes (at most {most})"
@@ -1062,6 +1077,7 @@ impl<'a> Lists<'a> {
             commands: &[],
             editors: &[],
             browsers: &[],
+            carry_files: &[],
             read: 0,
             most,
         })
@@ -1992,6 +2008,49 @@ fn carry_out(
                 .to_owned(),
         ));
     }
+    let files = lists
+        .items(
+            lists.carry_files,
+            &carry.files,
+            pencere_wire::carry::MAX_FILES,
+            "a carry's files",
+        )?
+        .iter()
+        .map(|file| {
+            let name = lists
+                .words(&file.name, pencere_wire::carry::MAX_NAME, "a carried file's name")?
+                .to_owned();
+            if !pencere_wire::carry::is_carriable_name(&name) {
+                return Err(Fault::Malformed(format!(
+                    "the name of a carried file of {} bytes that is not one line of at most {} bytes with no control character",
+                    name.len(),
+                    pencere_wire::carry::MAX_NAME
+                )));
+            }
+            let media_type = file
+                .type_
+                .as_ref()
+                .map(|part| {
+                    lists
+                        .words(part, pencere_wire::carry::MAX_NAME, "a carried file's type")
+                        .map(str::to_owned)
+                })
+                .transpose()?;
+            if let Some(media_type) = &media_type
+                && !pencere_wire::carry::is_carriable_type(media_type)
+            {
+                return Err(Fault::Malformed(
+                    "the type of a carried file is one line of at most 255 bytes with no control character"
+                        .to_owned(),
+                ));
+            }
+            Ok(CarryFile {
+                name,
+                size: file.size,
+                media_type,
+            })
+        })
+        .collect::<Result<Vec<_>, Fault>>()?;
     Ok(Carry {
         payload: if text {
             Payload::Text(words)
@@ -1999,6 +2058,7 @@ fn carry_out(
             Payload::Path(words)
         },
         url,
+        files,
     })
 }
 
@@ -3627,6 +3687,7 @@ mod tests {
         stops: Vec<wit::Stop>,
         commands: Vec<wit::Command>,
         editors: Vec<wit::EditorOptions>,
+        carry_files: Vec<wit::CarryFile>,
     }
 
     impl Lists {
@@ -3670,6 +3731,7 @@ mod tests {
                 commands: self.commands,
                 editors: self.editors,
                 browsers: Vec::new(),
+                carry_files: self.carry_files,
                 animating: false,
                 wake_at: None,
                 wake: None,
@@ -3981,8 +4043,118 @@ mod tests {
                 wit::CarryPayload::Text(words)
             },
             url,
+            files: wit::Slice { start: 0, len: 0 },
         });
         lists.frame(vec![node])
+    }
+
+    /// A page whose one element, named 7, carries the text "x" and these files: each a name, a size
+    /// and a type.
+    fn carrying_files(files: &[(&str, u64, Option<&str>)]) -> wit::Frame {
+        let mut lists = Lists::default();
+        let words = lists.words("x");
+        let made: Vec<wit::CarryFile> = files
+            .iter()
+            .map(|(name, size, media_type)| wit::CarryFile {
+                name: lists.words(name),
+                size: *size,
+                type_: media_type.map(|media_type| lists.words(media_type)),
+            })
+            .collect();
+        let start = lists.carry_files.len() as u32;
+        let len = made.len() as u32;
+        lists.carry_files.extend(made);
+        let mut node = container(0);
+        node.id = Some(7);
+        node.carry = Some(wit::Carry {
+            payload: wit::CarryPayload::Text(words),
+            url: None,
+            files: wit::Slice { start, len },
+        });
+        lists.frame(vec![node])
+    }
+
+    #[test]
+    fn the_files_an_element_says_it_carries_are_read_by_name_size_and_type() {
+        let made = frame_out(
+            carrying_files(&[("a.png", 12, Some("image/png")), ("b b.txt", 0, None)]),
+            &ModuleLimits::default(),
+        )
+        .expect("a page");
+        assert_eq!(
+            made.root.fold()[0].meta.carry,
+            Some(Carry::text("x").files(vec![
+                CarryFile {
+                    name: "a.png".to_owned(),
+                    size: 12,
+                    media_type: Some("image/png".to_owned()),
+                },
+                CarryFile {
+                    name: "b b.txt".to_owned(),
+                    size: 0,
+                    media_type: None,
+                },
+            ]))
+        );
+        // At most 64 of them, and each is one line of at most 255 bytes.
+        let names: Vec<String> = (0..64).map(|n| format!("{n}.txt")).collect();
+        let many: Vec<(&str, u64, Option<&str>)> =
+            names.iter().map(|name| (name.as_str(), 1, None)).collect();
+        assert!(frame_out(carrying_files(&many), &ModuleLimits::default()).is_ok());
+        let names: Vec<String> = (0..65).map(|n| format!("{n}.txt")).collect();
+        let many: Vec<(&str, u64, Option<&str>)> =
+            names.iter().map(|name| (name.as_str(), 1, None)).collect();
+        let too_long = "a".repeat(pencere_wire::carry::MAX_NAME + 1);
+        let most = "a".repeat(pencere_wire::carry::MAX_NAME);
+        assert!(
+            frame_out(
+                carrying_files(&[(most.as_str(), 1, None)]),
+                &ModuleLimits::default()
+            )
+            .is_ok()
+        );
+        for (why, frame) in [
+            ("sixty-five files", carrying_files(&many)),
+            (
+                "a name of 256 bytes",
+                carrying_files(&[(&too_long, 1, None)]),
+            ),
+            (
+                "a name with a line break",
+                carrying_files(&[("a\nb", 1, None)]),
+            ),
+            ("a name with a tab", carrying_files(&[("a\tb", 1, None)])),
+            (
+                "a name with an override",
+                carrying_files(&[("\u{202e}gnp", 1, None)]),
+            ),
+            ("no name", carrying_files(&[("", 1, None)])),
+            (
+                "a type with a line break",
+                carrying_files(&[("a", 1, Some("text/plain\nx"))]),
+            ),
+            (
+                "a type of 256 bytes",
+                carrying_files(&[("a", 1, Some(too_long.as_str()))]),
+            ),
+        ] {
+            let result = frame_out(frame, &ModuleLimits::default());
+            assert!(
+                matches!(&result, Err(Fault::Malformed(_))),
+                "{why} was taken: {:?}",
+                result.map(|_| ())
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_not_within_the_frames_list_of_them_is_not_a_page() {
+        let mut frame = carrying_files(&[("a", 1, None)]);
+        frame.carry_files.clear();
+        assert!(matches!(
+            frame_out(frame, &ModuleLimits::default()),
+            Err(Fault::Malformed(_))
+        ));
     }
 
     #[test]
@@ -4061,6 +4233,37 @@ mod tests {
                 done: true
             }),
             wit::Event::Carried(wit::Carried { id: 7, done: true })
+        ));
+    }
+
+    #[test]
+    fn the_ask_of_an_application_for_a_carried_file_reaches_the_module_from_1_or_not_at_all() {
+        assert!(matches!(
+            event_in(Event::Delivering {
+                carry: Id::new(7),
+                index: 1,
+                place: Some(pencere_view::Saving {
+                    handle: "h".to_owned(),
+                    name: "a.txt".to_owned(),
+                }),
+            }),
+            wit::Event::Delivering(wit::Delivering {
+                carry: 7,
+                index: 1,
+                place: Some(wit::Saving { .. }),
+            })
+        ));
+        assert!(matches!(
+            event_in(Event::Delivering {
+                carry: Id::new(7),
+                index: 0,
+                place: None,
+            }),
+            wit::Event::Delivering(wit::Delivering {
+                carry: 7,
+                index: 0,
+                place: None,
+            })
         ));
     }
 

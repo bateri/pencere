@@ -387,7 +387,11 @@ with. `examples/files-lua` does all three; a test plays the person with `give_fi
 `drag_files_over`, `panel`, `choose_files` and `choose_place`, and the program's files with
 `test.open{ attach = { bytes } }`, with `calls` handlers standing in for the program: a test does
 not play the files of the app's own program (`files.receive`, `files.send` fail there with
-`no view that has files runs`).
+`no view that has files runs`), except those an application takes of a drag out of the view:
+`page:deliver(index, directory)` plays the application that asks for one of the files an element says
+it carries (`carry({ files = ... })`, listed by `page:carries()`), has the host make a place for it in
+`directory`, and the program's `files.send(handle, from)` writes there; `page:give_up_delivery(index)`
+is the person giving it up.
 
 ## A filter in a pipeline
 

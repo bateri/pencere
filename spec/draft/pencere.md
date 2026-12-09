@@ -1179,6 +1179,20 @@ A view may ask for the Save panel, with a name it proposes for the file (Section
 chooses a place, the host makes it a handle, as it does for a file the person gives (Section 8.9), and
 hands the view the handle and the name the person chose; the view passes the handle to its program.
 
+The Save panel is not the only way a place comes to be. A view that says an element carries files
+(Section 9.8) and is dragged out of the view by the person, who lets it go on another application
+that takes files (Finder, a mail program), is asked by that application for each file, one at a
+time and possibly after the drag has ended. The host then makes a place of the handle, as for the
+Save panel, with no panel up (any number of them may be out at a time, and the Save panel's one
+panel is not in their way), and hands the view the handle and the name of the file; the view passes
+them to its program as it does for a place the person chose. The person saw no panel to correct a name
+in, and the name is the view's words, so the host gives the file one part of them and no more (Section
+12.3): what follows the last `/` or `\`, with no control character, no space at either end and at most 255
+bytes, and never `.` or `..`. Where nothing is left, the host makes no place and tells the view that file will not be
+written. The same is told of a file the person gave up, or one the host gave up waiting for: the host
+throws away what it wrote, and the writes the program sends after that are answered with the code
+`handle`. The writes that follow are those below.
+
 The program sends the bytes in `write` messages, each with the handle (`h`), the offset of its first
 byte (`o`) and at most 1 MiB, in base64; the last has `end`, and may have no bytes. The writes of a
 handle come in order and leave no gap: each `o` is where the one before ended.
@@ -1749,7 +1763,8 @@ This section is to the kind `lua` what Sections 9.4 to 9.7 are to `web`: what th
 and what the host does for it. A kit view has no bridge of the host's own; it talks to its program in the
 six messages (Section 9.2) and nothing else. What it asks of the host itself (to be closed, text for the
 pasteboard, a link to open, to be woken at a time, a size for its text, what its elements carry
-when the person drags one out of the view) is not among those messages: it is in what the view
+when the person drags one out of the view, and the names of the files they are for an application
+that takes files) is not among those messages: it is in what the view
 answers the host, by the rule of the kit, and never reaches the program. A view of the kind `lua`
 (Section 5.5) is one the host draws itself, in the terminal's font and theme, without a web view.
 
@@ -2427,7 +2442,8 @@ page is the only way out; what the host accepts and what it does with it is in S
 host draws itself has no document to leave, and its only ways out are the `link` of its reply, held to
 the same rule (Section 9.8), and the person's own drag.
 
-A kit view can say of an element what it **carries** (`carry`, a text or a path, and an address),
+A kit view can say of an element what it **carries** (`carry`, a text or a path, an address, and the
+names of files),
 and the host starts the system's drag of it only when the person presses on the element and moves
 the pointer, the host's act of the person's own and never the page's: a copy that goes by a hand
 instead of a key, and the same class of act as the `copy` of a reply. What is carried is one line of
@@ -2440,8 +2456,20 @@ label the page chose, never reads a path (to the host it is text, quoted for the
 terminal takes it as a dropped file would be), and a terminal pane takes only a carry of the host's
 own, never text another application drops on it.
 
+What a view says of the files an element carries is names, sizes and media types and never a path
+(a path of the program's machine is words the host cannot know the meaning of: Section 8.9), at most
+64, each name one line of at most 255 bytes by the rule above. An application that takes files asks the
+host for each of them when the person lets the drag go on it, and the host makes it a place to write
+to (Section 8.10), which is where the person let it go as the Save panel's is where the person
+chose: the person's own act. The host reads nothing of the view's or the program's to make it, it
+writes the bytes the program sends and no others, and a file the view named stays where it was (a drag
+out is a copy). What the Save panel lets the person see and correct, the host holds instead: the
+name is one part of the view's words (Section 8.10), and the host shows the person the names it will
+write, not the page's label. A terminal pane, and a carry that says no files, are as above; another
+application is handed the files and never the words of a carry that says them.
+
 A file moves between the person's machine and a program only by the person's own act: a drop, a paste,
-a choice in an Open or a Save panel. A view asks for a panel only in what it answers something the
+a choice in an Open or a Save panel, a drag out of the view let go on another application. A view asks for a panel only in what it answers something the
 person did (Section 9.8), and one panel is open at a time. The host reads and writes only the files of
 the handles it made, never a path that a view or a program wrote, and on the program's machine only its
 own folder (Section 8.11); a handle is nothing once its view has ended. A **page** is given files the web platform's way (a drop, an `<input type="file">`), which is

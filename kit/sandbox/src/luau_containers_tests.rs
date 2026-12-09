@@ -526,6 +526,7 @@ impl Pair {
             | Event::LinkDropped { .. }
             | Event::Carried { .. }
             | Event::Saving(_)
+            | Event::Delivering { .. }
             | Event::Pointer { .. }
             | Event::EditorReady { .. }
             | Event::Browser { .. }

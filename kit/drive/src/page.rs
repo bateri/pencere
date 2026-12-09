@@ -325,6 +325,14 @@ pub fn carriable(carry: &pencere_view::Carry) -> bool {
             .url
             .as_deref()
             .is_none_or(pencere_wire::carry::is_carriable_url)
+        && carry.files.len() <= pencere_wire::carry::MAX_FILES
+        && carry.files.iter().all(|file| {
+            pencere_wire::carry::is_carriable_name(&file.name)
+                && file
+                    .media_type
+                    .as_deref()
+                    .is_none_or(pencere_wire::carry::is_carriable_type)
+        })
 }
 
 /// The drive's clock: the host's reading where its program has one, else the last frame's time and
@@ -1041,6 +1049,20 @@ impl Page {
     /// it away (`None`).
     pub fn saving(&mut self, saving: Option<Saving>) {
         self.state.event(Event::Saving(saving));
+    }
+
+    /// The application a drag out of the view of the element named `carry` was let go on asks for
+    /// its `index`th (from 0) file ([`pencere_view::Carry::files`]): `place` is the place the host
+    /// made to write it to, which the page passes on to its program; none, where that file will not
+    /// be written (it was given up, or the host could not make a place). The page is told whenever
+    /// it comes, which is after [`Page::carried`], for each file, in any order: nothing of the
+    /// drag the host held back or of the page's own state is waited for.
+    pub fn delivering(&mut self, carry: Id, index: usize, place: Option<Saving>) {
+        self.state.event(Event::Delivering {
+            carry,
+            index,
+            place,
+        });
     }
 
     /// The program that opened the page said something: one JSON object, as it wrote it.

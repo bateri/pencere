@@ -1,11 +1,14 @@
 //! A program in this process, with the program library's own handlers (`pencere::Conversation`):
 //! the program a page under the headless host speaks to when a test has its `Options` at hand.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::fs;
+use std::io::Write as _;
+use std::path::PathBuf;
 use std::process::{Command, ExitStatus};
 use std::time::{Duration, Instant};
 
-use pencere::{Conversation, Host, Lent, Options, Said, Take};
+use pencere::{Conversation, Host, Lent, Options, Said, Take, Writing};
 use pencere_wire::json;
 use pencere_wire::messages::{MAX_BYTES, Message};
 
@@ -56,6 +59,62 @@ pub struct InProcess {
     ended: bool,
     /// The view the program shows now has had no page yet.
     fresh: bool,
+    /// The places the host made for the program to write a file to, by handle ([`Peer::place`]).
+    places: HashMap<String, Place>,
+}
+
+/// A place the host made for a file the program writes: where the file goes, and how far it has
+/// come. Its bytes are written beside it, to a file of their own, and given the name at the end
+/// (specification §8.10).
+struct Place {
+    target: PathBuf,
+    part: PathBuf,
+    /// Where the next piece of the file goes.
+    next: u64,
+}
+
+impl Place {
+    /// The part: `.name.pencere-part`, beside the target.
+    fn new(target: PathBuf) -> Self {
+        let name = target
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let part = target.with_file_name(format!(".{name}.pencere-part"));
+        Self {
+            target,
+            part,
+            next: 0,
+        }
+    }
+
+    /// Writes a piece, and for the last gives the file its name. The code of what went wrong
+    /// otherwise (§8.10).
+    fn write(&mut self, piece: &Writing) -> Result<(), &'static str> {
+        if piece.offset() != self.next {
+            return Err("order");
+        }
+        let mut options = fs::OpenOptions::new();
+        options.write(true);
+        if self.next == 0 {
+            options.create(true).truncate(true);
+        } else {
+            options.append(true);
+        }
+        let mut file = options.open(&self.part).map_err(|_| "io")?;
+        file.write_all(piece.bytes()).map_err(|_| "io")?;
+        file.sync_all().map_err(|_| "io")?;
+        self.next += piece.bytes().len() as u64;
+        if piece.end() {
+            fs::rename(&self.part, &self.target).map_err(|_| "io")?;
+        }
+        Ok(())
+    }
+
+    /// Throws away what was written.
+    fn discard(&self) {
+        let _ = fs::remove_file(&self.part);
+    }
 }
 
 /// The call that a message the program said answers, if it is a response. What the program says
@@ -83,6 +142,7 @@ impl InProcess {
             over: None,
             ended: false,
             fresh: true,
+            places: HashMap::new(),
         }
     }
 
@@ -191,6 +251,10 @@ impl InProcess {
                     self.lent = Some(lent);
                     self.end(format!("the program lent the terminal to `{program}`"));
                 }
+                // The program writes a file to a place the host made for it: written where there
+                // is one, refused where there is none (a piece the host does not hold is dropped,
+                // and the program is told that no view holds files).
+                Said::Write(piece) => self.write(piece),
                 // What a later version of the library says, which this one does not know.
                 _ => {}
             }
@@ -198,6 +262,28 @@ impl InProcess {
                 return;
             }
             next = self.conversation.try_receive();
+        }
+    }
+
+    /// One piece of a file the program writes: to its place, or refused when there is none.
+    fn write(&mut self, piece: Writing) {
+        let Some(place) = self.places.get_mut(piece.handle()) else {
+            piece.refused("handle");
+            return;
+        };
+        let end = piece.end();
+        match place.write(&piece) {
+            Ok(()) => {
+                if end {
+                    self.places.remove(piece.handle());
+                }
+                piece.written();
+            }
+            Err(code) => {
+                place.discard();
+                self.places.remove(piece.handle());
+                piece.refused(code);
+            }
         }
     }
 
@@ -285,6 +371,16 @@ impl Peer for InProcess {
 
     fn closed(&mut self) -> Option<String> {
         self.over.clone()
+    }
+
+    fn place(&mut self, handle: &str, target: PathBuf) {
+        self.places.insert(handle.to_owned(), Place::new(target));
+    }
+
+    fn displace(&mut self, handle: &str) {
+        if let Some(place) = self.places.remove(handle) {
+            place.discard();
+        }
     }
 }
 
@@ -377,6 +473,117 @@ mod tests {
             !program.hand_over(&Take::Folder("/srv".into())),
             "a kind it did not say it takes"
         );
+    }
+
+    /// A folder of the test's own, which it removes when it is done.
+    struct Folder(std::path::PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "pencere-drive-{name}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |since| since.as_nanos())
+            ));
+            std::fs::create_dir_all(&dir).expect("a folder");
+            Self(dir)
+        }
+
+        fn names(&self) -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(&self.0)
+                .expect("the folder")
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// What the program writes by the handle of a place the host made is written there, in pieces,
+    /// beside the place under a name of its own and given its name at the last, and is never written
+    /// where the host made no place.
+    #[test]
+    fn what_the_program_writes_to_a_place_the_host_made_is_written_there_and_nowhere_else() {
+        let (folder, from) = (Folder::new("into"), Folder::new("from"));
+        let source = from.0.join("a.bin");
+        let bytes: Vec<u8> = (0..=255u8).cycle().take(3 << 20).collect();
+        std::fs::write(&source, &bytes).expect("a source");
+        let control = ViewControl::new();
+        let mut program = InProcess::new(Options::new().control(control.clone()));
+        program.opened();
+        program.place("h", folder.0.join("a.bin"));
+        let sending = {
+            let control = control.clone();
+            thread::spawn(move || control.send("h", &source, |_| {}))
+        };
+        let nobody = {
+            let control = control.clone();
+            thread::spawn(move || control.write("nobody", 0, vec![1], true))
+        };
+        let began = Instant::now();
+        while !(sending.is_finished() && nobody.is_finished()) {
+            assert!(began.elapsed() < Duration::from_secs(20), "it never ended");
+            program.wait(Duration::from_millis(50));
+        }
+        assert!(matches!(sending.join(), Ok(Ok(total)) if total == 3 << 20));
+        assert!(matches!(
+            nobody.join(),
+            Ok(Err(pencere::FileError::Refused(code))) if code == "handle"
+        ));
+        assert_eq!(
+            std::fs::read(folder.0.join("a.bin")).expect("the file"),
+            bytes
+        );
+        assert_eq!(folder.names(), ["a.bin"], "no part is left");
+        // The place is spent with the file: a piece after the last is refused.
+        let again = {
+            let control = control.clone();
+            thread::spawn(move || control.write("h", 0, vec![1], true))
+        };
+        while !again.is_finished() {
+            program.wait(Duration::from_millis(50));
+        }
+        assert!(matches!(
+            again.join(),
+            Ok(Err(pencere::FileError::Refused(code))) if code == "handle"
+        ));
+    }
+
+    /// A place the host takes back throws away what was written to it, and the program that goes on
+    /// is refused.
+    #[test]
+    fn a_place_the_host_takes_back_loses_what_was_written_and_refuses_the_rest() {
+        let folder = Folder::new("back");
+        let control = ViewControl::new();
+        let mut program = InProcess::new(Options::new().control(control.clone()));
+        program.opened();
+        program.place("h", folder.0.join("a.txt"));
+        let written = |program: &mut InProcess, offset: u64, end: bool| {
+            let control = control.clone();
+            let piece = thread::spawn(move || control.write("h", offset, b"hi".to_vec(), end));
+            while !piece.is_finished() {
+                program.wait(Duration::from_millis(50));
+            }
+            piece.join().expect("a thread")
+        };
+        assert!(written(&mut program, 0, false).is_ok());
+        assert_eq!(folder.names(), [".a.txt.pencere-part"]);
+        program.displace("h");
+        assert!(folder.names().is_empty(), "{:?}", folder.names());
+        assert!(matches!(
+            written(&mut program, 2, true),
+            Err(pencere::FileError::Refused(code)) if code == "handle"
+        ));
+        assert!(folder.names().is_empty(), "{:?}", folder.names());
     }
 
     /// A page speaks to the view it was opened for and no other: the words of a page whose view the

@@ -318,6 +318,17 @@ pub enum Event {
     /// The person chose a place in the Save panel the page asked for ([`Panel::Save`]), or turned
     /// it away (`None`).
     Saving(Option<Saving>),
+    /// The application a drag out of the view ([`crate::Element::carry`]) was let go on asks for
+    /// the `index`th (from 0) of the files the element named `carry` said it carries
+    /// ([`crate::Carry::files`]): the place the host made to write it to (`Some`), which the page
+    /// passes on to its program as it does for the Save panel's; or none, where that file will not
+    /// be written (it was given up, or the host could not make a place). It comes after
+    /// [`Event::Carried`], for each file, in any order.
+    Delivering {
+        carry: Id,
+        index: usize,
+        place: Option<Saving>,
+    },
     /// The host scrolled or zoomed these boxes (the wheel, the trackpad, a scroll bar, a pinch, or
     /// what the page asked): each one's name, how far it is scrolled now, across and down, points,
     /// and the scale its content is at. A page that builds only what is in view builds what has

@@ -137,8 +137,10 @@ A host with no screen keeps every ask, whatever a speaker would have done with i
 A host carries out of the view what a page's element says it carries (`carry`, [Commands and dragging](commands.md)) as its system's drag:
 
 - from the press and the move past `DRAG_START` page points (for an element that is also `draggable`, from the pointer's leaving the view);
-- in the same `input` that moved the pointer (`Host::carry`: the words or the path, the url, where the pointer is and the element's room);
+- in the same `input` that moved the pointer (`Host::carry`: the words or the path, the url, the files it says, where the pointer is and the element's room);
 - and the host holds the page's pointer events back until the drag is over, when it tells the page `carried` (`Page::carried`).
+
+An application that takes files asks the host for each file the element said, when the person lets the drag go on it, which may be after `carried`. The host makes a place of its own to write each to (the session's `grant_dropped`, which keeps one part of the name), tells the page `delivering` with its handle and name (`Page::delivering`), and writes what the program sends by the handle (§8.10). It gives another application the files and never the words of a carry that says them, and shows the person the names it will write. A file given up, or one nothing arrives for, is told the page with no place (`Page::delivering`) and the session throws away what was written (`Session::abandon_save`).
 
 A host that does not carry says nothing (`Page::set_carry`) and the page hears every move and the release of an element that carries as of any other.
 

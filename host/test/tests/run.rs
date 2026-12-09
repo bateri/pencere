@@ -1489,6 +1489,162 @@ end)
 
 #[test]
 #[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_test_lets_a_drag_out_of_the_view_go_on_an_application_that_takes_files_and_the_program_writes_them()
+ {
+    let app = App::template("deliver");
+    app.write(
+        "src/program/app.luau",
+        r#"local pencere = require("pencere")
+pencere.serve({
+	calls = {
+		-- The file of the name the page gave, from the folder the program runs in.
+		deliver = function(params)
+			return { size = pencere.files.send(params.handle, params.name) }
+		end,
+	},
+})
+"#,
+    );
+    app.write(
+        "src/view/page.lua",
+        r#"local heard = {}
+-- What the page was told it may write, by the number of the file, and kept on after it was given up.
+local held = {}
+local function say(words)
+	table.insert(heard, words)
+end
+return {
+	render = function()
+		local page = pencere.div():size_full():col()
+			:child(pencere.div():id("card"):size(100, 50):carry({
+				path = "/tmp/a.txt",
+				files = {
+					{ name = "a.txt", size = 5, type = "text/plain" },
+					{ name = "b.bin", size = 3 },
+				},
+			}))
+			:child(pencere.div():id("again"):size(100, 20))
+		for _, words in ipairs(heard) do
+			page:child(pencere.text(words))
+		end
+		return page
+	end,
+	handle = function(e)
+		if e.type == "carried" then
+			say("carried " .. tostring(e.done))
+		elseif e.type == "delivering" then
+			if e.handle then
+				held[e.index] = { handle = e.handle, name = e.name }
+				say("delivering " .. e.index .. " " .. e.name)
+				pencere.call("deliver", { handle = e.handle, name = e.name }, function(result, err)
+					say(err and ("failed " .. e.index .. " " .. tostring(err.code)) or ("sent " .. e.index .. " " .. result.size))
+					return true
+				end)
+			else
+				say("given up " .. e.index)
+			end
+		elseif e.type == "press" and held[1] then
+			-- Sends once more by the first file's handle, whatever became of it.
+			pencere.call("deliver", held[1], function(result, err)
+				say(err and ("failed again " .. tostring(err.code)) or ("sent again " .. result.size))
+				return true
+			end)
+		end
+		return true
+	end,
+}
+"#,
+    );
+    app.write(
+        "test/page_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+local pencere = require("pencere")
+
+-- A program that runs in a folder with the files of the names the page says.
+local function open()
+	local from = test.temp_dir()
+	pencere.fs.write(pencere.path.join(from, "a.txt"), "hello")
+	pencere.fs.write(pencere.path.join(from, "b.bin"), "\0\1\2")
+	return test.open({ cwd = from }), from
+end
+
+local function names(dir)
+	local found = {}
+	for _, entry in ipairs(pencere.fs.list(dir)) do
+		table.insert(found, entry.name)
+	end
+	table.sort(found)
+	return found
+end
+
+test("the application asks for the files, which the program writes where the host made places", function()
+	local page, from = open()
+	local into = test.temp_dir()
+	page:get_by_id("card"):drag_out(300, 200)
+	local carries = page:carries()
+	expect(carries[1].path):to_equal("/tmp/a.txt")
+	expect(carries[1].files):to_equal({
+		{ name = "a.txt", size = 5, type = "text/plain" },
+		{ name = "b.bin", size = 3 },
+	})
+	page:finish_carry(true)
+	expect(page):to_say("carried true")
+	-- Each file is asked for on its own, the second first.
+	local second = page:deliver(2, into)
+	local first = page:deliver(1, into)
+	expect(first.name):to_equal("a.txt")
+	expect(first.path):to_equal(pencere.path.join(into, "a.txt"))
+	expect(second.path):to_equal(pencere.path.join(into, "b.bin"))
+	expect(first.handle ~= second.handle):to_be(true)
+	expect(page):to_say("sent 1 5")
+	expect(page):to_say("sent 2 3")
+	expect(pencere.fs.read(first.path)):to_equal("hello")
+	expect(pencere.fs.read(second.path)):to_equal("\0\1\2")
+	-- Nothing but the files, and the files that were dragged are where they were.
+	expect(names(into)):to_equal({ "a.txt", "b.bin" })
+	expect(pencere.fs.read(pencere.path.join(from, "a.txt"))):to_equal("hello")
+	expect(names(from)):to_equal({ "a.txt", "b.bin" })
+end)
+
+test("a file given up is told the page without a handle, and what the program sends by a spent handle is refused", function()
+	local page = open()
+	local into = test.temp_dir()
+	page:get_by_id("card"):drag_out(300, 200)
+	page:finish_carry(true)
+	local first = page:deliver(1, into)
+	expect(page):to_say("sent 1 5")
+	-- Given up before the program sent the second: no handle, and nothing of it is written.
+	page:give_up_delivery(2)
+	expect(page):to_say("given up 2")
+	expect(names(into)):to_equal({ "a.txt" })
+	-- What the person gave up before it was whole leaves no part: the program sends again by the handle
+	-- it was given for the first, which is spent with its file.
+	page:get_by_id("again"):click()
+	expect(page):to_say("failed again")
+	expect(pencere.fs.read(first.path)):to_equal("hello")
+	expect(names(into)):to_equal({ "a.txt" })
+end)
+
+test("a file or a drag that is not there is the test's mistake", function()
+	local page = open()
+	local into = test.temp_dir()
+	page:get_by_id("card"):drag_out(300, 200)
+	local ok, why = pcall(function() page:deliver(3, into) end)
+	expect(ok):to_be(false)
+	expect(why):to_contain("no drag out of the view")
+	local ok2, why2 = pcall(function() page:deliver(0, into) end)
+	expect(ok2):to_be(false)
+	expect(why2):to_contain("counted from 1")
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
 fn the_app_runs_in_its_own_environment_and_the_process_of_the_test_is_never_touched() {
     let app = App::template("world");
     let _ = std::fs::remove_file(app.dir.join("test/page_test.lua"));

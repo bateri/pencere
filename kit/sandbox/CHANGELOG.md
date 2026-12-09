@@ -8,6 +8,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Added
 
+- **An element carries files for another application**: `carry({ files = { { name =, size =, type = } } })` (at most 64, names of one line) says the files a drag out of the view is, by name and never by path, and the page is told `delivering { carry, index, handle, name }` when the application asks for one (`pencere.has("element.carry_files")`). The interface is `pencere:view` with `carry.files`, `carry-files` in the frame and the event `delivering`.
 - **A list and a tree mark a range**: with `multi`, shift with a press or an arrow key marks the rows from the anchor (`mark { marked, key, how = "range" }`); a tree takes `multi`.
 - **A list and a tree drag their rows**: `drag` and `drop(item)` make a row a source and a target, and a drop is `move { keys, target, copy }` (`copy` with alt held); `u:row_at` gives the row that files dragged in from outside are over.
 - **A drag of rows is seen**: a list, a tree and tiles draw a card at the pointer (the row's icon and words, "N items" for many, a plus where alt makes it a copy), fade the rows dragged, show the pointer as `grabbing` over what takes the drop and `not_allowed` over what does not, and scroll by themselves while the pointer is at their top or bottom edge; a list's `card(item)` says what the card shows. `u:dragging()` says what is dragged. `pencere.has("ui.list.drag_card")`.

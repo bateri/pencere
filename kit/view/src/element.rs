@@ -244,6 +244,23 @@ pub enum Payload {
 pub struct Carry {
     pub payload: Payload,
     pub url: Option<String>,
+    /// The files it is, for an application that takes files: by name and never by path (a host
+    /// never reads a path), at most 64. A drag that says none
+    /// carries its payload alone.
+    pub files: Vec<CarryFile>,
+}
+
+/// A file a drag out of the view says it is ([`Carry::files`]). The rule of its name and type is
+/// `pencere_wire::carry`'s.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CarryFile {
+    /// What the page calls it: one line of at most 255 bytes, and not a path (a host writes the
+    /// file under one part of it).
+    pub name: String,
+    /// How many bytes it will have, the page's say: the host holds the bytes that come to it.
+    pub size: u64,
+    /// Its media type (`image/png`), where the page says.
+    pub media_type: Option<String>,
 }
 
 impl Carry {
@@ -252,6 +269,7 @@ impl Carry {
         Self {
             payload: Payload::Text(words.into()),
             url: None,
+            files: Vec::new(),
         }
     }
 
@@ -260,6 +278,7 @@ impl Carry {
         Self {
             payload: Payload::Path(path.into()),
             url: None,
+            files: Vec::new(),
         }
     }
 
@@ -267,6 +286,13 @@ impl Carry {
     #[must_use]
     pub fn url(mut self, url: impl Into<String>) -> Self {
         self.url = Some(url.into());
+        self
+    }
+
+    /// With the files it is, for an application that takes files.
+    #[must_use]
+    pub fn files(mut self, files: Vec<CarryFile>) -> Self {
+        self.files = files;
         self
     }
 
