@@ -372,10 +372,41 @@ pub struct Headless<P: Peer = Calls> {
 pub struct Delivery {
     /// The handle of the place, which the page was told and passes on to its program.
     pub handle: String,
-    /// What the host calls the file: the name the page said, cut to one part of a path.
+    /// What the host calls the file: the name the page said, cut to one part of a path, and
+    /// another where a file of that name is in the folder (or is to be written there by another of
+    /// the files), as the host never replaces a file.
     pub name: String,
     /// Where the file will be: the name, in the folder the test gave.
     pub path: PathBuf,
+}
+
+/// `name` in `directory`, or the name with ` 2`, ` 3`, … before its extension where a file of that
+/// name is there, or is the place of another of the files being delivered (`taken`): a host never
+/// replaces a file. Cut to a name a disk takes (255 bytes) where the number makes it longer.
+fn free_name(directory: &Path, name: &str, taken: &[PathBuf]) -> String {
+    let free = |candidate: &str| {
+        let path = directory.join(candidate);
+        !taken.contains(&path) && path.symlink_metadata().is_err()
+    };
+    if free(name) {
+        return name.to_owned();
+    }
+    let (stem, extension) = match name.rfind('.') {
+        Some(at) if at > 0 => name.split_at(at),
+        _ => (name, ""),
+    };
+    for number in 2u32.. {
+        let tail = format!(" {number}{extension}");
+        let mut end = stem.len().min(255usize.saturating_sub(tail.len()));
+        while !stem.is_char_boundary(end) {
+            end -= 1;
+        }
+        let candidate = format!("{}{tail}", &stem[..end]);
+        if free(&candidate) {
+            return candidate;
+        }
+    }
+    unreachable!("a number is found")
 }
 
 /// What the host did of what the page asked, and what it keeps of its own.
@@ -398,7 +429,7 @@ struct Seen {
     carries: Vec<CarryOut>,
     /// The handle the host made for each file asked for of a drag out of the view, by the drag's
     /// place in `carries` and the file's: what a test that gives one up takes back.
-    deliveries: HashMap<(usize, usize), String>,
+    deliveries: HashMap<(usize, usize), (String, PathBuf)>,
     menu: Option<Menu>,
     closed: bool,
     /// Where the pointer last was: where a drag that is held ([`Headless::hold_drag`]) is let go.
@@ -1787,8 +1818,9 @@ impl<P: Peer> Headless<P> {
     /// The application the `carry`th drag out of the view ([`Headless::carries`], from 0) was let go
     /// on asks for its `index`th file (from 0, of those the element said it carries): the host makes a
     /// place for it in `directory`, under its name cut to one part of a path (the page's word is
-    /// never a path the host writes to), and the page is told ([`Page::delivering`]) the handle and
-    /// the name. What the program then writes by the handle (`files.send`) is written there, and the
+    /// never a path the host writes to) and another name where a file of that name is already there
+    /// (the host replaces none), and the page is told ([`Page::delivering`]) the handle and the
+    /// name. Asked for again, the file has the new place and the first is taken back. What the program then writes by the handle (`files.send`) is written there, and the
     /// file has its name once the last piece has. `None` where nothing is left of the name to give
     /// the file: the page is told that file will not be written.
     ///
@@ -1805,16 +1837,30 @@ impl<P: Peer> Headless<P> {
         directory: &Path,
     ) -> Result<Option<Delivery>, Error> {
         let (id, name) = self.carried_file(carry, index)?;
-        let delivery = pencere_wire::carry::file_name(&name).map(|name| Delivery {
-            handle: self.beside.handle(),
-            path: directory.join(&name),
-            name,
+        // Asked for again, the file has the place it is given now: the one before is taken back.
+        if let Some((before, _)) = self.seen.deliveries.remove(&(carry, index)) {
+            self.peer.displace(&before);
+        }
+        let taken: Vec<PathBuf> = self
+            .seen
+            .deliveries
+            .values()
+            .map(|(_, path)| path.clone())
+            .collect();
+        let delivery = pencere_wire::carry::file_name(&name).map(|name| {
+            let name = free_name(directory, &name, &taken);
+            Delivery {
+                handle: self.beside.handle(),
+                path: directory.join(&name),
+                name,
+            }
         });
         if let Some(delivery) = &delivery {
             self.peer.place(&delivery.handle, delivery.path.clone());
-            self.seen
-                .deliveries
-                .insert((carry, index), delivery.handle.clone());
+            self.seen.deliveries.insert(
+                (carry, index),
+                (delivery.handle.clone(), delivery.path.clone()),
+            );
         }
         let place = delivery.as_ref().map(|delivery| Saving {
             handle: delivery.handle.clone(),
@@ -1836,7 +1882,7 @@ impl<P: Peer> Headless<P> {
     /// [`Error::NoCarriedFile`] where no such drag or file is, and as [`Headless::settle`].
     pub fn give_up_delivery(&mut self, carry: usize, index: usize) -> Result<(), Error> {
         let (id, _) = self.carried_file(carry, index)?;
-        if let Some(handle) = self.seen.deliveries.remove(&(carry, index)) {
+        if let Some((handle, _)) = self.seen.deliveries.remove(&(carry, index)) {
             self.peer.displace(&handle);
         }
         self.page.delivering(id, index, None);

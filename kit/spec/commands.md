@@ -53,8 +53,8 @@ An element that is also `draggable` is the page's own drag while the pointer is 
 
 - A drop on another application gives it a file for each, and not the `text` or the `path` (a terminal pane takes those, as it does for a carry that says no files).
 - The host asks for each file when the person lets go, which may be after `carried`, and the page is told `delivering` for it ([Events](events.md#what-a-page-is-told)): the handle of a place to write the file to, and its name. The page passes the handle to its program, which writes the file by it with `files.send(handle, from)`, as for a place chosen in the Save panel.
-- The name is the page's words and the person does not see it before the drop: the host writes the file under one part of it (what follows the last `/` or `\`, no control character, no space at either end, at most 255 bytes, never `.` or `..`), and shows the person the names it will write.
-- A file is copied: the one the page named stays where it is.
+- The name is the page's words and the person does not see it before the drop: the host writes the file under one part of it (what follows the last `/` or `\`, with no control character, no line or paragraph separator (U+2028, U+2029), no byte order mark (U+FEFF), no control of the direction of text (U+202A to U+202E, U+2066 to U+2069), no space at either end and no dot or space at its start, at most 255 bytes; a name that is nothing, or only dots, is no file), so that `.zshrc` is written as `zshrc`, and shows the person the names it will write. It never replaces a file that is where it writes: the file has another name there (`name 2.ext`) or is not written.
+- A file is copied: the one the page named stays where it is. A place is made only for the view that carried the file: once that view has ended, what runs in its pane gets none and the application's promise fails.
 - A file the person gave up, or one nothing arrived for, is told again with no handle, and what was written is thrown away. Writes the program sends after that are refused.
 
 ### What may be carried

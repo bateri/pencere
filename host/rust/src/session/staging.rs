@@ -36,7 +36,7 @@ enum Way {
 pub(super) struct Transfer {
     /// The id of the program's message, for the `re` of what answers it.
     pub(super) id: u32,
-    handle: String,
+    pub(super) handle: String,
     way: Way,
     /// The name of the pipe in the folder.
     pipe: String,
@@ -315,6 +315,16 @@ impl<S: Store, E: Entropy> Session<S, E> {
             self.ignored();
             return;
         };
+        // A place the person gave up while the file was on its way is not one any more, whatever
+        // came of the fetch: what was written is thrown away, and the program is told it was
+        // cancelled.
+        if self.is_given_up(&handle) {
+            self.actions.push(Action::AbortWrite {
+                handle: handle.clone(),
+            });
+            self.answer_transfer(way, transfer, &message::transfer_failed("cancelled", None));
+            return;
+        }
         let payload = match result {
             Ok(saved) => {
                 self.set_saving(&handle, Saving::Ended);
@@ -336,8 +346,13 @@ impl<S: Store, E: Entropy> Session<S, E> {
         self.answer_transfer(way, transfer, &payload);
     }
 
-    fn set_saving(&mut self, handle: &str, saving: Saving) {
-        if let Some(h) = self.files_mut().and_then(|f| f.handles.get_mut(handle)) {
+    /// What a place to save in is, as it was said to be, unless the person gave it up: that stays.
+    pub(super) fn set_saving(&mut self, handle: &str, saving: Saving) {
+        if let Some(h) = self
+            .files_mut()
+            .and_then(|f| f.handles.get_mut(handle))
+            .filter(|h| h.saving != Saving::GivenUp)
+        {
             h.saving = saving;
         }
     }

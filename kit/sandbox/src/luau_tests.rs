@@ -3941,6 +3941,8 @@ fn what_the_page_api_refuses_it_refuses_at_the_line_of_the_script_that_gave_it()
                 r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 1, type = "a\nb" } } })"#,
                 r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 1, path = "/a" } } })"#,
                 r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 1 }, [3] = { name = "b", size = 1 } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 1 }, nil, { name = "b", size = 1 } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { nil, { name = "b", size = 1 } } })"#,
                 r#"pencere.div():id("a"):carry({ path = "/a", files = (function() local t = {} for i = 1, 65 do t[i] = { name = "f" .. i, size = 1 } end return t end)() })"#,
             ],
         ),

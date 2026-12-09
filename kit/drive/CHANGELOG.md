@@ -9,7 +9,7 @@ All notable changes to the `pencere-drive` crate are recorded here. The format f
 ### Added
 
 - **`Page::delivering`**: the page is told that an application the person let a drag out of the view go on asks for one of the files the element carries, with the place the host made to write it to, or with none where it will not be written. A host that carries drops a carry whose files break the rule of `pencere_wire::carry`.
-- **`Headless::deliver` and `give_up_delivery`**, and a program in this process (`InProcess`) that writes what it sends by `files.send` to the place made: the test host plays the application that takes the files.
+- **`Headless::deliver` and `give_up_delivery`**, and a program in this process (`InProcess`) that writes what it sends by `files.send` to the place made: the test host plays the application that takes the files. It never replaces a file that is in the folder (another name, `name 2.ext`), holds the part of a place under a name that has the handle in it and fits 255 bytes, a file asked for again has the new place and the first is taken back, and the places of a view that is over lose what was written to them.
 - **`Headless::hold_drag`, `hold_drag_between` and `let_go`** take hold and move and do not let go: the page as it is while a hand holds a drag.
 
 ### Changed

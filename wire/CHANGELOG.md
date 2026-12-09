@@ -8,7 +8,7 @@ All notable changes to the `pencere-wire` crate are recorded here. The format fo
 
 ### Added
 
-- **`carry::file_name`, `is_carriable_name`, `is_carriable_type`, `MAX_FILES`, `MAX_NAME`**: the rule of the files a drag out of a view carries for another application to take as files: a name is one line of at most 255 bytes, and the host writes the file under one part of it.
+- **`carry::file_name`, `is_carriable_name`, `is_carriable_type`, `MAX_FILES`, `MAX_NAME`**: the rule of the files a drag out of a view carries for another application to take as files: a name is one line of at most 255 bytes, and the host writes the file under one part of it: what follows the last `/` or `\`, with no control or unseen character, no space at either end and no dot or space at its start (`.zshrc` is `zshrc`).
 
 ## [0.5.0] - 2026-12-08
 

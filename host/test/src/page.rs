@@ -630,13 +630,14 @@ fn carried_place(
     index: f64,
     what: &str,
 ) -> mlua::Result<(usize, usize)> {
-    if index < 1.0 {
+    // `!(x >= 1.0)`: a number that is not one (NaN) is not a place in a count either.
+    if index.is_nan() || index < 1.0 {
         return Err(words(format!(
             "{what}: files are counted from 1, not {index}"
         )));
     }
     let carry = match carry {
-        Some(carry) if carry >= 1.0 => index_of(carry) - 1,
+        Some(carry) if carry >= 1.0 => index_of(carry).saturating_sub(1),
         Some(carry) => {
             return Err(words(format!(
                 "{what}: drags out of the view are counted from 1, not {carry}"
@@ -647,7 +648,7 @@ fn carried_place(
             .checked_sub(1)
             .ok_or_else(|| words(format!("{what}: no drag out of the view began")))?,
     };
-    Ok((carry, index_of(index) - 1))
+    Ok((carry, index_of(index).saturating_sub(1)))
 }
 
 fn index_of(value: f64) -> usize {
@@ -933,6 +934,11 @@ impl UserData for Handle {
         methods.add_method(
             "deliver",
             |lua, this, (index, directory, carry): (f64, String, Option<f64>)| {
+                if this.look(|page| page.peer().on_pty())? {
+                    return Err(words(
+                        "deliver: a program on a pty writes the files it sends by the terminal's own session, which a test does not play: open the page with the app's program (`cwd`) or with `calls`",
+                    ));
+                }
                 let (carry, index) = carried_place(this, carry, index, "deliver")?;
                 let made = this.act(|page| page.deliver(carry, index, Path::new(&directory)))?;
                 let Some(made) = made else {

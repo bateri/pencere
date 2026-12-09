@@ -1636,6 +1636,18 @@ test("a file or a drag that is not there is the test's mistake", function()
 	local ok2, why2 = pcall(function() page:deliver(0, into) end)
 	expect(ok2):to_be(false)
 	expect(why2):to_contain("counted from 1")
+	-- A number that is not one is not a place in a count: the test's mistake, not a panic.
+	local nan = 0 / 0
+	for _, ask in ipairs({
+		function() page:deliver(nan, into) end,
+		function() page:deliver(1, into, nan) end,
+		function() page:give_up_delivery(nan) end,
+		function() page:give_up_delivery(1, nan) end,
+	}) do
+		local ok3, why3 = pcall(ask)
+		expect(ok3):to_be(false)
+		expect(tostring(why3)):to_contain("counted from 1")
+	end
 end)
 "#,
     );
@@ -1901,6 +1913,16 @@ test("the Rust example's page, with its program on a pty", function()
 	expect(page):to_say("Containers")
 end)
 
+test("a program on a pty is not played the files an application takes of a drag out of the view", function()
+	local page = test.open({
+		command = { pencere.env.get("CONTAINERS_RUST") },
+		size = { 900, 500 },
+	})
+	local ok, err = pcall(page.deliver, page, 1, test.temp_dir())
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain("a program on a pty")
+end)
+
 test("a page with its program on a pty is not started again for it", function()
 	local page = test.open({
 		command = { pencere.env.get("CONTAINERS_RUST") },
@@ -1925,7 +1947,7 @@ end)
     let binary = binary.display().to_string();
     let (code, text) = app.run_with(&["--reporter", "tap"], &[("CONTAINERS_RUST", &binary)]);
     assert_eq!(code, 0, "{text}");
-    assert!(text.contains("1..3"), "{text}");
+    assert!(text.contains("1..4"), "{text}");
 }
 
 #[test]

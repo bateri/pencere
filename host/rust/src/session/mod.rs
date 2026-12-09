@@ -40,7 +40,7 @@ use std::sync::Arc;
 
 pub use files::{
     ATTACHED_SCHEME, AttachedFiles, Dropped, FileError, FileGrant, MAX_FILE_PIECE, MAX_OPEN_READS,
-    MAX_OPEN_TRANSFERS, attached_digest, has_files,
+    MAX_OPEN_TRANSFERS, ViewId, attached_digest, has_files,
 };
 pub use probing::MOST_TTL;
 pub use staging::{FetchError, StageDir, StageError};
@@ -438,8 +438,11 @@ pub enum Action {
     /// Write these bytes at `offset` of the place to save whose handle this is, and answer with
     /// [`Session::file_written`] and `write` (specification §8.10). The writes of a handle come in
     /// order and without gaps. The terminal writes them to a file of its own beside the place the
-    /// person chose, named so that a person recognises it (`.<name>.pencere-part`), and gives it the
-    /// person's name only when the write with `end` has been written.
+    /// person chose, named so that a person recognises it (`.<name>.pencere-part`; with the handle in it
+    /// for a place made for a file dragged out of the view, `.<name>.<handle>.pencere-part`, so that
+    /// two files of one name have a part each, and the name cut so that the whole is a name a disk
+    /// takes), and gives it the person's name only when the write with `end` has been written, and
+    /// never in place of a file that is there: the terminal gives it another name or fails the write.
     WriteFile {
         /// Identifies the request in the answer: the id of the program's `write`.
         write: u32,

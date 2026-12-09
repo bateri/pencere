@@ -1,9 +1,11 @@
 //! What a view may hand to its host's system drag (specification §9.8, §12.3): the text or the path
-//! of something the person drags out of the view, and an address that goes with it. It leaves the
-//! view by the person's own act, as a `copy` does, and is held to a rule of its own: one line, no
-//! control characters, at most 64 KiB, and an address only of the kind a `link` may be. This is the
-//! rule's one copy: the sandbox refuses a page that breaks it and a host does not hand on what
-//! does.
+//! of something the person drags out of the view, an address that goes with it, and the names of
+//! files for an application that takes files. It leaves the view by the person's own act, as a
+//! `copy` does, and is held to a rule of its own: one line, no control characters, at most 64 KiB
+//! (a file's name at most 255 bytes, and at most 64 files), and an address only of the kind a
+//! `link` may be. This is the rule's one copy: the sandbox refuses a page that breaks it and a host
+//! does not hand on what does, and a host that writes a file of a name a page said gives it the
+//! name [`file_name`] makes of it.
 
 use crate::link;
 
@@ -57,17 +59,20 @@ pub fn is_carriable_type(media_type: &str) -> bool {
 /// What a host calls the file it writes of a carried file `name`: one part of a path, whatever the
 /// page said. The page chose the words and the person never sees them before the drop, so the host
 /// keeps what follows the last `/` or `\` of it, takes out the control characters and the unseen
-/// ones (as [`is_carriable`] does), the spaces at its ends, and cuts it to [`MAX_NAME`] bytes
-/// between characters. `None` where nothing is left, or what is left is `.` or `..`: such a file
-/// is not written (Section 12.3).
+/// ones (as [`is_carriable`] does), the spaces at its ends and the dots and spaces at its start
+/// (a file whose name starts with a dot is one a shell or a program reads by itself, `.zshrc`, and
+/// one the Finder hides, so the file is `zshrc`), and cuts it to [`MAX_NAME`] bytes between
+/// characters. `None` where nothing is left, or what is left is `.` or `..`: such a file is not
+/// written (Section 12.3).
 pub fn file_name(name: &str) -> Option<String> {
     let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let clean: String = last
         .chars()
         .filter(|c| !c.is_control() && !is_unseen(*c))
         .collect();
-    let clean = clean.trim();
-    if clean.is_empty() || clean == "." || clean == ".." {
+    let clean = clean.trim_start_matches(|c: char| c == '.' || c.is_whitespace());
+    let clean = clean.trim_end();
+    if clean.is_empty() {
         return None;
     }
     let mut end = clean.len().min(MAX_NAME);
@@ -75,7 +80,7 @@ pub fn file_name(name: &str) -> Option<String> {
         end -= 1;
     }
     let cut = clean.get(..end)?.trim_end();
-    (!cut.is_empty() && cut != "." && cut != "..").then(|| cut.to_owned())
+    (!cut.is_empty()).then(|| cut.to_owned())
 }
 
 #[cfg(test)]
@@ -163,6 +168,17 @@ mod tests {
         assert_eq!(file_name("a\nb\u{7}.txt").as_deref(), Some("ab.txt"));
         assert_eq!(file_name("  spaced name  ").as_deref(), Some("spaced name"));
         for none in ["", ".", "..", "a/", "a/..", "a/.", "/", "\u{202e}", "\n"] {
+            assert_eq!(file_name(none), None, "{none:?}");
+        }
+        // A name that starts with a dot is a file a shell or a program reads on its own and the
+        // Finder hides (`.zshrc`, `.bash_profile`, `.gitconfig`): the dots are not kept, and a
+        // name that is only dots is no name.
+        assert_eq!(file_name(".zshrc").as_deref(), Some("zshrc"));
+        assert_eq!(file_name("..bash_profile").as_deref(), Some("bash_profile"));
+        assert_eq!(file_name("a/.gitconfig").as_deref(), Some("gitconfig"));
+        assert_eq!(file_name(" . .ssh").as_deref(), Some("ssh"));
+        assert_eq!(file_name("a.b.").as_deref(), Some("a.b."));
+        for none in ["...", ". .", "x/.. ", ".\u{202e}."] {
             assert_eq!(file_name(none), None, "{none:?}");
         }
         // Cut to 255 bytes between characters.

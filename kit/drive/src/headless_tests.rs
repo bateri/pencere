@@ -1743,6 +1743,89 @@ fn an_application_that_takes_the_files_of_a_drag_out_is_given_a_place_for_each_b
     Ok(())
 }
 
+/// A page whose box carries two files that are cleaned to one name, and one that is not there yet.
+const FILES_OF_ONE_NAME: &str = r#"
+return {
+    render = function()
+        return pencere.div():id("tab"):size(60, 30):carry({ text = "hello", files = {
+            { name = "x/same.txt", size = 3 },
+            { name = "y/same.txt", size = 3 },
+            { name = "kept.txt", size = 3 },
+        } })
+    end,
+    handle = function() return true end,
+}
+"#;
+
+/// A program that says nothing and records the places it was asked to hold and to give back.
+#[derive(Default)]
+struct Placing {
+    asked: Vec<String>,
+}
+
+impl Peer for Placing {
+    fn heard(&mut self, _message: &str) {}
+    fn said(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+    fn place(&mut self, handle: &str, target: PathBuf) {
+        let name = target
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned());
+        self.asked
+            .push(format!("place {handle} {}", name.unwrap_or_default()));
+    }
+    fn displace(&mut self, handle: &str) {
+        self.asked.push(format!("displace {handle}"));
+    }
+}
+
+/// The host never replaces a file that is in the folder, or is the place of another of the files:
+/// a file has another name then. A file asked for again has the new place and the first is taken
+/// back, so that nothing writes to a place nobody waits for.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_place_for_a_file_never_has_the_name_of_one_that_is_there_and_asked_again_it_replaces_the_first()
+-> Result<(), Error> {
+    let folder = std::env::temp_dir().join(format!("pencere-drive-names-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(folder.join("kept.txt"), b"mine").expect("a file");
+    let mut page = Headless::script(FILES_OF_ONE_NAME)
+        .peer(Placing::default())
+        .open()?;
+    page.drag_out("tab", Point::new(500.0, 300.0))?;
+    page.finish_carry(true)?;
+    let first = page.deliver(0, 0, &folder)?.expect("a place");
+    let second = page.deliver(0, 1, &folder)?.expect("a place");
+    let kept = page.deliver(0, 2, &folder)?.expect("a place");
+    assert_eq!(first.name, "same.txt");
+    assert_eq!(second.name, "same 2.txt", "the first file's place is taken");
+    assert_eq!(
+        kept.name, "kept 2.txt",
+        "a file of the name is in the folder"
+    );
+    assert_eq!(
+        std::fs::read(folder.join("kept.txt")).expect("the file"),
+        b"mine"
+    );
+    // The same file asked for again: the place before is given back, and the new one is a place.
+    let again = page.deliver(0, 1, &folder)?.expect("a place");
+    assert_ne!(again.handle, second.handle);
+    assert_eq!(
+        page.peer().asked,
+        [
+            format!("place {} same.txt", first.handle),
+            format!("place {} same 2.txt", second.handle),
+            format!("place {} kept 2.txt", kept.handle),
+            format!("displace {}", second.handle),
+            format!("place {} same 2.txt", again.handle),
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
 /// What the page was told: the line it draws of what the pointer did to it.
 fn heard(page: &Headless) -> String {
     page.words()

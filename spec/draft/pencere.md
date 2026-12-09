@@ -1187,11 +1187,23 @@ Save panel, with no panel up (any number of them may be out at a time, and the S
 panel is not in their way), and hands the view the handle and the name of the file; the view passes
 them to its program as it does for a place the person chose. The person saw no panel to correct a name
 in, and the name is the view's words, so the host gives the file one part of them and no more (Section
-12.3): what follows the last `/` or `\`, with no control character, no space at either end and at most 255
-bytes, and never `.` or `..`. Where nothing is left, the host makes no place and tells the view that file will not be
-written. The same is told of a file the person gave up, or one the host gave up waiting for: the host
-throws away what it wrote, and the writes the program sends after that are answered with the code
-`handle`. The writes that follow are those below.
+12.3): what follows the last `/` or `\`, without control characters, line and paragraph separators
+(U+2028, U+2029), the byte order mark (U+FEFF) and controls of the direction of text (U+202A to U+202E,
+U+2066 to U+2069), without spaces at either end and without dots or spaces at its start, and at most
+255 bytes, cut between characters. A name that begins with a dot is one a shell or a program reads on
+its own and the Finder hides (`.zshrc`, `.bash_profile`), so the host drops the dots and the file is
+`zshrc`; a name that is only dots, or nothing, has nothing left. Where nothing is left, the host
+makes no place and tells the view that file will not be written. The host never replaces a file that
+is at the place where it writes the file: it writes under another name (`name 2.ext`) or does not
+write it, and the program is answered `io` at the last write. A place is made only for the view that
+carried the file: the host takes note of which view it is when the drag begins, and where that view
+has ended by the time an application asks (the program's next view, or another program's, now runs in
+the pane) it makes no place and the application's promise of the file fails, for what runs now is not
+the view that was asked and must not write its file. The same is told as for a name with nothing
+left of a file the person gave up, or one the host gave up waiting for: the host throws away what it
+wrote, and the writes the program sends after that are answered with the code `handle`; the place
+stays given up, and a `fetch` of it that is under way is answered `cancelled` however it ends. The
+writes that follow are those below.
 
 The program sends the bytes in `write` messages, each with the handle (`h`), the offset of its first
 byte (`o`) and at most 1 MiB, in base64; the last has `end`, and may have no bytes. The writes of a
@@ -2447,7 +2459,9 @@ names of files),
 and the host starts the system's drag of it only when the person presses on the element and moves
 the pointer, the host's act of the person's own and never the page's: a copy that goes by a hand
 instead of a key, and the same class of act as the `copy` of a reply. What is carried is one line of
-at most 64 KiB with no line break, no control character and no control of the direction of text (a
+at most 64 KiB with no line break, no control character, no separator of lines or paragraphs (U+2028,
+U+2029), no byte order mark (U+FEFF) and no control of the direction of text (U+202A to U+202E, U+2066
+to U+2069) (a
 terminal that takes it as text cannot be made to run a line the person did not see, nor the person
 to read other words than the ones it inserts); its address is one the host opens for a `link`
 (Section 9.7) and no other; the host checks both again where it takes them from the view, and drops
@@ -2464,8 +2478,11 @@ to (Section 8.10), which is where the person let it go as the Save panel's is wh
 chose: the person's own act. The host reads nothing of the view's or the program's to make it, it
 writes the bytes the program sends and no others, and a file the view named stays where it was (a drag
 out is a copy). What the Save panel lets the person see and correct, the host holds instead: the
-name is one part of the view's words (Section 8.10), and the host shows the person the names it will
-write, not the page's label. A terminal pane, and a carry that says no files, are as above; another
+name is one part of the view's words (Section 8.10: the part after the last `/` or `\`, the
+characters of the rule above taken out, no dot or space at its start), and the host shows the person
+the names it will write, not the page's label. The host never replaces a file that is where it writes
+one, and the place it makes is the carrying view's alone: asked for after that view has ended, it
+makes none and the application's promise fails. A terminal pane, and a carry that says no files, are as above; another
 application is handed the files and never the words of a carry that says them.
 
 A file moves between the person's machine and a program only by the person's own act: a drop, a paste,

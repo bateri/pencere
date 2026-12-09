@@ -1150,8 +1150,10 @@ for _, name in ipairs({
 	-- (Finder, Mail) asks for the `index`th file (from 1) of what the drag said it is (of `carries()`'s
 	-- `carry`th, from 1; the last by default), as it does once the drag is over (after
 	-- `finish_carry`), for each file and in any order. The host makes a place for it in `directory`
-	-- under the name the page said cut to one part of a path, and the page is told `delivering` with
-	-- its handle and that name. Gives { handle =, name =, path = }: where the file will be, which the
+	-- under the name the page said cut to one part of a path (and another, `name 2.ext`, where a file of
+	-- that name is there, or is the place of another file of the drag: the host replaces none), and the
+	-- page is told `delivering` with its handle and that name. Asked for again, the file has the new
+	-- place and the first is taken back. A program on a pty is not played the files: it fails the test. Gives { handle =, name =, path = }: where the file will be, which the
 	-- program's `files.send(handle, from)` writes to (the bytes are written beside it and the file has
 	-- its name once the last has been). nil where nothing is left of the name to name a file by: the
 	-- page is told that file will not be written. No such drag or file fails the test.

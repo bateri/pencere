@@ -1,7 +1,7 @@
 //! A program in this process, with the program library's own handlers (`pencere::Conversation`):
 //! the program a page under the headless host speaks to when a test has its `Options` at hand.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -61,11 +61,15 @@ pub struct InProcess {
     fresh: bool,
     /// The places the host made for the program to write a file to, by handle ([`Peer::place`]).
     places: HashMap<String, Place>,
+    /// The handles of places that are over, written to the end, failed or taken back: a piece for
+    /// one is refused (`handle`), where a piece for a handle the host never made a place of is
+    /// nobody's (the program is told no view that has files runs).
+    spent: HashSet<String>,
 }
 
 /// A place the host made for a file the program writes: where the file goes, and how far it has
 /// come. Its bytes are written beside it, to a file of their own, and given the name at the end
-/// (specification §8.10).
+/// (specification §8.10), unless there is a file of that name by then: the host never replaces one.
 struct Place {
     target: PathBuf,
     part: PathBuf,
@@ -73,14 +77,25 @@ struct Place {
     next: u64,
 }
 
+/// What a name may have of bytes on the disks a host writes to.
+const MOST_NAME: usize = 255;
+
 impl Place {
-    /// The part: `.name.pencere-part`, beside the target.
-    fn new(target: PathBuf) -> Self {
+    /// The part: `.name.handle.pencere-part`, beside the target. The handle is in it, so that two
+    /// places for files of the same name (two that were cleaned to one) do not write to one part,
+    /// and the name is cut so that the whole is a name a disk takes: the part is a file like any.
+    fn new(handle: &str, target: PathBuf) -> Self {
         let name = target
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let part = target.with_file_name(format!(".{name}.pencere-part"));
+        let tail = format!(".{handle}.pencere-part");
+        let room = MOST_NAME.saturating_sub(1 + tail.len());
+        let mut end = name.len().min(room);
+        while !name.is_char_boundary(end) {
+            end -= 1;
+        }
+        let part = target.with_file_name(format!(".{}{tail}", &name[..end]));
         Self {
             target,
             part,
@@ -106,7 +121,10 @@ impl Place {
         file.sync_all().map_err(|_| "io")?;
         self.next += piece.bytes().len() as u64;
         if piece.end() {
-            fs::rename(&self.part, &self.target).map_err(|_| "io")?;
+            // A link, not a rename: it fails where a file of the name is, which a rename would
+            // replace.
+            fs::hard_link(&self.part, &self.target).map_err(|_| "io")?;
+            let _ = fs::remove_file(&self.part);
         }
         Ok(())
     }
@@ -143,6 +161,7 @@ impl InProcess {
             ended: false,
             fresh: true,
             places: HashMap::new(),
+            spent: HashSet::new(),
         }
     }
 
@@ -265,10 +284,14 @@ impl InProcess {
         }
     }
 
-    /// One piece of a file the program writes: to its place, or refused when there is none.
+    /// One piece of a file the program writes: to its place; refused where the place is over; and
+    /// nobody's where the host made none (it is dropped, and the program is told that no view
+    /// holds files, as it is where the host has no such place).
     fn write(&mut self, piece: Writing) {
         let Some(place) = self.places.get_mut(piece.handle()) else {
-            piece.refused("handle");
+            if self.spent.contains(piece.handle()) {
+                piece.refused("handle");
+            }
             return;
         };
         let end = piece.end();
@@ -276,12 +299,14 @@ impl InProcess {
             Ok(()) => {
                 if end {
                     self.places.remove(piece.handle());
+                    self.spent.insert(piece.handle().to_owned());
                 }
                 piece.written();
             }
             Err(code) => {
                 place.discard();
                 self.places.remove(piece.handle());
+                self.spent.insert(piece.handle().to_owned());
                 piece.refused(code);
             }
         }
@@ -290,6 +315,12 @@ impl InProcess {
     /// The page's view is over: what it asked is (the conversation dropped it). Any view the program
     /// shows from here on is a new one.
     fn end(&mut self, why: String) {
+        // The places made for the view's files are nothing once it is over: what was written part
+        // way is thrown away, and what the program sends after that is refused.
+        for (handle, place) in self.places.drain() {
+            place.discard();
+            self.spent.insert(handle);
+        }
         self.owed.clear();
         self.fresh = true;
         self.over.get_or_insert(why);
@@ -374,12 +405,15 @@ impl Peer for InProcess {
     }
 
     fn place(&mut self, handle: &str, target: PathBuf) {
-        self.places.insert(handle.to_owned(), Place::new(target));
+        self.spent.remove(handle);
+        self.places
+            .insert(handle.to_owned(), Place::new(handle, target));
     }
 
     fn displace(&mut self, handle: &str) {
         if let Some(place) = self.places.remove(handle) {
             place.discard();
+            self.spent.insert(handle.to_owned());
         }
     }
 }
@@ -535,9 +569,10 @@ mod tests {
             program.wait(Duration::from_millis(50));
         }
         assert!(matches!(sending.join(), Ok(Ok(total)) if total == 3 << 20));
+        // A handle the host never made a place of is nobody's: no view holds files there.
         assert!(matches!(
             nobody.join(),
-            Ok(Err(pencere::FileError::Refused(code))) if code == "handle"
+            Ok(Err(pencere::FileError::Unsupported))
         ));
         assert_eq!(
             std::fs::read(folder.0.join("a.bin")).expect("the file"),
@@ -558,6 +593,110 @@ mod tests {
         ));
     }
 
+    /// Pieces are written to a place by its handle through the control, as a program's `files.send`
+    /// does, and the test waits for each answer.
+    fn written(
+        program: &mut InProcess,
+        control: &ViewControl,
+        handle: &str,
+        offset: u64,
+        bytes: &[u8],
+        end: bool,
+    ) -> Result<(), pencere::FileError> {
+        let (control, handle, bytes) = (control.clone(), handle.to_owned(), bytes.to_vec());
+        let piece = thread::spawn(move || control.write(&handle, offset, bytes, end));
+        while !piece.is_finished() {
+            program.wait(Duration::from_millis(50));
+        }
+        piece.join().expect("a thread")
+    }
+
+    /// The part of a place has the handle in its name, so two places for files that were cleaned to
+    /// one name do not write to one part, and a name as long as a disk takes has a part a disk
+    /// takes.
+    #[test]
+    fn two_places_of_one_name_have_a_part_each_and_a_long_name_has_a_part_that_fits() {
+        let folder = Folder::new("parts");
+        let control = ViewControl::new();
+        let mut program = InProcess::new(Options::new().control(control.clone()));
+        program.opened();
+        let long = format!("{}.txt", "n".repeat(251));
+        program.place("one", folder.0.join("a.txt"));
+        program.place("two", folder.0.join("a.txt"));
+        program.place("long", folder.0.join(&long));
+        for handle in ["one", "two", "long"] {
+            assert!(written(&mut program, &control, handle, 0, handle.as_bytes(), false).is_ok());
+        }
+        let parts = folder.names();
+        assert_eq!(parts.len(), 3, "{parts:?}");
+        assert!(parts.iter().all(|name| name.len() <= 255), "{parts:?}");
+        // The first to its end is named; the second cannot be, the name being taken.
+        assert!(written(&mut program, &control, "one", 3, b"!", true).is_ok());
+        assert_eq!(
+            std::fs::read(folder.0.join("a.txt")).expect("the file"),
+            b"one!"
+        );
+        assert!(matches!(
+            written(&mut program, &control, "two", 3, b"!", true),
+            Err(pencere::FileError::Refused(code)) if code == "io"
+        ));
+        assert!(written(&mut program, &control, "long", 4, b"!", true).is_ok());
+        assert_eq!(
+            std::fs::read(folder.0.join(&long)).expect("the long file"),
+            b"long!"
+        );
+    }
+
+    /// The host never replaces a file that is at the place by the time the last piece comes: the
+    /// file is as it was, the part is thrown away, and the program is told it could not be written.
+    #[test]
+    fn a_file_that_is_at_the_place_is_never_replaced() {
+        let folder = Folder::new("keep");
+        std::fs::write(folder.0.join("a.txt"), b"mine").expect("a file");
+        let control = ViewControl::new();
+        let mut program = InProcess::new(Options::new().control(control.clone()));
+        program.opened();
+        program.place("h", folder.0.join("a.txt"));
+        assert!(written(&mut program, &control, "h", 0, b"theirs", false).is_ok());
+        assert!(matches!(
+            written(&mut program, &control, "h", 6, b"!", true),
+            Err(pencere::FileError::Refused(code)) if code == "io"
+        ));
+        assert_eq!(
+            std::fs::read(folder.0.join("a.txt")).expect("the file"),
+            b"mine"
+        );
+        assert_eq!(folder.names(), ["a.txt"], "no part is left");
+    }
+
+    /// The places of a view are nothing once it is over: a file written part way is thrown away and
+    /// the program that goes on is refused, as the terminal does when the view ends.
+    #[test]
+    fn the_places_of_a_view_that_is_over_lose_what_was_written_and_refuse_the_rest() {
+        let folder = Folder::new("over");
+        let control = ViewControl::new();
+        let mut program = InProcess::new(Options::new().control(control.clone()));
+        program.opened();
+        program.place("h", folder.0.join("a.txt"));
+        assert!(written(&mut program, &control, "h", 0, b"hi", false).is_ok());
+        assert_eq!(folder.names(), [".a.txt.h.pencere-part"]);
+        let reopened = {
+            let control = control.clone();
+            thread::spawn(move || control.reopen(None))
+        };
+        program.wait(Duration::from_secs(5));
+        assert!(program.closed().is_some_and(|why| why.contains("anew")));
+        assert!(matches!(reopened.join(), Ok(Ok(ReopenResult::Reopened))));
+        assert!(folder.names().is_empty(), "{:?}", folder.names());
+        // The page opened next speaks to the view shown anew; the place was the earlier view's.
+        program.opened();
+        assert!(matches!(
+            written(&mut program, &control, "h", 2, b"!", true),
+            Err(pencere::FileError::Refused(code)) if code == "handle"
+        ));
+        assert!(folder.names().is_empty(), "{:?}", folder.names());
+    }
+
     /// A place the host takes back throws away what was written to it, and the program that goes on
     /// is refused.
     #[test]
@@ -576,7 +715,7 @@ mod tests {
             piece.join().expect("a thread")
         };
         assert!(written(&mut program, 0, false).is_ok());
-        assert_eq!(folder.names(), [".a.txt.pencere-part"]);
+        assert_eq!(folder.names(), [".a.txt.h.pencere-part"]);
         program.displace("h");
         assert!(folder.names().is_empty(), "{:?}", folder.names());
         assert!(matches!(

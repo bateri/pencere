@@ -695,10 +695,10 @@ fn a_write_to_a_place_whose_file_is_saved_is_told_so() {
 #[test]
 fn a_place_for_a_file_dragged_out_of_the_view_has_one_part_of_the_name_the_page_said() {
     let mut rig = up_with_files();
-    let dropped = rig.host.grant_dropped("a/../b.txt").expect("a place");
+    let dropped = dropped_in(&mut rig, "a/../b.txt").expect("a place");
     assert_eq!(dropped.name, "b.txt");
     // Any number at a time, and each is a place to save in of its own.
-    let second = rig.host.grant_dropped("c.txt").expect("a second place");
+    let second = dropped_in(&mut rig, "c.txt").expect("a second place");
     assert_ne!(dropped.handle, second.handle);
     // The Save panel's place is made as it was, while these are out; and a Save panel that is open
     // is not in the way of a place for a file dragged out of the view.
@@ -709,10 +709,7 @@ fn a_place_for_a_file_dragged_out_of_the_view_has_one_part_of_the_name_the_page_
         matches!(acted.as_slice(), [Action::Save { .. }]),
         "the panel is open: {acted:?}"
     );
-    let beside = rig
-        .host
-        .grant_dropped("d.txt")
-        .expect("a place beside an open panel");
+    let beside = dropped_in(&mut rig, "d.txt").expect("a place beside an open panel");
     assert_eq!(beside.name, "d.txt");
     for (name, kept) in [
         ("/etc/passwd", Some("passwd")),
@@ -723,10 +720,10 @@ fn a_place_for_a_file_dragged_out_of_the_view_has_one_part_of_the_name_the_page_
         ("", None),
         ("\u{202e}", None),
     ] {
-        let made = rig.host.grant_dropped(name);
+        let made = dropped_in(&mut rig, name);
         assert_eq!(made.map(|made| made.name).as_deref(), kept, "{name:?}");
     }
-    let long = rig.host.grant_dropped(&"a".repeat(300)).expect("a place");
+    let long = dropped_in(&mut rig, &"a".repeat(300)).expect("a place");
     assert_eq!(long.name.len(), 255);
     // What the program writes by its handle is written as for any place to save in.
     let id = rig.send_keyed(
@@ -750,13 +747,53 @@ fn a_place_for_a_file_dragged_out_of_the_view_has_one_part_of_the_name_the_page_
 fn no_place_is_made_for_a_file_dragged_out_of_a_view_that_has_no_files() {
     let mut rig = Rig::new();
     rig.up_web(None);
-    assert_eq!(rig.host.grant_dropped("a.txt"), None);
+    assert_eq!(rig.host.view_id(), None);
+    assert_eq!(dropped_in(&mut rig, "a.txt"), None);
+}
+
+#[test]
+fn a_place_is_made_only_for_the_view_that_carried_the_file() {
+    let mut rig = up_with_files();
+    let carried = rig.host.view_id().expect("a view that has files");
+    assert!(rig.host.grant_dropped(carried, "a.txt").is_some());
+    // The view ends, and the program, or another, shows a view in the pane again: what the first
+    // view carried is not the second's to write.
+    rig.host.restart();
+    let (wrote, _) = rig.take();
+    let welcome: Value = serde_json::from_str(&wrote[0].payload).unwrap();
+    assert_eq!(rig.host.view_id(), None);
+    assert_eq!(rig.host.grant_dropped(carried, "b.txt"), None);
+    open(
+        &mut rig,
+        SCRIPT.len() as u64,
+        &json!({"version": "0.1", "token": welcome["token"]}),
+    );
+    rig.take();
+    let second = rig.host.view_id().expect("the second view has files");
+    assert_ne!(second, carried);
+    assert_eq!(rig.host.grant_dropped(carried, "b.txt"), None);
+    let place = rig.host.grant_dropped(second, "b.txt").expect("a place");
+    // The first view's places went with it: the program of the second cannot reach them.
+    let write = write_piece(&mut rig, &place.handle, 0, true);
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::WriteFile { write: w, .. }] if *w == write),
+        "{acted:?}"
+    );
+    // Another session, another program in the pane: its view is none of this one's either.
+    let mut other = up_with_files();
+    let there = other.host.view_id().expect("a view that has files");
+    assert_ne!(there, carried);
+    assert_ne!(there, second);
+    assert_eq!(other.host.grant_dropped(carried, "c.txt"), None);
+    assert_eq!(other.host.grant_dropped(second, "c.txt"), None);
+    assert!(other.host.grant_dropped(there, "c.txt").is_some());
 }
 
 #[test]
 fn a_place_that_is_given_up_throws_away_what_was_written_and_refuses_the_rest() {
     let mut rig = up_with_files();
-    let dropped = rig.host.grant_dropped("a.txt").expect("a place");
+    let dropped = dropped_in(&mut rig, "a.txt").expect("a place");
     let write = |rig: &mut Rig, offset: u64, end: bool| {
         rig.send_keyed(
             "write",
@@ -792,11 +829,170 @@ fn a_place_that_is_given_up_throws_away_what_was_written_and_refuses_the_rest() 
     assert_eq!(wrote[0].payload, r#"{"code":"handle"}"#);
     // A place nothing was written to has nothing to throw away; one that was written to its end,
     // and a handle that is no place to save in, are left as they are.
-    let unwritten = rig.host.grant_dropped("b.txt").expect("a place");
+    let unwritten = dropped_in(&mut rig, "b.txt").expect("a place");
     rig.host.abandon_save(&unwritten.handle);
     rig.host.abandon_save("nothing");
     let (_, acted) = rig.take();
     assert!(acted.is_empty(), "{acted:?}");
+}
+
+/// A place for a file asked for of a drag out of the view that runs, which began when it ran.
+fn dropped_in(rig: &mut Rig, name: &str) -> Option<pencere_host::session::Dropped> {
+    let view = rig.host.view_id()?;
+    rig.host.grant_dropped(view, name)
+}
+
+/// A view that has files, with a folder beside the program for the files to go through (§8.11).
+fn up_with_files_and_a_stage() -> Rig {
+    let mut rig = up_with_files();
+    rig.host.offer_stage(Some(
+        pencere_host::session::StageDir::new(
+            "/home/p/.pencere/stage/1",
+            "3f9c2a7be1d84056a9c4e7b1d2f80a65",
+        )
+        .expect("a folder"),
+    ));
+    rig.take();
+    rig
+}
+
+fn write_piece(rig: &mut Rig, handle: &str, offset: u64, end: bool) -> u32 {
+    rig.send_keyed(
+        "write",
+        pencere_host::frame::FileParams {
+            handle: Some(handle),
+            offset: Some(offset),
+            end,
+            error: None,
+        },
+        &pencere_host::base64::encode(b"hi"),
+    )
+}
+
+/// What a write is answered with, if it is: the code.
+fn refused_with(rig: &mut Rig, write: u32) -> String {
+    let (wrote, acted) = rig.take();
+    assert!(acted.is_empty(), "{acted:?}");
+    assert_eq!(wrote.len(), 1, "{wrote:?}");
+    assert_eq!(wrote[0].re(), Some(write));
+    wrote[0].payload.clone()
+}
+
+#[test]
+fn a_place_given_up_while_its_file_is_on_the_way_is_not_open_again_by_what_ends_the_fetch() {
+    for how in [
+        "the program takes the fetch back",
+        "the way is lost",
+        "the file is whole",
+    ] {
+        let mut rig = up_with_files_and_a_stage();
+        let dropped = dropped_in(&mut rig, "a.txt").expect("a place");
+        let fetch = rig.json(
+            "fetch",
+            &json!({"handle": dropped.handle, "size": 5, "offset": 0}),
+        );
+        let (_, acted) = rig.take();
+        assert!(
+            matches!(acted.as_slice(), [Action::FetchFile { fetch: f, .. }] if *f == fetch),
+            "{how}: {acted:?}"
+        );
+        // The person gives it up while the file is on its way through the pipe.
+        rig.host.abandon_save(&dropped.handle);
+        let (_, acted) = rig.take();
+        assert!(acted.is_empty(), "{how}: {acted:?}");
+        match how {
+            "the program takes the fetch back" => {
+                rig.json("unstage", &json!({"id": fetch}));
+            }
+            "the way is lost" => rig.host.fetched(
+                fetch,
+                Err(pencere_host::session::FetchError::Route { at: 3 }),
+            ),
+            _ => rig.host.fetched(fetch, Ok(5)),
+        }
+        let (told, acted) = rig.take();
+        // What was written of the file is thrown away, once, and the program is told its fetch is
+        // over and that it was not completed.
+        assert_eq!(
+            acted
+                .iter()
+                .filter(|a| matches!(a, Action::AbortWrite { .. }))
+                .count(),
+            1,
+            "{how}: {acted:?}"
+        );
+        assert_eq!(told.len(), 1, "{how}: {told:?}");
+        assert_eq!(told[0].kind, "fetched", "{how}");
+        assert!(
+            told[0].payload.contains("cancelled"),
+            "{how}: {}",
+            told[0].payload
+        );
+        // The place is not open again: what the program sends is refused, and nothing is written.
+        let next = write_piece(&mut rig, &dropped.handle, 0, true);
+        assert_eq!(
+            refused_with(&mut rig, next),
+            r#"{"code":"handle"}"#,
+            "{how}"
+        );
+        let again = rig.json(
+            "fetch",
+            &json!({"handle": dropped.handle, "size": 5, "offset": 0}),
+        );
+        let (told, acted) = rig.take();
+        assert!(acted.is_empty(), "{how}: {acted:?}");
+        assert_eq!(told[0].re(), Some(again), "{how}");
+        assert!(told[0].payload.contains("handle"), "{how}");
+    }
+}
+
+#[test]
+fn a_view_that_ends_while_a_given_up_fetch_is_out_throws_away_what_the_fetch_wrote() {
+    let mut rig = up_with_files_and_a_stage();
+    let dropped = dropped_in(&mut rig, "a.txt").expect("a place");
+    rig.json(
+        "fetch",
+        &json!({"handle": dropped.handle, "size": 5, "offset": 0}),
+    );
+    rig.take();
+    rig.host.abandon_save(&dropped.handle);
+    rig.take();
+    // The pane closes before the terminal has answered the fetch it was to stop: the pipe is shut
+    // and the part is not left behind.
+    rig.host.close_view();
+    let (_, acted) = rig.take();
+    assert!(
+        acted
+            .iter()
+            .any(|a| matches!(a, Action::AbortWrite { handle } if *handle == dropped.handle)),
+        "{acted:?}"
+    );
+}
+
+#[test]
+fn a_write_under_way_when_the_place_is_given_up_tells_the_program_nothing_when_it_fails() {
+    let mut rig = up_with_files();
+    let dropped = dropped_in(&mut rig, "a.txt").expect("a place");
+    let first = write_piece(&mut rig, &dropped.handle, 0, false);
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::WriteFile { .. }]),
+        "{acted:?}"
+    );
+    rig.host.abandon_save(&dropped.handle);
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::AbortWrite { .. }]),
+        "{acted:?}"
+    );
+    // The write that was out comes back failed, after the give-up: the file is thrown away
+    // already, and the program, which is refused its next piece, is not told of it twice.
+    rig.host
+        .file_written(first, Err(pencere_host::session::FileError::Io));
+    let (told, acted) = rig.take();
+    assert!(told.is_empty() && acted.is_empty(), "{told:?} {acted:?}");
+    let next = write_piece(&mut rig, &dropped.handle, 2, false);
+    assert_eq!(refused_with(&mut rig, next), r#"{"code":"handle"}"#);
 }
 
 #[test]

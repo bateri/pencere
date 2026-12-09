@@ -33,6 +33,12 @@ impl Any {
         }
     }
 
+    /// Whether the program is one on a pty, whose files the terminal's session handles and a test
+    /// does not play.
+    pub fn on_pty(&self) -> bool {
+        matches!(self, Self::Program(_))
+    }
+
     pub fn in_process(&mut self) -> Option<&mut InProcess> {
         match self {
             Self::InProcess(program) => Some(&mut program.program),

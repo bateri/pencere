@@ -18,6 +18,7 @@
 //! none.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::staging::Transfer;
@@ -164,6 +165,24 @@ pub struct Dropped {
     pub name: String,
 }
 
+/// One run of a view that has files, as the session knows it: what a host takes when a drag out of
+/// the view begins ([`Session::view_id`]) and gives back when something asks for what the drag
+/// carried ([`Session::grant_dropped`]), so that a promise made by a view that has ended is not
+/// kept for another that runs in its place, the same program's or any other's. No two runs of a
+/// view, in any session of the process, have the same one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ViewId(u64);
+
+/// The runs of views so far, in the process: a session counts none of its own, so that the view of
+/// another program in the same pane (another session) is not mistaken for one of this.
+static VIEWS: AtomicU64 = AtomicU64::new(1);
+
+impl ViewId {
+    fn next() -> Self {
+        Self(VIEWS.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// What a handle is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Use {
@@ -185,6 +204,10 @@ pub(super) enum Saving {
     Ended,
     /// A write failed and the program has been told; the rest are ignored.
     Failed,
+    /// The person gave the place up ([`Session::abandon_save`]): what was written is thrown away,
+    /// what the program sends for it is told `handle`, and nothing makes it a place to save in
+    /// again, a fetch that ends or is taken back included.
+    GivenUp,
 }
 
 pub(super) struct Handle {
@@ -204,6 +227,8 @@ struct Pending {
 
 /// A view's files. Empty, and refusing everything, for a view that has none.
 pub(super) struct Files {
+    /// Which run of a view this is.
+    view: ViewId,
     /// Whether the view was opened at a version that has them.
     pub(super) capable: bool,
     /// What is attached: the session's own table, which this view empties when it ends.
@@ -227,6 +252,7 @@ impl Files {
         // A table the view before this one left is not this view's.
         attached.clear();
         Self {
+            view: ViewId::next(),
             capable: has_files(kind),
             attached,
             pending: Vec::new(),
@@ -262,11 +288,13 @@ impl Files {
             .handles
             .iter()
             .filter(|(_, h)| h.usage == Use::Save)
-            .filter(|(_, h)| {
-                matches!(
-                    h.saving,
-                    Saving::Open { written: true, .. } | Saving::Fetching
-                )
+            .filter(|(name, h)| match h.saving {
+                Saving::Open { written, .. } => written,
+                Saving::Fetching => true,
+                // Given up while a fetch was out: the terminal has not answered it yet, and what
+                // it wrote is still to be thrown away.
+                Saving::GivenUp => self.transfers.iter().any(|t| t.handle == **name),
+                Saving::Ended | Saving::Failed => false,
             })
             .map(|(name, _)| name.clone())
             .collect();
@@ -551,18 +579,32 @@ impl<S: Store, E: Entropy> Session<S, E> {
         Some(handle)
     }
 
+    /// The view that runs, as a host names it when a drag out of the view begins, so that it can
+    /// say whose drag it is when something asks for a file of it ([`Session::grant_dropped`]).
+    /// `None` when no view that has files runs.
+    pub fn view_id(&self) -> Option<ViewId> {
+        self.files().map(|files| files.view)
+    }
+
     /// An application the person let a drag out of the view go on (Finder, Mail) asks for the file
     /// of the name `name` that the view said the element carries (specification §8.10, §12.3): the
     /// session makes a place of it, a handle by which the program writes the file, as for the Save
-    /// panel's. Nobody saw the name before the drop and the view chose it, so the session keeps one
-    /// part of it ([`pencere_wire::carry::file_name`]: what follows the last `/` or `\`, with no
-    /// control character or space at either end, at most 255 bytes, never `.` or `..`) and the terminal gives the file that, never
-    /// the words as they came. `None` when no view that has files runs, or when nothing is left of
-    /// the name to give a file.
+    /// panel's. `view` is the view that carried it, [`Session::view_id`] as it was when the drag
+    /// began: a promise made by a view that has ended is not kept for the one that runs now, whose
+    /// program would write the earlier one's file, so there is no place for it (`None`).
+    ///
+    /// Nobody saw the name before the drop and the view chose it, so the session keeps one part of
+    /// it ([`pencere_wire::carry::file_name`]: what follows the last `/` or `\`, with no control
+    /// character, no space at either end and no dot or space at its start, at most 255 bytes, never
+    /// empty), and the terminal gives the file that, never the words as they came. `None` too
+    /// when no view that has files runs, or when nothing is left of the name to give a file.
     ///
     /// No panel is up for it: a place is made for each file asked for, any number at a time, and
     /// the open Save panel (one is open at a time) is not in their way.
-    pub fn grant_dropped(&mut self, name: &str) -> Option<Dropped> {
+    pub fn grant_dropped(&mut self, view: ViewId, name: &str) -> Option<Dropped> {
+        if self.view_id() != Some(view) {
+            return None;
+        }
         let name = pencere_wire::carry::file_name(name)?;
         let handle = self.grant_save()?;
         Some(Dropped { handle, name })
@@ -571,9 +613,11 @@ impl<S: Store, E: Entropy> Session<S, E> {
     /// The person gave up one of the files asked for of a drag out of the view, or the terminal
     /// gave up waiting for it: what was written to the place of `handle` is thrown away
     /// ([`Action::AbortWrite`], where anything was written), and what the program sends for it after
-    /// this is refused (`handle`, §8.10), so that it stops. Nothing happens for a file that was
-    /// written to its end, a fetch that is under way (the terminal stops that one and answers it with
-    /// `fetched`) or a handle that is not a place to save in.
+    /// this is refused (`handle`, §8.10), so that it stops; no later word of the session makes it a
+    /// place to write to again. A fetch that is under way is the terminal's to stop (it answers it
+    /// with [`Session::fetched`], and the program is told it was cancelled); a file that was
+    /// written to its end, a place that failed and a handle that is not a place to save in are left
+    /// as they are.
     pub fn abandon_save(&mut self, handle: &str) {
         let Some(h) = self
             .files_mut()
@@ -582,17 +626,23 @@ impl<S: Store, E: Entropy> Session<S, E> {
         else {
             return;
         };
-        // A fetch under way is the terminal's to stop and to answer (`fetched`); a file that came
-        // to its end, or a place that failed, has nothing left to throw away.
-        let Saving::Open { written, .. } = h.saving else {
-            return;
+        let written = match h.saving {
+            Saving::Open { written, .. } => written,
+            Saving::Fetching => false,
+            Saving::Ended | Saving::Failed | Saving::GivenUp => return,
         };
-        h.saving = Saving::Ended;
+        h.saving = Saving::GivenUp;
         if written {
             self.actions.push(Action::AbortWrite {
                 handle: handle.to_owned(),
             });
         }
+    }
+
+    pub(super) fn is_given_up(&self, handle: &str) -> bool {
+        self.files()
+            .and_then(|files| files.handles.get(handle))
+            .is_some_and(|h| h.saving == Saving::GivenUp)
     }
 
     /// Whether `handle` is one of a file the person gave the view that runs, which the terminal
@@ -700,7 +750,9 @@ impl<S: Store, E: Entropy> Session<S, E> {
             // The program has been told; it stops, and what it sent meanwhile is nothing.
             Some(Saving::Failed) => return self.ignored(),
             // The file has had its last write: there is nothing more to write to it.
-            Some(Saving::Ended | Saving::Fetching) => return self.wrote(id, Some("handle")),
+            Some(Saving::Ended | Saving::Fetching | Saving::GivenUp) => {
+                return self.wrote(id, Some("handle"));
+            }
             Some(Saving::Open { next, .. }) => next,
         };
         let bytes = if message.payload.len() > max_base64(MAX_FILE_PIECE) {
@@ -753,10 +805,12 @@ impl<S: Store, E: Entropy> Session<S, E> {
             return;
         };
         let (_, handle, end) = files.writes.remove(index);
+        // A place that failed has told the program, and one that was given up has thrown away what
+        // was written: a write that was out meanwhile adds nothing to either.
         let failed = files
             .handles
             .get(&handle)
-            .is_some_and(|h| h.saving == Saving::Failed);
+            .is_some_and(|h| matches!(h.saving, Saving::Failed | Saving::GivenUp));
         match result {
             Err(_) if failed => {}
             Err(error) => {
@@ -769,9 +823,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
     }
 
     pub(super) fn save_failed(&mut self, handle: &str) {
-        if let Some(h) = self.files_mut().and_then(|f| f.handles.get_mut(handle)) {
-            h.saving = Saving::Failed;
-        }
+        self.set_saving(handle, Saving::Failed);
         self.actions.push(Action::AbortWrite {
             handle: handle.to_owned(),
         });

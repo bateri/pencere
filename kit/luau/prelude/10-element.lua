@@ -1651,7 +1651,10 @@ local function carriable_files(files)
 		refuse("a carry says at least 1 file and at most 64, not " .. count)
 	end
 	local made = {}
-	for index, file in ipairs(files) do
+	-- By number, not `ipairs`: a hole in the list is a mistake, not the end of it (the files after
+	-- it would be dropped without a word).
+	for index = 1, count do
+		local file = files[index]
 		if type(file) ~= "table" then
 			refuse("a file of a carry is { name =, size =, type = }, not a " .. type(file))
 		end
