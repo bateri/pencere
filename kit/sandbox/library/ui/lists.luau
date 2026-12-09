@@ -177,6 +177,16 @@ local function page_name(u, mount)
 	return mount
 end
 
+-- Whether what is under a drag takes the rows dragged: a row of a list, or an element the page made a target (a part of
+-- another component that is no row, a tab, takes nothing of a list's).
+local function takes_drop(u, name)
+	if name == nil then
+		return false
+	end
+	local part = u:part_of(name)
+	return part == nil or part.part == "row" or part.part == "tile"
+end
+
 -- What came of a row of the list `id` (`part_name`: "row" or "tile") put down on `dropped.target`, whatever it is: a row
 -- of its own is `move_action`'s; a row of another list is `move { keys, target = its key, into = { list, key }, copy }`,
 -- and anything else on the page that takes a drop is `move { keys, target = its name, copy }`, which the page marked and
@@ -197,9 +207,14 @@ local function dropped_on(u, id, props, state, dropped, event, part_name)
 		end
 		return move_action(props, state, source.key, target.key, event)
 	end
+	-- A part of another component that is no row (a tab, a button) is not the page's to take a drop: only a name the page
+	-- made (`drop_target(name)`) is `target`.
+	if not takes_drop(u, dropped.target) then
+		return false
+	end
 	local mods = event and event.mods or {}
 	local action = { kind = "move", keys = dragged_keys(props, state, source.key), target = dropped.target, copy = mods.alt == true }
-	if target ~= nil and (target.part == "row" or target.part == "tile") then
+	if target ~= nil then
 		action.target = target.key
 		action.into = { list = page_name(u, target.mount), key = target.key }
 	end
@@ -281,17 +296,14 @@ end
 
 -- What the pointer drags where it is a drag of rows of lists (a list, tiles, a tree) that has `drag` or `drop`: the set of
 -- the keys dragged and the keys in the list's order, nil where the rows are not this list's, and the drag itself (`Ui:dragging`),
--- nil where nothing is dragged or what is dragged is no row of a list (a list draws and takes only what lists drag).
+-- nil where nothing is dragged (a drag of the page's own element is drawn on the rows that take it, as a list's is).
 local function dragged_of(u, id, props, state, part_name)
 	local dragging = (props.drag or props.drop) and u.pointer:dragging() or nil
 	if dragging == nil then
 		return nil, nil, nil
 	end
 	local from = u:drag_of()
-	if from == nil or not from.list then
-		return nil, nil, nil
-	end
-	if not props.drag or from.mount ~= id or from.part ~= part_name then
+	if from == nil or not from.list or not props.drag or from.mount ~= id or from.part ~= part_name then
 		return nil, dragging, nil
 	end
 	local keys = dragged_keys(props, state, from.key)
@@ -381,8 +393,11 @@ local function drag_card(u, props, keys, at, copy)
 	local left, right, top, bottom = nil, nil, nil, nil
 	if at.x + CARD_OFFSET + CARD_NARROWEST > u.size.w then
 		right = u.size.w - at.x + CARD_OFFSET
+		card:max_w(math.min(CARD_WIDEST, at.x - CARD_OFFSET))
 	else
 		left = at.x + CARD_OFFSET
+		-- A long name fades where the page ends, not past it.
+		card:max_w(math.min(CARD_WIDEST, u.size.w - left))
 	end
 	if at.y + CARD_OFFSET + CARD_HEIGHT > u.size.h then
 		bottom = u.size.h - at.y + CARD_OFFSET
@@ -395,34 +410,52 @@ end
 -- How near the edge of its box the pointer makes a list go by itself, points, and how fast at the edge, points a second.
 local EDGE_BAND, EDGE_SPEED = 36, 480
 
--- How fast (points a second, up negative) the list `id` is to scroll for a drag at `at`: the nearer the edge, the faster; at
--- an edge or past it (as far again as the band) the fastest; nothing where the pointer is not across the list.
+-- How fast (points a second, up negative) the list `id` is to scroll for a drag at `at`: the nearer the edge of its
+-- box, the faster, to the fastest at the edge; nothing where the pointer is not across the list and inside it.
 local function edge_speed(id, at)
 	local box = layout.bounds(id)
 	if box == nil or at.x < box.x or at.x > box.x + box.w then
 		return 0
 	end
 	local above, below = at.y - box.y, box.y + box.h - at.y
-	if above <= below and above < EDGE_BAND and above > -EDGE_BAND then
+	if above < 0 or below < 0 then
+		return 0
+	elseif above <= below and above < EDGE_BAND then
 		return -EDGE_SPEED * math.min((EDGE_BAND - above) / EDGE_BAND, 1)
-	elseif below < above and below < EDGE_BAND and below > -EDGE_BAND then
+	elseif below < above and below < EDGE_BAND then
 		return EDGE_SPEED * math.min((EDGE_BAND - below) / EDGE_BAND, 1)
 	end
 	return 0
 end
 
--- Whether the render is to ask for frames: rows are dragged and the pointer is at an edge of the list `id`, which goes by
--- as the time does and not as the pointer moves.
-local function edge_wants_frames(id, dragging)
-	return dragging ~= nil and edge_speed(id, dragging.at) ~= 0
+-- How fast the list `id` goes by itself for the drag that is held: only where rows of a list are dragged and the pointer
+-- is over the page (the system's drag has it once it left), at an edge of the list, and where the list can go that way.
+-- The render asks for frames for as long as it is not nothing: the list goes by as the time does and not as the pointer moves.
+local function edge_pace(u, id, props)
+	local dragging = (props.drag or props.drop) and u.pointer:dragging() or nil
+	if dragging == nil or not over_page(u, dragging.at) then
+		return 0
+	end
+	local from = u:drag_of()
+	if from == nil or not from.list then
+		return 0
+	end
+	local speed = edge_speed(id, dragging.at)
+	local extent = speed ~= 0 and layout.scroll_extent(id) or nil
+	if extent == nil then
+		return 0
+	end
+	local offset = layout.scroll_offset(id)
+	if (speed < 0 and offset <= 0.5) or (speed > 0 and offset >= extent.max_offset - 0.5) then
+		return 0
+	end
+	return speed
 end
 
 -- The list `id` goes by itself while the pointer holds rows of a list at its edge: by the time since it last did (`state.edge_at`
--- is when), so that it is the clock that moves it. Whether the pointer is at an edge.
+-- is when), so that it is the clock that moves it. Whether it is going.
 local function edge_scroll(u, id, props, state)
-	local dragging = (props.drag or props.drop) and u.pointer:dragging() or nil
-	local from = dragging ~= nil and u:drag_of() or nil
-	local speed = from ~= nil and from.list and edge_speed(id, dragging.at) or 0
+	local speed = edge_pace(u, id, props)
 	if speed == 0 then
 		state.edge_at = nil
 		return false
@@ -724,7 +757,7 @@ local List = core.component("list", {
 		if drag_keys ~= nil and over_page(u, dragging.at) then
 			u:drag_card(drag_card(u, props, drag_keys, dragging.at, u.mods.alt == true))
 		end
-		if edge_wants_frames(id, dragging) then
+		if edge_pace(u, id, props) ~= 0 then
 			u:animate()
 		end
 		local box = pencere.div():id(id):grow(1):min_h(0):scroll():scrollbar_width(props.scrollbar or "auto"):role(props.container_role or "listbox"):fallback_name(props.container_name or "List")
@@ -865,11 +898,11 @@ local List = core.component("list", {
 	drop = function(u, id, props, state, dropped, event)
 		return dropped_on(u, id, props, state, dropped, event, "row")
 	end,
-	dragging = function(_, _, props, _, drag)
+	dragging = function(u, _, props, _, drag)
 		if not props.drag then
 			return nil
 		end
-		return drag.target ~= nil and "grabbing" or "not_allowed"
+		return takes_drop(u, drag.target) and "grabbing" or "not_allowed"
 	end,
 	reveal = function(u, id, props, state, part, key, event)
 		-- The row `index` (from 1) of this list, as the whole list numbers them: scrolled into view, so
@@ -1108,7 +1141,7 @@ local Tiles = core.component("tiles", {
 		if drag_keys ~= nil and over_page(u, dragging.at) then
 			u:drag_card(drag_card(u, props, drag_keys, dragging.at, u.mods.alt == true))
 		end
-		if edge_wants_frames(id, dragging) then
+		if edge_pace(u, id, props) ~= 0 then
 			u:animate()
 		end
 		local count = count_of(props)
@@ -1192,11 +1225,11 @@ local Tiles = core.component("tiles", {
 	drop = function(u, id, props, state, dropped, event)
 		return dropped_on(u, id, props, state, dropped, event, "tile")
 	end,
-	dragging = function(_, _, props, _, drag)
+	dragging = function(u, _, props, _, drag)
 		if not props.drag then
 			return nil
 		end
-		return drag.target ~= nil and "grabbing" or "not_allowed"
+		return takes_drop(u, drag.target) and "grabbing" or "not_allowed"
 	end,
 	reveal = function(u, id, props, state, part, key, event)
 		local index = event.index

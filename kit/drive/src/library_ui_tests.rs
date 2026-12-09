@@ -8345,11 +8345,69 @@ fn a_list_goes_by_itself_while_a_drag_is_held_at_its_bottom_edge_and_stops_where
         "{} from {held}",
         offset(&page)
     );
+    // Where the pointer has left the page (the system took the drag) the list stays where it is.
+    page.move_to(Point::new(start.x, list.y + list.h - 4.0))?;
+    page.advance(0.2)?;
+    page.pointer(pencere_view::Input::Leave)?;
+    let left = offset(&page);
+    page.advance(0.5)?;
+    assert_eq!(
+        offset(&page),
+        left,
+        "a pointer that left the page does not scroll the list"
+    );
     page.let_go()?;
     // And a list that no drag is held in does not go by itself.
     let at_rest = offset(&page);
     page.advance(0.5)?;
     assert_eq!(offset(&page), at_rest);
+    Ok(())
+}
+
+const DRAG_TABS: &str = r#"
+S.items = {
+    { key = "a", title = "Alpha" },
+    { key = "b", title = "A name of a row that is much too long to fit on a card that is cut where the page ends and not past it" },
+}
+S.state = { cursor = nil, marks = {} }
+S.said = "nothing moved"
+view = function(u)
+    return pencere.div():size_full():col():gap(8)
+        :child(u:tabs("tabs", { items = { { key = "x", title = "One" }, { key = "y", title = "Two" } }, active = "x", reorder = true }))
+        :child(u:list("results", { items = S.items, state = S.state, height = 24, drag = true }))
+        :child(pencere.text(S.said))
+end
+on_action = function(act)
+    if act.kind == "move" then
+        S.said = "moved " .. table.concat(act.keys, ",") .. " to " .. tostring(act.target)
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_part_of_another_component_that_is_no_row_takes_nothing_of_a_list_and_a_long_card_is_cut_where_the_page_ends()
+-> Result<(), Error> {
+    use pencere_view::Cursor;
+    let mut page = open(DRAG_TABS)?;
+    // The reorder tabs are drop targets of their own, and not the page's: the drag is not allowed over one.
+    page.hold_drag("results/row/a", "tabs/tab/y")?;
+    assert_eq!(page.cursor(), Some(Cursor::NotAllowed));
+    page.let_go()?;
+    assert!(page.says("nothing moved"), "{:?}", page.words());
+    // A card that is long keeps to the room right of the pointer: where the page ends the words fade.
+    let list = page.bounds("results").expect("the list");
+    let start = point_of(&page, "results/row/b");
+    page.hold_drag_between(
+        start,
+        pencere_view::Point::new(list.x + list.w - 120.0, start.y + 40.0),
+    )?;
+    let card = page.bounds("drag-card").expect("the card");
+    assert!(
+        card.x + card.w <= list.x + list.w + 8.5,
+        "the card stays in the page: {card:?} of {list:?}"
+    );
+    page.let_go()?;
     Ok(())
 }
 

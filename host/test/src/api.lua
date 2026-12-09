@@ -998,7 +998,7 @@ for _, name in ipairs({
 	-- to `x2`, `y2` in eight steps, and does not let go: the page is as it is while a hand holds a drag (the card
 	-- that goes with the pointer, the rows that are dragged faint, the pointer's shape). `page:move_to(x, y)` goes
 	-- on, `page:let_go()` puts it down where the pointer is, `page:press("escape")` gives it up; `page:hold("alt")`
-	-- before a move holds alt through it.
+	-- once it is held is alt held while it goes (the press lets go of the modifiers held before it).
 	"hold_drag_between",
 	-- page:let_go(): the person lets go of the left button where the pointer is (a drag held by
 	-- `hold_drag_between` or `locator:hold_drag_to` is put down there; the modifiers held stay).
