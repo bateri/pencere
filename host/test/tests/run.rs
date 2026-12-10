@@ -3206,7 +3206,7 @@ end)
 }
 
 /// A page with three commands: the key of `?` with ⌘, a bare `[`, and (on request) `cmd+[`.
-const KEYS_PAGE: &str = r#"local count = 0
+const LAYOUT_KEYS_PAGE: &str = r#"local count = 0
 return {
 	render = function()
 		local root = pencere.div():id("area"):size(300, 100):child(pencere.text("count " .. count))
@@ -3228,7 +3228,7 @@ return {
 #[ignore = "heavy: opens pages, which compiles the interpreter"]
 fn a_test_presses_keys_on_the_layout_it_names_and_the_page_is_told_the_keys_of_that_layout() {
     let app = App::new("layouts", &[]);
-    app.write("src/view/page.lua", KEYS_PAGE);
+    app.write("src/view/page.lua", LAYOUT_KEYS_PAGE);
     app.write(
         "test/layout_test.lua",
         r#"local test = require("pencere.test")
