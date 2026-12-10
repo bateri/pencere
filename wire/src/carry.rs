@@ -27,7 +27,7 @@ pub fn is_carriable(words: &str) -> bool {
 /// breaks them where no key does: the separators of lines and paragraphs, the byte order mark, and
 /// the embeddings, overrides and isolates of the direction of text (U+202A to U+202E, U+2066 to
 /// U+2069).
-fn is_unseen(c: char) -> bool {
+pub(crate) fn is_unseen(c: char) -> bool {
     matches!(c, '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 

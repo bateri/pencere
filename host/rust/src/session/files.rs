@@ -21,6 +21,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use super::folders::{Folder, Making};
 use super::staging::Transfer;
 use super::{Action, Phase, Session, ViewKind};
 use crate::base64;
@@ -190,6 +191,8 @@ pub(super) enum Use {
     Read { size: u64 },
     /// A place the person chose to save in, which the program writes to.
     Save,
+    /// A folder the person let a drag go on, which the program makes the entries of (§8.12).
+    Folder,
 }
 
 /// Where a place to save stands.
@@ -213,6 +216,8 @@ pub(super) enum Saving {
 pub(super) struct Handle {
     pub(super) usage: Use,
     pub(super) saving: Saving,
+    /// The folder a place to save in is a file of (§8.12), by its handle; none for the others.
+    pub(super) parent: Option<String>,
 }
 
 /// An `attach` whose files are on their way.
@@ -237,11 +242,15 @@ pub(super) struct Files {
     pub(super) handles: HashMap<String, Handle>,
     /// The `stage`s and `fetch`es out (§8.11), at most [`MAX_OPEN_TRANSFERS`].
     pub(super) transfers: Vec<Transfer>,
+    /// The folders the program writes trees into, by handle (§8.12).
+    pub(super) folders: HashMap<String, Folder>,
+    /// The `make`s the terminal has not answered.
+    pub(super) makes: Vec<Making>,
     /// The `read`s out, by id, with the length each asked for.
     reads: Vec<(u32, u64)>,
     /// The `write`s whose result the terminal has not given, by id, with their handle and
     /// whether each is the last of its file.
-    writes: Vec<(u32, String, bool)>,
+    pub(super) writes: Vec<(u32, String, bool)>,
     /// The panel that is open, by its id.
     panel: Option<u32>,
 }
@@ -258,6 +267,8 @@ impl Files {
             pending: Vec::new(),
             handles: HashMap::new(),
             transfers: Vec::new(),
+            folders: HashMap::new(),
+            makes: Vec::new(),
             reads: Vec::new(),
             writes: Vec::new(),
             panel: None,
@@ -554,6 +565,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
                     next: 0,
                     written: false,
                 },
+                parent: None,
             },
         );
         Some(handle)
@@ -574,6 +586,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
                     next: 0,
                     written: false,
                 },
+                parent: None,
             },
         );
         Some(handle)
@@ -618,7 +631,20 @@ impl<S: Store, E: Entropy> Session<S, E> {
     /// with [`Session::fetched`], and the program is told it was cancelled); a file that was
     /// written to its end, a place that failed and a handle that is not a place to save in are left
     /// as they are.
+    ///
+    /// The place of a **folder** ([`Session::grant_dropped_folder`]) is given up the same way: every
+    /// place under it is given up, the tree built so far is thrown away ([`Action::AbortFolder`]),
+    /// and what the program sends for the folder after this is refused (`handle`); a `finish` that
+    /// was out is answered `cancelled`.
     pub fn abandon_save(&mut self, handle: &str) {
+        if self
+            .files()
+            .and_then(|files| files.handles.get(handle))
+            .is_some_and(|h| h.usage == Use::Folder)
+        {
+            self.give_up_folder(handle);
+            return;
+        }
         let Some(h) = self
             .files_mut()
             .and_then(|files| files.handles.get_mut(handle))
@@ -811,14 +837,42 @@ impl<S: Store, E: Entropy> Session<S, E> {
             .handles
             .get(&handle)
             .is_some_and(|h| matches!(h.saving, Saving::Failed | Saving::GivenUp));
+        let parent = files.handles.get(&handle).and_then(|h| h.parent.clone());
         match result {
             Err(_) if failed => {}
             Err(error) => {
                 self.save_failed(&handle);
                 self.wrote(write, Some(error.code()));
+                // A disk with no room stops the folder, not only its file (§8.12).
+                if error == FileError::Space
+                    && let Some(folder) = &parent
+                {
+                    self.stop_folder(folder, "space");
+                }
             }
-            Ok(()) if end && !failed => self.wrote(write, None),
+            Ok(()) if end && !failed => {
+                self.wrote(write, None);
+                self.forget_place(&handle);
+            }
             Ok(()) => {}
+        }
+        // A folder the program has finished waits for the writes that are out.
+        if let Some(folder) = &parent {
+            self.pump_folder(folder);
+        }
+    }
+
+    /// A place made for a file of a folder that has been written to its end is nothing the session
+    /// holds any more (what is sent for it is answered `handle`, as for any handle it does not
+    /// know): a folder of many files does not keep a handle for each.
+    pub(super) fn forget_place(&mut self, handle: &str) {
+        if let Some(files) = self.files_mut()
+            && files
+                .handles
+                .get(handle)
+                .is_some_and(|h| h.parent.is_some() && h.saving == Saving::Ended)
+        {
+            files.handles.remove(handle);
         }
     }
 

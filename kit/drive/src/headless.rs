@@ -385,6 +385,10 @@ pub struct Delivery {
     pub name: String,
     /// Where the file will be: the name, in the folder the test gave.
     pub path: PathBuf,
+    /// It is a folder (the page said `folder = true`), whose tree the program writes into the place
+    /// ([`Headless::deliver`]): it is built beside `path` and has its name there when the program
+    /// says it is whole, never in place of what is there.
+    pub folder: bool,
 }
 
 /// `name` in `directory`, or the name with ` 2`, ` 3`, … before its extension where a file of that
@@ -1861,7 +1865,9 @@ impl<P: Peer> Headless<P> {
     /// never a path the host writes to) and another name where a file of that name is already there
     /// (the host replaces none), and the page is told ([`Page::delivering`]) the handle and the
     /// name. Asked for again, the file has the new place and the first is taken back. What the program then writes by the handle (`files.send`) is written there, and the
-    /// file has its name once the last piece has. `None` where nothing is left of the name to give
+    /// file has its name once the last piece has. Where the entry is a folder the place is a folder's
+    /// ([`Delivery::folder`], specification §8.12): the program writes its tree by the handle
+    /// (`files.send_folder`), and the folder has its name when the program says it is whole. `None` where nothing is left of the name to give
     /// the file: the page is told that file will not be written.
     ///
     /// The page may be told after [`Headless::finish_carry`], as an application asks once the drag
@@ -1876,7 +1882,7 @@ impl<P: Peer> Headless<P> {
         index: usize,
         directory: &Path,
     ) -> Result<Option<Delivery>, Error> {
-        let (id, name) = self.carried_file(carry, index)?;
+        let (id, name, folder) = self.carried_file(carry, index)?;
         // Asked for again, the file has the place it is given now: the one before is taken back.
         if let Some((before, _)) = self.seen.deliveries.remove(&(carry, index)) {
             self.peer.displace(&before);
@@ -1893,10 +1899,16 @@ impl<P: Peer> Headless<P> {
                 handle: self.beside.handle(),
                 path: directory.join(&name),
                 name,
+                folder,
             }
         });
         if let Some(delivery) = &delivery {
-            self.peer.place(&delivery.handle, delivery.path.clone());
+            if folder {
+                self.peer
+                    .place_folder(&delivery.handle, delivery.path.clone());
+            } else {
+                self.peer.place(&delivery.handle, delivery.path.clone());
+            }
             self.seen.deliveries.insert(
                 (carry, index),
                 (delivery.handle.clone(), delivery.path.clone()),
@@ -1921,7 +1933,7 @@ impl<P: Peer> Headless<P> {
     ///
     /// [`Error::NoCarriedFile`] where no such drag or file is, and as [`Headless::settle`].
     pub fn give_up_delivery(&mut self, carry: usize, index: usize) -> Result<(), Error> {
-        let (id, _) = self.carried_file(carry, index)?;
+        let (id, _, _) = self.carried_file(carry, index)?;
         if let Some((handle, _)) = self.seen.deliveries.remove(&(carry, index)) {
             self.peer.displace(&handle);
         }
@@ -1929,8 +1941,9 @@ impl<P: Peer> Headless<P> {
         self.settle()
     }
 
-    /// The element and the name of the `index`th file the `carry`th drag out of the view said.
-    fn carried_file(&self, carry: usize, index: usize) -> Result<(Id, String), Error> {
+    /// The element, the name and whether it is a folder, of the `index`th file the `carry`th drag
+    /// out of the view said.
+    fn carried_file(&self, carry: usize, index: usize) -> Result<(Id, String, bool), Error> {
         self.seen
             .carries
             .get(carry)
@@ -1938,7 +1951,7 @@ impl<P: Peer> Headless<P> {
                 out.carry
                     .files
                     .get(index)
-                    .map(|file| (out.id, file.name.clone()))
+                    .map(|file| (out.id, file.name.clone(), file.folder))
             })
             .ok_or(Error::NoCarriedFile { carry, index })
     }

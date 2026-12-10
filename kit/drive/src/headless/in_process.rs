@@ -9,6 +9,10 @@ use std::process::{Command, ExitStatus};
 use std::time::{Duration, Instant};
 
 use pencere::{Conversation, Host, Lent, Options, Said, Take, Writing};
+
+mod folders;
+
+use folders::FolderPlace;
 use pencere_wire::json;
 use pencere_wire::messages::{MAX_BYTES, Message};
 
@@ -61,6 +65,16 @@ pub struct InProcess {
     fresh: bool,
     /// The places the host made for the program to write a file to, by handle ([`Peer::place`]).
     places: HashMap<String, Place>,
+    /// The places the host made of folders the program writes a tree into, by handle
+    /// ([`Peer::place_folder`], specification §8.12).
+    folders: HashMap<String, FolderPlace>,
+    /// The folder each place of a file of a folder belongs to, by the file's handle.
+    children: HashMap<String, String>,
+    /// The handles of folders that were given up, by the person or the program: a `finish` for one is
+    /// answered `cancelled`.
+    given_up: HashSet<String>,
+    /// How many places of files of folders were made: their handles are numbered.
+    files_made: u64,
     /// The handles of places that are over, written to the end, failed or taken back: a piece for
     /// one is refused (`handle`), where a piece for a handle the host never made a place of is
     /// nobody's (the program is told no view that has files runs).
@@ -161,6 +175,10 @@ impl InProcess {
             ended: false,
             fresh: true,
             places: HashMap::new(),
+            folders: HashMap::new(),
+            children: HashMap::new(),
+            given_up: HashSet::new(),
+            files_made: 0,
             spent: HashSet::new(),
         }
     }
@@ -274,6 +292,10 @@ impl InProcess {
                 // is one, refused where there is none (a piece the host does not hold is dropped,
                 // and the program is told that no view holds files).
                 Said::Write(piece) => self.write(piece),
+                // The tree of a folder the program writes: made entry by entry, and given its name
+                // when the program says it is whole (§8.12).
+                Said::Make(making) => self.make(making),
+                Said::Finish(finishing) => self.finish(finishing),
                 // What a later version of the library says, which this one does not know.
                 _ => {}
             }
@@ -300,6 +322,7 @@ impl InProcess {
                 if end {
                     self.places.remove(piece.handle());
                     self.spent.insert(piece.handle().to_owned());
+                    self.child_over(piece.handle());
                 }
                 piece.written();
             }
@@ -307,6 +330,7 @@ impl InProcess {
                 place.discard();
                 self.places.remove(piece.handle());
                 self.spent.insert(piece.handle().to_owned());
+                self.child_over(piece.handle());
                 piece.refused(code);
             }
         }
@@ -321,6 +345,7 @@ impl InProcess {
             place.discard();
             self.spent.insert(handle);
         }
+        self.end_folders();
         self.owed.clear();
         self.fresh = true;
         self.over.get_or_insert(why);
@@ -410,10 +435,18 @@ impl Peer for InProcess {
             .insert(handle.to_owned(), Place::new(handle, target));
     }
 
+    fn place_folder(&mut self, handle: &str, target: PathBuf) {
+        InProcess::place_folder(self, handle, target);
+    }
+
     fn displace(&mut self, handle: &str) {
+        if self.displace_folder(handle) {
+            return;
+        }
         if let Some(place) = self.places.remove(handle) {
             place.discard();
             self.spent.insert(handle.to_owned());
+            self.child_over(handle);
         }
     }
 }
@@ -752,5 +785,273 @@ mod tests {
                 .closed()
                 .is_some_and(|why| why.contains("an earlier page's"))
         );
+    }
+
+    /// What the control gets back for what it asks of the program's terminal, the test waiting for
+    /// the answer as the program's own thread does.
+    fn asked<T: Send + 'static>(
+        program: &mut InProcess,
+        ask: impl FnOnce() -> T + Send + 'static,
+    ) -> T {
+        let asking = thread::spawn(ask);
+        let began = Instant::now();
+        while !asking.is_finished() {
+            assert!(
+                began.elapsed() < Duration::from_secs(20),
+                "it never answered"
+            );
+            program.wait(Duration::from_millis(50));
+        }
+        asking.join().expect("a thread")
+    }
+
+    /// An entry made by the control, and what the terminal answered.
+    fn made(
+        program: &mut InProcess,
+        control: &ViewControl,
+        handle: &str,
+        path: &str,
+        entry: pencere::Entry<'static>,
+    ) -> Result<Option<String>, pencere::FileError> {
+        let (control, handle, path) = (control.clone(), handle.to_owned(), path.to_owned());
+        asked(program, move || control.make(&handle, &path, entry))
+    }
+
+    /// A folder is built beside its place where nobody looks and has its name in one step when the
+    /// program says it is whole; the folders on the way to an entry are made, a link is made as one,
+    /// and the place is spent with the folder.
+    #[test]
+    fn a_folder_the_program_writes_is_built_where_nobody_looks_and_has_its_name_when_it_is_finished()
+     {
+        let into = Folder::new("tree");
+        let control = ViewControl::new();
+        let mut program = InProcess::new(Options::new().control(control.clone()));
+        program.opened();
+        program.place_folder("h", into.0.join("photos"));
+        assert!(matches!(
+            made(&mut program, &control, "h", "src", pencere::Entry::Folder),
+            Ok(None)
+        ));
+        let a = made(
+            &mut program,
+            &control,
+            "h",
+            "src/a.txt",
+            pencere::Entry::File,
+        )
+        .expect("made")
+        .expect("a handle");
+        assert!(written(&mut program, &control, &a, 0, b"hi", true).is_ok());
+        // The folders on the way are made as they are asked for.
+        let b = made(
+            &mut program,
+            &control,
+            "h",
+            "x/y/b.txt",
+            pencere::Entry::File,
+        )
+        .expect("made")
+        .expect("a handle");
+        assert!(written(&mut program, &control, &b, 0, b"", true).is_ok());
+        let link = pencere::Entry::Link { target: "a.txt" };
+        assert!(matches!(
+            made(&mut program, &control, "h", "src/current", link),
+            Ok(None)
+        ));
+        assert_eq!(into.names(), [".photos.h.pencere-part"], "only the part");
+        let finished = {
+            let control = control.clone();
+            asked(&mut program, move || control.finish("h", false))
+        };
+        assert!(finished.is_ok(), "{finished:?}");
+        assert_eq!(into.names(), ["photos"], "no part is left");
+        let photos = into.0.join("photos");
+        assert_eq!(std::fs::read(photos.join("src/a.txt")).expect("a"), b"hi");
+        assert_eq!(std::fs::read(photos.join("x/y/b.txt")).expect("b"), b"");
+        assert_eq!(
+            std::fs::read_link(photos.join("src/current")).expect("a link"),
+            std::path::Path::new("a.txt")
+        );
+        // The place is spent with the folder.
+        assert!(matches!(
+            made(&mut program, &control, "h", "z", pencere::Entry::Folder),
+            Err(pencere::FileError::Refused(code)) if code == "handle"
+        ));
+        let again = {
+            let control = control.clone();
+            asked(&mut program, move || control.finish("h", false))
+        };
+        assert!(matches!(again, Err(pencere::FileError::Refused(code)) if code == "handle"));
+    }
+
+    /// What the session of a real host refuses the program is refused here, by the same codes: a path
+    /// that breaks the rule is never cleaned, nothing is made beneath a link, no more than the places
+    /// of eight files are open, and what is not the place of a folder is no folder's.
+    #[test]
+    fn a_folder_refuses_a_path_that_breaks_the_rule_what_is_beneath_a_link_and_a_ninth_open_file() {
+        let into = Folder::new("refusals");
+        let control = ViewControl::new();
+        let mut program = InProcess::new(Options::new().control(control.clone()));
+        program.opened();
+        program.place_folder("h", into.0.join("photos"));
+        let code = |result: Result<Option<String>, pencere::FileError>| match result {
+            Err(pencere::FileError::Refused(code)) => code,
+            other => format!("{other:?}"),
+        };
+        for path in [
+            "../x",
+            "/x",
+            "a//b",
+            "a/",
+            ".",
+            "a/./b",
+            "a\\b",
+            "a\nb",
+            &"p/".repeat(600),
+        ] {
+            let result = made(&mut program, &control, "h", path, pencere::Entry::File);
+            assert_eq!(code(result), "path", "{path:?}");
+        }
+        let empty = pencere::Entry::Link { target: "" };
+        let result = made(&mut program, &control, "h", "l", empty);
+        assert_eq!(code(result), "path", "a link has a target");
+        // A part with a dot is a name like any other.
+        assert!(made(&mut program, &control, "h", ".git", pencere::Entry::Folder).is_ok());
+        // Nothing is made beneath a link, by the path the program made it with.
+        let link = pencere::Entry::Link { target: "/etc" };
+        assert!(made(&mut program, &control, "h", "etc", link).is_ok());
+        for path in ["etc/passwd", "etc/a/b"] {
+            let result = made(&mut program, &control, "h", path, pencere::Entry::File);
+            assert_eq!(code(result), "link", "{path}");
+        }
+        assert_eq!(
+            code(made(
+                &mut program,
+                &control,
+                "h",
+                "etc/d",
+                pencere::Entry::Folder
+            )),
+            "link"
+        );
+        // Eight files are open at most; giving one up frees a place.
+        let mut open = Vec::new();
+        for number in 0..8 {
+            let path = format!("f{number}");
+            open.push(
+                made(&mut program, &control, "h", &path, pencere::Entry::File)
+                    .expect("made")
+                    .expect("a handle"),
+            );
+        }
+        let result = made(&mut program, &control, "h", "f8", pencere::Entry::File);
+        assert_eq!(code(result), "busy");
+        let given_up = {
+            let (control, handle) = (control.clone(), open[3].clone());
+            asked(&mut program, move || control.finish(&handle, true))
+        };
+        assert!(given_up.is_ok(), "{given_up:?}");
+        assert!(
+            matches!(
+                written(&mut program, &control, &open[3], 0, b"x", true),
+                Err(pencere::FileError::Refused(code)) if code == "handle"
+            ),
+            "a place given up is spent"
+        );
+        assert!(made(&mut program, &control, "h", "f8", pencere::Entry::File).is_ok());
+        // The place of a file is no folder's, and a handle that is nothing's is none.
+        for handle in [&open[0], "nobody"] {
+            let result = made(&mut program, &control, handle, "x", pencere::Entry::File);
+            assert_eq!(code(result), "handle", "{handle}");
+        }
+        // A folder finished while a file is not ended does not have it: the file's place is spent.
+        let finished = {
+            let control = control.clone();
+            asked(&mut program, move || control.finish("h", false))
+        };
+        assert!(finished.is_ok(), "{finished:?}");
+        assert!(
+            matches!(
+                written(&mut program, &control, &open[0], 0, b"x", true),
+                Err(pencere::FileError::Refused(code)) if code == "handle"
+            ),
+            "a file not ended is not part of the folder"
+        );
+        let photos = into.0.join("photos");
+        assert!(photos.join(".git").is_dir());
+        assert!(photos.join("etc").is_symlink());
+        assert!(
+            !photos.join("f0").exists(),
+            "{:?}",
+            std::fs::read_dir(&photos).map(|d| d.count())
+        );
+        assert_eq!(into.names(), ["photos"]);
+    }
+
+    /// A folder given up (by the program, by the person who takes the place back, or by the view that
+    /// ends) leaves nothing, a `finish` for one is `cancelled` as the session of a real host says it,
+    /// and a folder whose name was taken meanwhile is not put in place of what is there.
+    #[test]
+    fn a_folder_given_up_leaves_nothing_and_one_whose_name_was_taken_does_not_replace_it() {
+        let into = Folder::new("given-up");
+        let control = ViewControl::new();
+        let mut program = InProcess::new(Options::new().control(control.clone()));
+        program.opened();
+        let finish = |program: &mut InProcess, cancel: bool| {
+            let control = control.clone();
+            asked(program, move || control.finish("h", cancel))
+        };
+        let is = |result: Result<(), pencere::FileError>, want: &str| {
+            assert!(
+                matches!(&result, Err(pencere::FileError::Refused(code)) if code == want),
+                "{result:?} is not {want}"
+            );
+        };
+        // By the program: no failure.
+        program.place_folder("h", into.0.join("photos"));
+        let a = made(&mut program, &control, "h", "a", pencere::Entry::File)
+            .expect("made")
+            .expect("a handle");
+        assert!(written(&mut program, &control, &a, 0, b"x", false).is_ok());
+        assert!(finish(&mut program, true).is_ok());
+        assert!(into.names().is_empty(), "{:?}", into.names());
+        is(finish(&mut program, false), "cancelled");
+        assert!(matches!(
+            written(&mut program, &control, &a, 1, b"x", true),
+            Err(pencere::FileError::Refused(code)) if code == "handle"
+        ));
+        // By the person.
+        program.place_folder("h", into.0.join("photos"));
+        let a = made(&mut program, &control, "h", "a", pencere::Entry::File)
+            .expect("made")
+            .expect("a handle");
+        assert!(written(&mut program, &control, &a, 0, b"x", false).is_ok());
+        program.displace("h");
+        assert!(into.names().is_empty(), "{:?}", into.names());
+        is(finish(&mut program, false), "cancelled");
+        assert!(matches!(
+            made(&mut program, &control, "h", "b", pencere::Entry::File),
+            Err(pencere::FileError::Refused(code)) if code == "handle"
+        ));
+        // The name was taken while the program wrote: what is there stays, the part goes.
+        program.place_folder("h", into.0.join("photos"));
+        assert!(made(&mut program, &control, "h", "a", pencere::Entry::Folder).is_ok());
+        std::fs::write(into.0.join("photos"), b"mine").expect("a file");
+        is(finish(&mut program, false), "io");
+        assert_eq!(into.names(), ["photos"], "no part is left");
+        assert_eq!(std::fs::read(into.0.join("photos")).expect("kept"), b"mine");
+        // By the view that ends.
+        std::fs::remove_file(into.0.join("photos")).expect("removed");
+        program.place_folder("h", into.0.join("photos"));
+        assert!(made(&mut program, &control, "h", "a", pencere::Entry::Folder).is_ok());
+        let reopened = {
+            let control = control.clone();
+            thread::spawn(move || control.reopen(None))
+        };
+        program.wait(Duration::from_secs(5));
+        assert!(matches!(reopened.join(), Ok(Ok(ReopenResult::Reopened))));
+        assert!(into.names().is_empty(), "{:?}", into.names());
+        program.opened();
+        is(finish(&mut program, false), "handle");
     }
 }

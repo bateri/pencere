@@ -23,6 +23,10 @@ pub(crate) const FEATURE_DISMISS: &str = "dismiss";
 /// cross through (§8.11).
 pub(crate) const FEATURE_STAGE: &str = "stage";
 
+/// A feature a terminal lists: it makes a place of a folder the person let a drag go on, for the
+/// program to write a tree into (§8.12).
+pub(crate) const FEATURE_FOLDER_WRITE: &str = "folder-write";
+
 /// Why a program ends (`bye.reason`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ByeReason {
@@ -221,6 +225,36 @@ pub(crate) fn unstage(id: u32) -> String {
         id: u32,
     }
     wire(&Unstage { id })
+}
+
+/// The payload of a `make` (§8.12): an entry of a folder's place, by its path inside the folder.
+/// `target` is a link's.
+pub(crate) fn make(handle: &str, path: &str, kind: &str, target: Option<&str>) -> String {
+    #[derive(Serialize)]
+    struct Make<'a> {
+        handle: &'a str,
+        path: &'a str,
+        kind: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        target: Option<&'a str>,
+    }
+    wire(&Make {
+        handle,
+        path,
+        kind,
+        target,
+    })
+}
+
+/// The payload of a `finish` (§8.12): the folder is whole, or (`cancel`) a place is given up.
+pub(crate) fn finish(handle: &str, cancel: bool) -> String {
+    #[derive(Serialize)]
+    struct Finish<'a> {
+        handle: &'a str,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        cancel: bool,
+    }
+    wire(&Finish { handle, cancel })
 }
 
 /// The payload of a `read` (§8.9).
@@ -617,6 +651,30 @@ pub(crate) fn wrote(payload: &str) -> Option<Option<String>> {
     Some(body.get("code").and_then(Value::as_str).map(str::to_owned))
 }
 
+/// What a terminal says of a `make` (§8.12): the handle of the place of a file's bytes, or nothing
+/// for a folder and a link, or the code it was refused with.
+pub(crate) fn made(payload: &str) -> Option<Result<Option<String>, String>> {
+    let body: Value = parsed(payload)?;
+    let body = body.as_object()?;
+    if let Some(code) = body.get("code") {
+        return code.as_str().map(|code| Err(code.to_owned()));
+    }
+    match body.get("handle") {
+        None => Some(Ok(None)),
+        Some(handle) => handle
+            .as_str()
+            .filter(|handle| pencere_wire::frame::is_handle(handle))
+            .map(|handle| Ok(Some(handle.to_owned()))),
+    }
+}
+
+/// What a terminal says of a `finish` (§8.12): none for a folder that has its name, or the code.
+pub(crate) fn finished(payload: &str) -> Option<Option<String>> {
+    let body: Value = parsed(payload)?;
+    let body = body.as_object()?;
+    Some(body.get("code").and_then(Value::as_str).map(str::to_owned))
+}
+
 /// Why a terminal ended or refused a view (`closed.reason`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ClosedReason {
@@ -798,6 +856,51 @@ mod tests {
         assert_eq!(stage(handle, 0), payload_of("to-host/stage.frame"));
         assert_eq!(fetch(handle, 11, 0), payload_of("to-host/fetch.frame"));
         assert_eq!(unstage(4), payload_of("to-host/unstage.frame"));
+    }
+
+    #[test]
+    fn the_make_and_the_finish_are_written_as_the_fixtures_are_and_their_answers_read() {
+        if fixtures().is_none() {
+            return;
+        }
+        let folder = "664de63fcac3e6e61bd577ba1ea4b4be";
+        assert_eq!(
+            make(folder, "src/main.rs", "file", None),
+            payload_of("to-host/make-file.frame")
+        );
+        assert_eq!(
+            make(folder, "src/assets", "folder", None),
+            payload_of("to-host/make-folder.frame")
+        );
+        assert_eq!(
+            make(folder, "src/current", "link", Some("main.rs")),
+            payload_of("to-host/make-link.frame")
+        );
+        assert_eq!(finish(folder, false), payload_of("to-host/finish.frame"));
+        assert_eq!(
+            finish("1e7e71436c138fc55bd1870bac4e1a32", true),
+            payload_of("to-host/finish-cancel.frame")
+        );
+        assert_eq!(
+            made(&payload_of("to-program/made-file.frame")),
+            Some(Ok(Some("1e7e71436c138fc55bd1870bac4e1a32".to_owned())))
+        );
+        assert_eq!(made(&payload_of("to-program/made.frame")), Some(Ok(None)));
+        assert_eq!(
+            made(&payload_of("to-program/made-error.frame")),
+            Some(Err("path".to_owned()))
+        );
+        // What is not a handle is not one, and a code that is not words is nothing.
+        assert_eq!(made(r#"{"handle":"nope"}"#), None);
+        assert_eq!(made(r#"{"code":3}"#), None);
+        assert_eq!(
+            finished(&payload_of("to-program/finished.frame")),
+            Some(None)
+        );
+        assert_eq!(
+            finished(&payload_of("to-program/finished-error.frame")),
+            Some(Some("space".to_owned()))
+        );
     }
 
     /// The three files of the bundle in the examples of the specification, byte for byte.
@@ -1133,6 +1236,9 @@ mod tests {
                             assert!(refused(&payload).is_some(), "{label}");
                         }
                         "wrote" => assert!(wrote(&payload).is_some(), "{label}"),
+                        // The answers about a folder the host builds (§8.12).
+                        "made" => assert!(made(&payload).is_some(), "{label}"),
+                        "finished" => assert!(finished(&payload).is_some(), "{label}"),
                         // The answers to a `stage` and a `fetch` (§8.11).
                         "staged" => assert!(transfer(&payload, "sent").is_some(), "{label}"),
                         "fetched" => assert!(transfer(&payload, "saved").is_some(), "{label}"),

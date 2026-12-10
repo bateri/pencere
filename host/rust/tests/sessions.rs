@@ -15,7 +15,8 @@ mod common;
 use pencere_host::bundle::Store;
 use pencere_host::sandbox::{Consent, Grant};
 use pencere_host::session::{
-    Action, FetchError, FileError, FileGrant, Observed, Session, Size, StageError, State,
+    Action, EntryError, FetchError, FileError, FileGrant, Observed, Session, Size, StageError,
+    State,
 };
 use pencere_host::take::Take;
 use pencere_host::token::Entropy;
@@ -99,6 +100,9 @@ fn name_of(action: &Action) -> Option<&'static str> {
         Action::ReadFile { .. } => Some("read-file"),
         Action::WriteFile { .. } => Some("write-file"),
         Action::AbortWrite { .. } => Some("abort-write"),
+        Action::MakeEntry { .. } => Some("make-entry"),
+        Action::FinishFolder { .. } => Some("finish-folder"),
+        Action::AbortFolder { .. } => Some("abort-folder"),
         Action::StageFile { .. } => Some("stage-file"),
         Action::FetchFile { .. } => Some("fetch-file"),
         Action::Unstage { .. } => Some("unstage"),
@@ -168,6 +172,32 @@ fn happen<S: Store, E: Entropy>(
         }
         "grant-save" => {
             let _ = host.grant_save();
+        }
+        // The person let a folder go on an application that took it, and the application asked
+        // for it (§8.12): the handle is the next value of the host's randomness.
+        "grant-dropped-folder" => {
+            let view = host.view_id().expect("a view that has files");
+            let _ = host.grant_dropped_folder(view, event["name"].as_str().unwrap());
+        }
+        // The person gave a place up (the application's own progress, closed).
+        "abandon" => host.abandon_save(event["handle"].as_str().unwrap()),
+        // What the terminal did for a `make` and a `finish` of a folder, by the id of the
+        // program's message.
+        "entry-made" => {
+            let make = event["make"].as_u64().unwrap() as u32;
+            let result = match event["error"].as_str() {
+                Some(code) => Err(entry_error(code)),
+                None => Ok(()),
+            };
+            host.entry_made(make, result);
+        }
+        "folder-finished" => {
+            let finish = event["finish"].as_u64().unwrap() as u32;
+            let result = match event["error"].as_str() {
+                Some(code) => Err(file_error(code)),
+                None => Ok(()),
+            };
+            host.folder_finished(finish, result);
         }
         // The host asks the program for a listener on its machine's loopback (§4.10).
         "probe" => {
@@ -255,6 +285,17 @@ fn fetch_error(code: &str, at: Option<u64>) -> FetchError {
     }
 }
 
+fn entry_error(code: &str) -> EntryError {
+    match code {
+        "exists" => EntryError::Exists,
+        "link" => EntryError::Link,
+        "kind" => EntryError::Unsupported,
+        "space" => EntryError::Space,
+        "io" => EntryError::Io,
+        other => panic!("an entry error called {other}"),
+    }
+}
+
 fn file_error(code: &str) -> FileError {
     match code {
         "gone" => FileError::Gone,
@@ -337,7 +378,7 @@ fn run(session: &Value, how: impl Fn(usize) -> Feed) {
 fn every_session_gives_the_bytes_the_fixtures_name() {
     let manifest = common::manifest();
     let sessions = manifest["session"].as_array().unwrap();
-    assert_eq!(sessions.len(), 45);
+    assert_eq!(sessions.len(), 53);
     for session in sessions {
         run(session, |_| Feed::Whole);
         run(session, |_| Feed::OneByOne);

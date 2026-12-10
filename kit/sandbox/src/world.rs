@@ -630,10 +630,17 @@ fn event_in(event: Event) -> wit::Event {
         Event::Delivering {
             carry,
             index,
+            entry,
             place,
         } => wit::Event::Delivering(wit::Delivering {
             carry: id_out(carry),
             index: u32::try_from(index).unwrap_or(u32::MAX),
+            entry: entry.map(|entry| wit::CarriedEntry {
+                name: entry.name,
+                size: entry.size,
+                type_: entry.media_type,
+                folder: entry.folder,
+            }),
             place: place.map(|place| wit::Saving {
                 handle: place.handle,
                 name: place.name,
@@ -2046,10 +2053,18 @@ fn carry_out(
                         .to_owned(),
                 ));
             }
+            // A folder has neither a size nor a type to say: its bytes are the program's, and a
+            // page that gives it some is not one.
+            if file.folder && (file.size != 0 || media_type.is_some()) {
+                return Err(Fault::Malformed(
+                    "a carried folder has no size and no type".to_owned(),
+                ));
+            }
             Ok(CarryFile {
                 name,
                 size: file.size,
                 media_type,
+                folder: file.folder,
             })
         })
         .collect::<Result<Vec<_>, Fault>>()?;
@@ -4053,14 +4068,24 @@ mod tests {
     /// A page whose one element, named 7, carries the text "x" and these files: each a name, a size
     /// and a type.
     fn carrying_files(files: &[(&str, u64, Option<&str>)]) -> wit::Frame {
+        let entries: Vec<(&str, u64, Option<&str>, bool)> = files
+            .iter()
+            .map(|(name, size, media_type)| (*name, *size, *media_type, false))
+            .collect();
+        carrying_entries(&entries)
+    }
+
+    /// The same, where an entry may be a folder (the last of its four).
+    fn carrying_entries(files: &[(&str, u64, Option<&str>, bool)]) -> wit::Frame {
         let mut lists = Lists::default();
         let words = lists.words("x");
         let made: Vec<wit::CarryFile> = files
             .iter()
-            .map(|(name, size, media_type)| wit::CarryFile {
+            .map(|(name, size, media_type, folder)| wit::CarryFile {
                 name: lists.words(name),
                 size: *size,
                 type_: media_type.map(|media_type| lists.words(media_type)),
+                folder: *folder,
             })
             .collect();
         let start = lists.carry_files.len() as u32;
@@ -4077,6 +4102,47 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_an_element_says_it_carries_is_a_name_with_no_size_and_no_type() {
+        let made = frame_out(
+            carrying_entries(&[("photos", 0, None, true), ("a.png", 12, None, false)]),
+            &ModuleLimits::default(),
+        )
+        .expect("a page");
+        let nodes = made.root.fold();
+        let files = &nodes[0].meta.carry.as_ref().expect("a carry").files;
+        assert_eq!(
+            files
+                .iter()
+                .map(|file| (file.name.as_str(), file.size, file.folder))
+                .collect::<Vec<_>>(),
+            [("photos", 0, true), ("a.png", 12, false)]
+        );
+        // A folder has neither a size nor a type to say, and its name is held to the rule of a
+        // file's.
+        for (why, frame) in [
+            (
+                "a folder of 12 bytes",
+                carrying_entries(&[("p", 12, None, true)]),
+            ),
+            (
+                "a folder with a type",
+                carrying_entries(&[("p", 0, Some("text/plain"), true)]),
+            ),
+            (
+                "a folder with a line break",
+                carrying_entries(&[("a\nb", 0, None, true)]),
+            ),
+        ] {
+            let result = frame_out(frame, &ModuleLimits::default());
+            assert!(
+                matches!(&result, Err(Fault::Malformed(_))),
+                "{why} was taken: {:?}",
+                result.map(|_| ())
+            );
+        }
+    }
+
+    #[test]
     fn the_files_an_element_says_it_carries_are_read_by_name_size_and_type() {
         let made = frame_out(
             carrying_files(&[("a.png", 12, Some("image/png")), ("b b.txt", 0, None)]),
@@ -4090,11 +4156,13 @@ mod tests {
                     name: "a.png".to_owned(),
                     size: 12,
                     media_type: Some("image/png".to_owned()),
+                    folder: false,
                 },
                 CarryFile {
                     name: "b b.txt".to_owned(),
                     size: 0,
                     media_type: None,
+                    folder: false,
                 },
             ]))
         );
@@ -4244,6 +4312,12 @@ mod tests {
             event_in(Event::Delivering {
                 carry: Id::new(7),
                 index: 1,
+                entry: Some(CarryFile {
+                    name: "a.txt".to_owned(),
+                    size: 3,
+                    media_type: None,
+                    folder: false,
+                }),
                 place: Some(pencere_view::Saving {
                     handle: "h".to_owned(),
                     name: "a.txt".to_owned(),
@@ -4252,6 +4326,11 @@ mod tests {
             wit::Event::Delivering(wit::Delivering {
                 carry: 7,
                 index: 1,
+                entry: Some(wit::CarriedEntry {
+                    size: 3,
+                    folder: false,
+                    ..
+                }),
                 place: Some(wit::Saving { .. }),
             })
         ));
@@ -4259,11 +4338,13 @@ mod tests {
             event_in(Event::Delivering {
                 carry: Id::new(7),
                 index: 0,
+                entry: None,
                 place: None,
             }),
             wit::Event::Delivering(wit::Delivering {
                 carry: 7,
                 index: 0,
+                entry: None,
                 place: None,
             })
         ));

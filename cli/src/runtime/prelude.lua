@@ -1501,6 +1501,28 @@ module.files = {
 			native.file_send(handle, from, options and options.progress, done)
 		end)
 	end,
+	send_folder = function(handle, from, options, ...)
+		limit("files.send_folder", 3, ...)
+		if options ~= nil then
+			check_options("files.send_folder", options)
+		end
+		-- Cancelling gives the folder up at the next file, as a `progress` answering `false` does.
+		local told, given_up = options and options.progress, false
+		local function progress(bytes)
+			if given_up then
+				return false
+			end
+			if told then
+				return told(bytes)
+			end
+		end
+		return moved("files.send_folder", function(done)
+			native.file_send_folder(handle, from, progress, done)
+		end, function(settled)
+			given_up = true
+			settled()
+		end)
+	end,
 	send_data = function(handle, bytes, ...)
 		limit("files.send_data", 2, ...)
 		return moved("files.send_data", function(done)

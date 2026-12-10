@@ -8,7 +8,9 @@
 use crate::edit::{Edited, EditorAsk, Found, Refusal, Selection};
 use crate::haptic::Haptic;
 use crate::sound::Ask as SoundAsk;
-use crate::{BrowserAsk, BrowserRefusal, BrowserState, Fill, Id, Phase, Point, Shortcut};
+use crate::{
+    BrowserAsk, BrowserRefusal, BrowserState, CarryFile, Fill, Id, Phase, Point, Shortcut,
+};
 
 /// A key the page reads. Letters, symbols and the space bar come as [`Key::Character`] — the
 /// character the key makes.
@@ -387,6 +389,11 @@ pub enum Event {
     Delivering {
         carry: Id,
         index: usize,
+        /// What the drag carried at `index`, as the page said it when the drag began: the
+        /// application asks by number, and the page takes this and not the number for the file or
+        /// folder that is delivered. None where the drag carried nothing there (and then `place`
+        /// is none too).
+        entry: Option<CarryFile>,
         place: Option<Saving>,
     },
     /// The host scrolled or zoomed these boxes (the wheel, the trackpad, a scroll bar, a pinch, or

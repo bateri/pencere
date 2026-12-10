@@ -77,6 +77,13 @@ pub enum Said {
     /// [`crate::ViewControl::write`]), and waits to hear it was written. The pieces of a handle come
     /// in order.
     Write(Writing),
+    /// The program makes an entry of the folder the person let go on (§8.12,
+    /// [`crate::ViewControl::make`]), and waits to hear it was made. The entries of a folder come in
+    /// the order the program makes them.
+    Make(Making),
+    /// The program ends the folder, or gives up a place in it (§8.12, [`crate::ViewControl::finish`]),
+    /// and waits to hear what came of it.
+    Finish(Finishing),
 }
 
 /// A piece of a file the person gave, which the program asks for in a [`Conversation`] by the file's
@@ -193,6 +200,137 @@ impl Writing {
 }
 
 impl Drop for Writing {
+    fn drop(&mut self) {
+        self.answer(Err(FileError::Unsupported));
+    }
+}
+
+/// What an entry of a folder is ([`Making::kind`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EntryKind {
+    /// A file: the holder says the handle of the place of its bytes ([`Making::made_file`]).
+    File,
+    /// A folder, empty or not.
+    Folder,
+    /// A link, to the [`Making::target`] as it is.
+    Link,
+}
+
+/// An entry of a folder the program makes in a [`Conversation`], by the folder's handle and the
+/// path inside it (§8.12): the holder makes it and says so with [`Making::made`], or with
+/// [`Making::made_file`] and the handle of the place for the bytes where it is a file, or says why
+/// it cannot with [`Making::refused`] (`handle`, `path`, `kind`, `link`, `exists`, `busy`, `space`,
+/// `io`). The path is the program's word and the holder holds it to the rule of the specification
+/// before it makes anything of it. Dropped without either, the program is told that no view holds
+/// files ([`FileError::Unsupported`]).
+#[derive(Debug)]
+pub struct Making {
+    folder: String,
+    path: String,
+    kind: EntryKind,
+    target: Option<String>,
+    reply: Option<SyncSender<Result<Option<String>, FileError>>>,
+}
+
+impl Making {
+    /// The handle of the folder's place, which the holder made when the person let go.
+    #[must_use]
+    pub fn folder(&self) -> &str {
+        &self.folder
+    }
+
+    /// Where in the folder the entry is: parts joined with `/`, as the program said it.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// What the entry is.
+    #[must_use]
+    pub fn kind(&self) -> EntryKind {
+        self.kind
+    }
+
+    /// What a link points at, as the program said it (none for the others).
+    #[must_use]
+    pub fn target(&self) -> Option<&str> {
+        self.target.as_deref()
+    }
+
+    /// Says a folder or a link is made.
+    pub fn made(mut self) {
+        self.answer(Ok(None));
+    }
+
+    /// Says a file is made, and the program writes its bytes by `handle` as to any place to write.
+    pub fn made_file(mut self, handle: &str) {
+        self.answer(Ok(Some(handle.to_owned())));
+    }
+
+    /// Says why nothing is made, by the code (§8.12).
+    pub fn refused(mut self, code: &str) {
+        self.answer(Err(FileError::Refused(code.to_owned())));
+    }
+
+    fn answer(&mut self, result: Result<Option<String>, FileError>) {
+        if let Some(reply) = self.reply.take() {
+            let _ = reply.send(result);
+        }
+    }
+}
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        self.answer(Err(FileError::Unsupported));
+    }
+}
+
+/// The end of a folder the program writes in a [`Conversation`], or a place it gives up (§8.12): the
+/// holder gives the folder its name and says so with [`Finishing::done`], or says why it did not
+/// with [`Finishing::refused`] (`handle`, `busy`, `space`, `io`, `cancelled`). With
+/// [`Finishing::cancel`] it is the place of the handle that is given up, a folder's or one of its
+/// files'. Dropped without either, the program is told that no view holds files
+/// ([`FileError::Unsupported`]).
+#[derive(Debug)]
+pub struct Finishing {
+    handle: String,
+    cancel: bool,
+    reply: Option<SyncSender<Result<(), FileError>>>,
+}
+
+impl Finishing {
+    /// The handle of the folder's place, or of the place of one of its files.
+    #[must_use]
+    pub fn handle(&self) -> &str {
+        &self.handle
+    }
+
+    /// The program gives the place up: nothing of it is kept.
+    #[must_use]
+    pub fn cancel(&self) -> bool {
+        self.cancel
+    }
+
+    /// Says the folder has its name.
+    pub fn done(mut self) {
+        self.answer(Ok(()));
+    }
+
+    /// Says why the folder did not get its name, or that a place was given up (`cancelled`), by the
+    /// code (§8.12).
+    pub fn refused(mut self, code: &str) {
+        self.answer(Err(FileError::Refused(code.to_owned())));
+    }
+
+    fn answer(&mut self, result: Result<(), FileError>) {
+        if let Some(reply) = self.reply.take() {
+            let _ = reply.send(result);
+        }
+    }
+}
+
+impl Drop for Finishing {
     fn drop(&mut self) {
         self.answer(Err(FileError::Unsupported));
     }
@@ -651,8 +789,44 @@ impl Conversation {
                     reply: Some(reply),
                 }));
             }
+            Request::Make {
+                folder,
+                path,
+                kind,
+                target,
+                reply,
+            } if self.up() => {
+                self.said.push_back(Said::Make(Making {
+                    folder,
+                    path,
+                    kind: match kind {
+                        "file" => EntryKind::File,
+                        "link" => EntryKind::Link,
+                        _ => EntryKind::Folder,
+                    },
+                    target,
+                    reply: Some(reply),
+                }));
+            }
+            Request::Finish {
+                handle,
+                cancel,
+                reply,
+            } if self.up() => {
+                self.said.push_back(Said::Finish(Finishing {
+                    handle,
+                    cancel,
+                    reply: Some(reply),
+                }));
+            }
             // With no view up the program has no files to read or write.
             Request::Attach { reply, .. } | Request::Write { reply, .. } => {
+                let _ = reply.send(Err(FileError::Unsupported));
+            }
+            Request::Make { reply, .. } => {
+                let _ = reply.send(Err(FileError::Unsupported));
+            }
+            Request::Finish { reply, .. } => {
                 let _ = reply.send(Err(FileError::Unsupported));
             }
             Request::Read { reply, .. } => {

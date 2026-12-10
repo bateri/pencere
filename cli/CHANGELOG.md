@@ -8,6 +8,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Added
 
+- **`files.send_folder(handle, from)`** writes a folder to the place of a folder an application asked for: files, empty folders and links, with what could not be sent listed in `left_out`. A test plays the application with `page:deliver`, which gives `folder = true` for a folder.
 - **`page:press(keys, { layout = "turkish-q" })`** presses the key of a layout that makes the keys (`"us"` is the default), and tells the page what the key typed and what it types alone.
 - **A test fails for keys a page binds that are not keys on every keyboard**: keys that US or Turkish QWERTY PC has no key for (`cmd+[`), a sign written with ⌥, keys bateri keeps from a page, and two keys one press satisfies, with the keys, the layout and why.
 - **A test plays the application that takes the files of a drag out of the view**: `page:carries()` lists the `files` an element says, `page:deliver(index, directory)` has the host make a place for one and tell the page, and the program's `files.send` writes there; `page:give_up_delivery(index)` takes it back. A program on a pty is not played the files, and `deliver` says so; an index that is not a number is the test's mistake, not a crash.

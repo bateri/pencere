@@ -379,6 +379,14 @@ Sections 8.8 to 8.10; a terminal that opens `lua`). The page gets handles; the p
 - **Giving a file.** The page asks for the Save panel (`save = { name =, type = }`), is told `saving`
   with the handle of the place the person chose, and passes it on; `files.send(handle, path)` writes
   the file there, and `files.send_data(handle, bytes)` writes bytes the app has.
+- **Giving a folder.** An element may say a folder it carries (`carry({ files = { { name =, folder = true } } })`,
+  `pencere.has("element.carry_folders")`); the application that takes it asks for it, the page is told
+  `delivering` with the `entry` and the handle of the place of a folder, and
+  `files.send_folder(handle, from)` writes the tree of `from` there: a folder is made before what is
+  in it, a file is sent by a handle the terminal makes for it, a link is made as a link and never
+  followed, and the folder has its name once it is whole, not in place of one that is there. What
+  cannot be read or sent (a file you may not read, a socket) is left out and listed in `left_out`; a
+  `progress` that answers `false` gives the folder up and nothing of it is kept.
 
 Each waits without holding the loop, and runs once the view is up (in a call of the view, or after
 it). A failure is raised as `{ code =, message = }` (the terminal's `limit`, `gone`, `order`, …;
@@ -391,8 +399,8 @@ not play the files of the app's own program (`files.receive`, `files.send` fail 
 `page:deliver(index, directory)` plays the application that asks for one of the files an element says
 it carries (`carry({ files = ... })`, listed by `page:carries()`), has the host make a place for it in
 `directory` (under another name where one is there already, as the host replaces no file), and the
-program's `files.send(handle, from)` writes there; `page:give_up_delivery(index)` is the person
-giving it up. A program on a pty is not played the files: `page:deliver` fails the test.
+program's `files.send(handle, from)` writes there (for a folder, `files.send_folder(handle, from)`
+writes its tree); `page:give_up_delivery(index)` is the person giving it up. A program on a pty is not played the files: `page:deliver` fails the test.
 
 ## A filter in a pipeline
 

@@ -403,6 +403,20 @@ describe("every session of the manifest", () => {
               case "fetched":
                 expect(parseFetched(payload), label).toBeDefined();
                 break;
+              case "made":
+              case "finished": {
+                // The answers about a folder the host builds (§8.12): this library does not send
+                // a make or a finish, and reads no more of these than that they are what the
+                // specification says.
+                const told = json(payload);
+                expect(
+                  Object.keys(told).every((k) => ["handle", "code"].includes(k)),
+                  label,
+                ).toBe(true);
+                if (told.handle !== undefined) expect(told.handle, label).toMatch(/^[0-9a-f]{32}$/);
+                if (told.code !== undefined) expect(typeof told.code, label).toBe("string");
+                break;
+              }
               case "closed":
                 expect(parseClosed(payload), label).toBeDefined();
                 break;

@@ -177,6 +177,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
                 Some(Handle {
                     usage: Use::Save,
                     saving: Saving::Open { next, .. },
+                    ..
                 }) if is_handle(&fetch.handle) => {
                     // The file is sent in order and without a gap, whether it is the first of it
                     // or the rest of it after a `route`: the offset is where the part ends.
@@ -325,9 +326,14 @@ impl<S: Store, E: Entropy> Session<S, E> {
             self.answer_transfer(way, transfer, &message::transfer_failed("cancelled", None));
             return;
         }
+        let parent = self
+            .files()
+            .and_then(|files| files.handles.get(&handle))
+            .and_then(|h| h.parent.clone());
         let payload = match result {
             Ok(saved) => {
                 self.set_saving(&handle, Saving::Ended);
+                self.forget_place(&handle);
                 message::transfer_saved(saved)
             }
             Err(FetchError::Route { at }) => {
@@ -340,10 +346,46 @@ impl<S: Store, E: Entropy> Session<S, E> {
             }
             Err(error) => {
                 self.save_failed(&handle);
+                // A disk with no room stops the folder, not only its file (§8.12).
+                if error == FetchError::Space
+                    && let Some(folder) = &parent
+                {
+                    self.stop_folder(folder, "space");
+                }
                 message::transfer_failed(error.code(), None)
             }
         };
         self.answer_transfer(way, transfer, &payload);
+        if let Some(folder) = &parent {
+            self.pump_folder(folder);
+        }
+    }
+
+    /// Takes back the transfer of the place of `handle` that is out, if one is: the terminal stops
+    /// it, what it had written is thrown away and the program is told `cancelled`, as for an
+    /// `unstage`. The program gave up the place (or the folder it belongs to), so no later word
+    /// makes it a place again.
+    pub(super) fn cancel_transfer_of(&mut self, handle: &str) {
+        let Some(files) = self.files_mut() else {
+            return;
+        };
+        let Some(index) = files.transfers.iter().position(|t| t.handle == handle) else {
+            return;
+        };
+        let transfer = files.transfers.remove(index);
+        self.actions.push(Action::Unstage {
+            transfer: transfer.id,
+        });
+        if let Way::Fetch { .. } = transfer.way {
+            self.actions.push(Action::AbortWrite {
+                handle: handle.to_owned(),
+            });
+        }
+        self.answer_transfer(
+            transfer.way,
+            transfer.id,
+            &message::transfer_failed("cancelled", None),
+        );
     }
 
     /// What a place to save in is, as it was said to be, unless the person gave it up: that stays.

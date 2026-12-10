@@ -1227,8 +1227,10 @@ local HAS = {
 	-- A ring over a box that takes no room: `outline(width, color, offset)`.
 	["element.outline"] = true,
 	-- The files an element carries for another application to take as files: `carry({ files = ... })`,
-	-- and the `delivering` event that asks for each.
+	-- and the `delivering` event that asks for each, with the entry the drag carried at that place.
 	["element.carry_files"] = true,
+	-- A folder among them: `{ name =, folder = true }`, which the application takes as a folder.
+	["element.carry_folders"] = true,
 	-- What an editor took after the first kit, as `editor.<option>`: a zone that is as tall as `rows`
 	-- of the editor's rows (`{ zone = name, rows = 3 }`), and the row's height in `scroll_extent`.
 	["editor.zone_rows"] = true,
@@ -1639,15 +1641,17 @@ end
 -- The files a drag out of the view may say it is, for an application that takes files: at least one
 -- and at most 64, each { name =, size =, type = } (the rule of `kit/spec/commands.md`): a name of one
 -- line (as a carry's words are) of at most 255 bytes, a size of whole bytes, a media type of the same
--- kind of line when it is given. The host holds a page to the same rule when it takes the frame.
+-- kind of line when it is given. An entry may be a folder, { name =, folder = true }: it has a name and
+-- neither a size nor a type, and what is in it is not the page's to say (the program says it when the
+-- application asks). The host holds a page to the same rule when it takes the frame.
 local function carriable_files(files)
 	if type(files) ~= "table" then
-		refuse("the files of a carry are a list of { name =, size =, type = }, not a " .. type(files))
+		refuse("the files of a carry are a list of { name =, size =, type = } or { name =, folder = true }, not a " .. type(files))
 	end
 	local count = #files
 	for key in pairs(files) do
 		if type(key) ~= "number" or key < 1 or key > count or key ~= math.floor(key) then
-			refuse("the files of a carry are a list of { name =, size =, type = }")
+			refuse("the files of a carry are a list of { name =, size =, type = } or { name =, folder = true }")
 		end
 	end
 	if count < 1 or count > 64 then
@@ -1659,24 +1663,34 @@ local function carriable_files(files)
 	for index = 1, count do
 		local file = files[index]
 		if type(file) ~= "table" then
-			refuse("a file of a carry is { name =, size =, type = }, not a " .. type(file))
+			refuse("a file of a carry is { name =, size =, type = } or { name =, folder = true }, not a " .. type(file))
 		end
 		for key in pairs(file) do
-			if key ~= "name" and key ~= "size" and key ~= "type" then
-				refuse("a file of a carry has no " .. tostring(key) .. " (name, size, type)")
+			if key ~= "name" and key ~= "size" and key ~= "type" and key ~= "folder" then
+				refuse("a file of a carry has no " .. tostring(key) .. " (name, size, type, folder)")
 			end
+		end
+		if file.folder ~= nil and type(file.folder) ~= "boolean" then
+			refuse("the folder of a carried file is true or false, not a " .. type(file.folder))
 		end
 		if not carriable(file.name) or #file.name > 255 then
 			refuse("the name of a carried file is one line (a string of at least 1 byte and at most 255, with no line break and no control character)")
 		end
-		local size = file.size
-		if type(size) ~= "number" or size ~= size or size < 0 or size > 9007199254740992 or size ~= math.floor(size) then
-			refuse("the size of a carried file is a whole number of bytes, from 0")
+		if file.folder == true then
+			if file.size ~= nil or file.type ~= nil then
+				refuse("a carried folder has a name and no size and no type")
+			end
+			made[index] = { name = file.name, size = 0, folder = true }
+		else
+			local size = file.size
+			if type(size) ~= "number" or size ~= size or size < 0 or size > 9007199254740992 or size ~= math.floor(size) then
+				refuse("the size of a carried file is a whole number of bytes, from 0")
+			end
+			if file.type ~= nil and (not carriable(file.type) or #file.type > 255) then
+				refuse("the type of a carried file is one line of at most 255 bytes (a media type: image/png)")
+			end
+			made[index] = { name = file.name, size = size, type = file.type, folder = false }
 		end
-		if file.type ~= nil and (not carriable(file.type) or #file.type > 255) then
-			refuse("the type of a carried file is one line of at most 255 bytes (a media type: image/png)")
-		end
-		made[index] = { name = file.name, size = size, type = file.type }
 	end
 	return made
 end
@@ -1687,9 +1701,12 @@ end
 -- path for its shell), and `url = "https://..."` for the applications that take an address. With
 -- `files = { { name =, size =, type = }, ... }` (at most 64, `pencere.has("element.carry_files")`)
 -- it is also files for the applications that take files: by name and never by path, which the host
--- never reads; the text or the path still goes to a terminal pane. Such an application asks for
--- each file when the person lets go, and the page is told `delivering` for it (below `carried`),
--- with the handle of a place to write it to, which it passes on to its program. The
+-- never reads; the text or the path still goes to a terminal pane. An entry that is
+-- `{ name =, folder = true }` (`pencere.has("element.carry_folders")`) is a folder: the application
+-- takes it as one, and what is in it is whatever the program writes when it is asked. Such an
+-- application asks for each file when the person lets go, and the page is told `delivering` for it
+-- (below `carried`), with the handle of a place to write it to, which it passes on to its program,
+-- and with `entry`, the file as the page said it when the drag began. The
 -- element has a name already (`:id`, or `:draggable(id)` first); one that is also `draggable` is the
 -- page's own drag while the pointer is in the view and the system's from the moment it leaves. The
 -- page does not hear the pointer move or let go while the system carries: it is told `carried`

@@ -1839,6 +1839,159 @@ end)
 
 #[test]
 #[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_test_lets_a_folder_the_page_carries_be_written_by_the_program_as_a_tree_in_the_place_the_host_made()
+ {
+    let app = App::template("deliver");
+    app.write(
+        "src/program/app.luau",
+        r#"local pencere = require("pencere")
+pencere.serve({
+	calls = {
+		-- The folder of the name the page gave, from the folder the program runs in.
+		deliver_folder = function(params)
+			return pencere.files.send_folder(params.handle, params.name)
+		end,
+	},
+})
+"#,
+    );
+    app.write(
+        "src/view/page.lua",
+        r#"local heard = {}
+-- The last folder the program was told to write, and the one it is kept from writing till a press.
+local sent, held
+local function say(words)
+	table.insert(heard, words)
+end
+return {
+	render = function()
+		local page = pencere.div():size_full():col()
+			:child(pencere.div():id("card"):size(100, 50):carry({
+				text = "photos",
+				files = { { name = "photos", folder = true }, { name = "later", folder = true } },
+			}))
+			:child(pencere.div():id("again"):size(100, 20))
+		for _, words in ipairs(heard) do
+			page:child(pencere.text(words))
+		end
+		return page
+	end,
+	handle = function(e)
+		if e.type == "delivering" then
+			if e.handle then
+				local asked = { handle = e.handle, name = e.entry.name }
+				say("delivering " .. e.name .. " " .. tostring(e.entry.folder))
+				if e.entry.name == "later" then
+					held = asked
+					return true
+				end
+				sent = asked
+				pencere.call("deliver_folder", asked, function(result, err)
+					if err then
+						say("failed " .. tostring(err.code))
+					else
+						say("sent " .. result.files .. " files " .. result.folders .. " folders " .. result.links .. " links " .. result.bytes .. " bytes " .. #result.left_out .. " left out")
+					end
+					return true
+				end)
+			else
+				say("given up")
+			end
+		elseif e.type == "press" and (held or sent) then
+			-- Sends by the handle, whatever became of the folder.
+			pencere.call("deliver_folder", held or sent, function(result, err)
+				say(err and ("failed again " .. tostring(err.code)) or "sent again")
+				return true
+			end)
+		end
+		return true
+	end,
+}
+"#,
+    );
+    app.write(
+        "test/page_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+local pencere = require("pencere")
+
+local function names(dir)
+	local found = {}
+	for _, entry in ipairs(pencere.fs.list(dir, { hidden = true })) do
+		table.insert(found, entry.name)
+	end
+	table.sort(found)
+	return found
+end
+
+-- A program that runs in a folder with the tree the page says it carries.
+local function open()
+	local from = test.temp_dir()
+	local photos = pencere.path.join(from, "photos")
+	pencere.fs.mkdir(pencere.path.join(from, "later", "sub"))
+	pencere.fs.write(pencere.path.join(from, "later", "sub", "c.txt"), "later")
+	pencere.fs.mkdir(pencere.path.join(photos, "sub"))
+	pencere.fs.mkdir(pencere.path.join(photos, "empty"))
+	pencere.fs.write(pencere.path.join(photos, "a.txt"), "hello")
+	pencere.fs.write(pencere.path.join(photos, "sub", "b.bin"), "\0\1\2")
+	pencere.fs.symlink("a.txt", pencere.path.join(photos, "link"))
+	return test.open({ cwd = from }), from
+end
+
+test("the page says a folder and the program writes its tree where the host made the place of a folder", function()
+	local page, from = open()
+	local into = test.temp_dir()
+	page:get_by_id("card"):drag_out(300, 200)
+	expect(page:carries()[1].files):to_equal({
+		{ name = "photos", size = 0, folder = true },
+		{ name = "later", size = 0, folder = true },
+	})
+	page:finish_carry(true)
+	local made = page:deliver(1, into)
+	expect(made.folder):to_be(true)
+	expect(made.name):to_equal("photos")
+	expect(made.path):to_equal(pencere.path.join(into, "photos"))
+	expect(page):to_say("delivering photos true")
+	expect(page):to_say("sent 2 files 2 folders 1 links 8 bytes 0 left out")
+	-- The tree, with no part left beside it, and the folder it came from where it was.
+	expect(names(into)):to_equal({ "photos" })
+	expect(names(made.path)):to_equal({ "a.txt", "empty", "link", "sub" })
+	expect(pencere.fs.read(pencere.path.join(made.path, "a.txt"))):to_equal("hello")
+	expect(pencere.fs.read(pencere.path.join(made.path, "sub", "b.bin"))):to_equal("\0\1\2")
+	expect(pencere.fs.stat(pencere.path.join(made.path, "empty")).kind):to_equal("dir")
+	expect(pencere.fs.readlink(pencere.path.join(made.path, "link"))):to_equal("a.txt")
+	expect(names(pencere.path.join(from, "photos"))):to_equal({ "a.txt", "empty", "link", "sub" })
+	-- The host replaces no folder: a second one has another name, and the first is as it was.
+	local second = page:deliver(1, into)
+	expect(second.name):to_equal("photos 2")
+	expect(names(into)):to_equal({ "photos", "photos 2" })
+	-- What the program sends by a spent handle is refused.
+	page:get_by_id("again"):click()
+	expect(page):to_say("failed again handle")
+end)
+
+test("a folder given up is told the page without a handle, leaves nothing, and what the program sends after is refused", function()
+	local page = open()
+	local into = test.temp_dir()
+	page:get_by_id("card"):drag_out(300, 200)
+	page:finish_carry(true)
+	page:deliver(2, into)
+	expect(page):to_say("delivering later true")
+	page:give_up_delivery(2)
+	expect(page):to_say("given up")
+	page:get_by_id("again"):click()
+	expect(page):to_say("failed again handle")
+	-- Neither the folder nor what was built beside it is there.
+	expect(names(into)):to_equal({})
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
 fn the_app_runs_in_its_own_environment_and_the_process_of_the_test_is_never_touched() {
     let app = App::template("world");
     let _ = std::fs::remove_file(app.dir.join("test/page_test.lua"));

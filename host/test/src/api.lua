@@ -1145,7 +1145,8 @@ for _, name in ipairs({
 	"attach",
 	-- page:carries(): every drag out of the view handed to the system, oldest first, each { text = |
 	-- path =, url =, files =, x =, y =, rect = }: what it carries, the files it says it is for an
-	-- application that takes files ({ { name =, size =, type = }, ... }, as the page said them), where
+	-- application that takes files ({ { name =, size =, type = }, ... }, as the page said them; a
+	-- folder is { name =, size = 0, folder = true }), where
 	-- the pointer was (host's points) and the box { x, y, w, h } of the element.
 	"carries",
 	-- page:finish_carry([done]): the system's drag out of the view ends, `done` (true where left out)
@@ -1158,10 +1159,15 @@ for _, name in ipairs({
 	-- under the name the page said cut to one part of a path (and another, `name 2.ext`, where a file of
 	-- that name is there, or is the place of another file of the drag: the host replaces none), and the
 	-- page is told `delivering` with its handle and that name. Asked for again, the file has the new
-	-- place and the first is taken back. A program on a pty is not played the files: it fails the test. Gives { handle =, name =, path = }: where the file will be, which the
-	-- program's `files.send(handle, from)` writes to (the bytes are written beside it and the file has
-	-- its name once the last has been). nil where nothing is left of the name to name a file by: the
-	-- page is told that file will not be written. No such drag or file fails the test.
+	-- place and the first is taken back. A program on a pty is not played the files: it fails the test.
+	-- Gives { handle =, name =, path =, folder = }: where the file will be, which the program's
+	-- `files.send(handle, from)` writes to (the bytes are written beside it and the file has its name
+	-- once the last has been). For a folder the page said (`folder = true`) it is where the folder will
+	-- be: the program writes its tree by the handle (`files.send_folder(handle, from)`), it is built
+	-- beside `path` where nobody looks, and has its name there when the program says it is whole, never
+	-- in place of what is there. The page is told `delivering` with the entry the drag carried at that
+	-- number (`entry`). nil where nothing is left of the name to name a file by: the page is told that
+	-- file will not be written. No such drag or file fails the test.
 	"deliver",
 	-- page:give_up_delivery(index[, carry]): the person gives that file up in the application that
 	-- asked for it: the host takes its place back and throws away what was written there (a piece the

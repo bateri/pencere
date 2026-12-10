@@ -1267,13 +1267,16 @@ interface types {
         files: slice,
     }
 
-    /// A file a drag out of the view says it is, for an application that takes files: its name (one
-    /// line of at most 255 bytes: the application writes the file under one part of it), how many
-    /// bytes it will have and its media type, the page's say. A part of the frame's `text`.
+    /// A file or a folder a drag out of the view says it is, for an application that takes files:
+    /// its name (one line of at most 255 bytes: the application writes it under one part of it),
+    /// how many bytes it will have and its media type, the page's say. A folder has neither: its
+    /// `size` is 0 and it has no type, and what is in it is not said here (the program says it
+    /// when the application asks, as it does for a file's bytes). A part of the frame's `text`.
     record carry-file {
         name: slice,
         size: u64,
         %type: option<slice>,
+        folder: bool,
     }
 
     /// What a drag takes: words, or a path as words (a terminal quotes it for its shell; the
@@ -1669,10 +1672,23 @@ interface types {
         carry: id,
         /// Which of the files it carried, from 0.
         index: u32,
+        /// What the drag carried at that place, as the page said it when the drag began: the
+        /// application asks by number, and the page takes this and not the number for what is
+        /// delivered. None: the drag carried nothing there (then there is no place either).
+        entry: option<carried-entry>,
         /// The place and the name the host will give the file (the page's, cut to one part of a
         /// path); none: this file will not be written, whether it was given up or the host could
         /// not make a place for it.
         place: option<saving>,
+    }
+
+    /// A file or a folder a drag out of the view carried, as the page said it when the drag began
+    /// (see `carry-file`).
+    record carried-entry {
+        name: string,
+        size: u64,
+        %type: option<string>,
+        folder: bool,
     }
 
     /// What became of a drag out of the view.

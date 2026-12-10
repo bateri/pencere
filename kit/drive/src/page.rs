@@ -51,10 +51,10 @@ use pencere_sandbox::{
 };
 use pencere_view::edit::{EditCommand, EditorAsk, Range};
 use pencere_view::{
-    BrowserState, Button, Carrying, Cursor, DRAG_START, DrawList, EditorMetrics, Element, Event,
-    FileEntry, FileSource, Font, GesturePhase, Id, Input, Key, KeyConvention, Keyboard, Laid,
-    Measure, MenuEntry, Metrics, Mods, Motions, Phase, Place, Point, Press, Rect, Reply, Role,
-    Saving, ScrollTo, Size, div, text,
+    BrowserState, Button, CarryFile, Carrying, Cursor, DRAG_START, DrawList, EditorMetrics,
+    Element, Event, FileEntry, FileSource, Font, GesturePhase, Id, Input, Key, KeyConvention,
+    Keyboard, Laid, Measure, MenuEntry, Metrics, Mods, Motions, Phase, Place, Point, Press, Rect,
+    Reply, Role, Saving, ScrollTo, Size, div, text,
 };
 
 use crate::browsers::{self, Browser, Browsers};
@@ -299,7 +299,15 @@ struct State {
     carrier: Carrier,
     /// The system's drag the pointer began that the host has not taken ([`Drained::carry`]).
     carry_out: Option<CarryOut>,
+    /// The files each drag said when it began, newest last, by the element that carried: what
+    /// [`Page::delivering`] gives the page back for the number an application asks by (the page
+    /// may have said other files since). A drag of an element that has one already takes its place.
+    carried: Vec<(Id, Vec<CarryFile>)>,
 }
+
+/// How many drags' files [`Page::delivering`] remembers: an application asks for the files of a
+/// drag soon after it is let go, and more than this are drags nobody asks about.
+const CARRIED_KEPT: usize = 16;
 
 /// What the main button, pressed on an element that carries, is on its way to ([`Page::input`]).
 #[derive(Clone, Debug, Default)]
@@ -332,6 +340,8 @@ pub fn carriable(carry: &pencere_view::Carry) -> bool {
                     .media_type
                     .as_deref()
                     .is_none_or(pencere_wire::carry::is_carriable_type)
+                // A folder has neither a size nor a type.
+                && (!file.folder || (file.size == 0 && file.media_type.is_none()))
         })
 }
 
@@ -524,6 +534,7 @@ impl Page {
                 can_carry: false,
                 carrier: Carrier::Idle,
                 carry_out: None,
+                carried: Vec::new(),
             },
         }
     }
@@ -701,6 +712,13 @@ impl Page {
                     return Some(input);
                 }
                 let place = state.place;
+                // What the page says it carries now is what it carried when the drag began, for
+                // as long as the application takes to ask.
+                state.carried.retain(|(carrier, _)| *carrier != id);
+                state.carried.push((id, carry.files.clone()));
+                if state.carried.len() > CARRIED_KEPT {
+                    state.carried.remove(0);
+                }
                 state.carry_out = Some(CarryOut {
                     id,
                     carry,
@@ -1055,10 +1073,25 @@ impl Page {
     /// be written (it was given up, or the host could not make a place). The page is told whenever
     /// it comes, which is after [`Page::carried`], for each file, in any order: nothing of the
     /// drag the host held back or of the page's own state is waited for.
+    ///
+    /// The page is told, with the place, the file as it said it when the drag began
+    /// ([`Event::Delivering::entry`]): the application asks by number, and the page may have said
+    /// other files since. Where the drag carried nothing at that number there is no entry, and no
+    /// place either: nothing is delivered that the drag did not carry.
     pub fn delivering(&mut self, carry: Id, index: usize, place: Option<Saving>) {
+        let entry = self
+            .state
+            .carried
+            .iter()
+            .rev()
+            .find(|(carrier, _)| *carrier == carry)
+            .and_then(|(_, files)| files.get(index))
+            .cloned();
+        let place = place.filter(|_| entry.is_some());
         self.state.event(Event::Delivering {
             carry,
             index,
+            entry,
             place,
         });
     }

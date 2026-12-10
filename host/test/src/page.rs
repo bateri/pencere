@@ -932,6 +932,9 @@ impl UserData for Handle {
                         if let Some(media_type) = &file.media_type {
                             made.set("type", media_type.as_str())?;
                         }
+                        if file.folder {
+                            made.set("folder", true)?;
+                        }
                         files.set(place + 1, made)?;
                     }
                     item.set("files", files)?;
@@ -949,8 +952,9 @@ impl UserData for Handle {
         // The application a drag out of the view was let go on asks for the `index`th (from 1) of
         // the files the drag said (the `n`th of `carries()`, the last by default): the host makes a
         // place for it in `directory` under the page's name cut to one part of a path, and the page
-        // is told. Gives { handle =, name =, path = }, or nil where the name left nothing to name a
-        // file by (the page is told that file will not be written).
+        // is told. Gives { handle =, name =, path =, folder = }, or nil where the name left nothing to
+        // name a file by (the page is told that file will not be written). A folder (`folder = true`)
+        // is a place for the program to write a tree into, `files.send_folder(handle, from)`.
         methods.add_method(
             "deliver",
             |lua, this, (index, directory, carry): (f64, String, Option<f64>)| {
@@ -968,6 +972,7 @@ impl UserData for Handle {
                 table.set("handle", made.handle)?;
                 table.set("name", made.name)?;
                 table.set("path", made.path.to_string_lossy().into_owned())?;
+                table.set("folder", made.folder)?;
                 Ok(Value::Table(table))
             },
         );

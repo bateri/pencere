@@ -234,31 +234,35 @@ the frame as written: `ESC _ pencere;`, kind, `;`, control, `;`, payload,
 
 ### 4.5 Message kinds
 
-| Kind      | Direction    | Payload                                         | First-chunk parameters                            | Section  |
-| --------- | ------------ | ----------------------------------------------- | ------------------------------------------------- | -------- |
-| `hello`   | `to-host`    | JSON `Hello`                                    | none                                              | 5        |
-| `welcome` | `to-program` | JSON `Welcome`                                  | `re`: the hello answered; none when unsolicited   | 5, 10.7  |
-| `open`    | `to-host`    | JSON `Open`                                     | none                                              | 6        |
-| `need`    | `to-program` | JSON `Need`                                     | `re`: the open or the attach answered             | 8.3, 8.8 |
-| `file`    | `to-host`    | base64 (RFC 4648 § 4, with padding) of one file | `d`: its digest                                   | 8.4, 8.8 |
-| `attach`  | `to-host`    | JSON `Attach`                                   | none (answered by a `need`)                       | 8.8      |
-| `detach`  | `to-host`    | JSON `Detach`                                   | none                                              | 8.8      |
-| `read`    | `to-host`    | JSON `Read`                                     | none (answered by a `data`)                       | 8.9      |
-| `data`    | `to-program` | base64 of bytes of a file the person gave       | `re`: the read answered; `e` when there are none  | 8.9      |
-| `write`   | `to-host`    | base64 of bytes for a place to save in          | `h`: the handle; `o`: the offset; `end`           | 8.10     |
-| `wrote`   | `to-program` | JSON `Wrote`                                    | `re`: the write answered                          | 8.10     |
-| `stage`   | `to-host`    | JSON `Stage`                                    | none (answered by two `staged`)                   | 8.11     |
-| `staged`  | `to-program` | JSON `Staged`                                   | `re`: the stage answered                          | 8.11     |
-| `fetch`   | `to-host`    | JSON `Fetch`                                    | none (answered by two `fetched`)                  | 8.11     |
-| `fetched` | `to-program` | JSON `Fetched`                                  | `re`: the fetch answered                          | 8.11     |
-| `unstage` | `to-host`    | JSON `Unstage`                                  | none (answered by a `staged` or a `fetched`)      | 8.11     |
-| `probe`   | `to-program` | JSON `Probe`                                    | none (answered by a `probed`)                     | 4.10     |
-| `probed`  | `to-host`    | JSON `Probed`                                   | `re`: the probe answered                          | 4.10     |
-| `msg`     | both         | one JSON object: a view message (9.2)           | none                                              | 9        |
-| `closed`  | `to-program` | JSON `Closed`                                   | `re`: the open, dismiss or bye it answers, if any | 6.4, 10  |
-| `bye`     | `to-host`    | JSON `Bye`                                      | none (answered by a `closed`, 10.3)               | 10.3     |
-| `dismiss` | `to-host`    | JSON `Dismiss`                                  | none                                              | 10.8     |
-| `take`    | `to-program` | JSON `Take`                                     | none                                              | 10.9     |
+| Kind       | Direction    | Payload                                         | First-chunk parameters                            | Section  |
+| ---------- | ------------ | ----------------------------------------------- | ------------------------------------------------- | -------- |
+| `hello`    | `to-host`    | JSON `Hello`                                    | none                                              | 5        |
+| `welcome`  | `to-program` | JSON `Welcome`                                  | `re`: the hello answered; none when unsolicited   | 5, 10.7  |
+| `open`     | `to-host`    | JSON `Open`                                     | none                                              | 6        |
+| `need`     | `to-program` | JSON `Need`                                     | `re`: the open or the attach answered             | 8.3, 8.8 |
+| `file`     | `to-host`    | base64 (RFC 4648 § 4, with padding) of one file | `d`: its digest                                   | 8.4, 8.8 |
+| `attach`   | `to-host`    | JSON `Attach`                                   | none (answered by a `need`)                       | 8.8      |
+| `detach`   | `to-host`    | JSON `Detach`                                   | none                                              | 8.8      |
+| `read`     | `to-host`    | JSON `Read`                                     | none (answered by a `data`)                       | 8.9      |
+| `data`     | `to-program` | base64 of bytes of a file the person gave       | `re`: the read answered; `e` when there are none  | 8.9      |
+| `write`    | `to-host`    | base64 of bytes for a place to save in          | `h`: the handle; `o`: the offset; `end`           | 8.10     |
+| `wrote`    | `to-program` | JSON `Wrote`                                    | `re`: the write answered                          | 8.10     |
+| `stage`    | `to-host`    | JSON `Stage`                                    | none (answered by two `staged`)                   | 8.11     |
+| `staged`   | `to-program` | JSON `Staged`                                   | `re`: the stage answered                          | 8.11     |
+| `fetch`    | `to-host`    | JSON `Fetch`                                    | none (answered by two `fetched`)                  | 8.11     |
+| `fetched`  | `to-program` | JSON `Fetched`                                  | `re`: the fetch answered                          | 8.11     |
+| `unstage`  | `to-host`    | JSON `Unstage`                                  | none (answered by a `staged` or a `fetched`)      | 8.11     |
+| `make`     | `to-host`    | JSON `Make`                                     | none (answered by a `made`)                       | 8.12     |
+| `made`     | `to-program` | JSON `Made`                                     | `re`: the make answered                           | 8.12     |
+| `finish`   | `to-host`    | JSON `Finish`                                   | none (answered by a `finished`)                   | 8.12     |
+| `finished` | `to-program` | JSON `Finished`                                 | `re`: the finish answered                         | 8.12     |
+| `probe`    | `to-program` | JSON `Probe`                                    | none (answered by a `probed`)                     | 4.10     |
+| `probed`   | `to-host`    | JSON `Probed`                                   | `re`: the probe answered                          | 4.10     |
+| `msg`      | both         | one JSON object: a view message (9.2)           | none                                              | 9        |
+| `closed`   | `to-program` | JSON `Closed`                                   | `re`: the open, dismiss or bye it answers, if any | 6.4, 10  |
+| `bye`      | `to-host`    | JSON `Bye`                                      | none (answered by a `closed`, 10.3)               | 10.3     |
+| `dismiss`  | `to-host`    | JSON `Dismiss`                                  | none                                              | 10.8     |
+| `take`     | `to-program` | JSON `Take`                                     | none                                              | 10.9     |
 
 The JSON types are in Appendix A. A sender MUST NOT send a kind in a direction
 the table does not list. A receiver MUST ignore a message of a kind it does not
@@ -529,11 +533,15 @@ there is something to say in it, `opens`, and `re` set to the hello's id. If the
 and `host` only.
 
 `features` lists the optional parts of this document the host supports: `dismiss`
-(Section 10.8), `stage` (Section 8.11) and `probe` (Section 4.10). A program uses only what is
+(Section 10.8), `stage` (Section 8.11), `probe` (Section 4.10) and `folder-write` (Section 8.12). A program uses only what is
 listed and ignores a name it does not know. (Every view arrives as a bundle, Section 8, so that is no feature.) A host
 that lists `stage` says where its folder on the program's machine is in `stage`, a member next to
 `features` with the `dir` of the folder and the `token` its `marker` file holds; a `stage` without
 the feature, or the feature without a `stage` that is well formed, is no offer.
+
+```frame fixtures/to-program/welcome-folder-write.frame
+<ESC>_pencere;welcome;id=1,re=1;{"version":1,"token":"q7Vh2sB0xJm9kLw4TzN1cA","host":{"name":"pencere-test","version":"0.0.0"},"features":["dismiss","folder-write"],"views":[{"kind":"lua","versions":["0.1"]}]}<ESC>\
+```
 
 ```frame fixtures/to-program/welcome-stage.frame
 <ESC>_pencere;welcome;id=1,re=1;{"version":1,"token":"q7Vh2sB0xJm9kLw4TzN1cA","host":{"name":"pencere-test","version":"0.0.0"},"features":["dismiss","stage"],"stage":{"dir":"/home/alice/.pencere/stage/6d0f9f1c","token":"3f9c2a7be1d84056a9c4e7b1d2f80a65"},"views":[{"kind":"lua","versions":["0.1"]}]}<ESC>\
@@ -1194,8 +1202,11 @@ U+2066 to U+2069), without spaces at either end and without dots or spaces at it
 its own and the Finder hides (`.zshrc`, `.bash_profile`), so the host drops the dots and the file is
 `zshrc`; a name that is only dots, or nothing, has nothing left. Where nothing is left, the host
 makes no place and tells the view that file will not be written. The host never replaces a file that
-is at the place where it writes the file: it writes under another name (`name 2.ext`) or does not
-write it, and the program is answered `io` at the last write. A place is made only for the view that
+is at the place where it writes the file: it gives the file the first name that is free, the name it
+has and then `name 2.ext`, `name 3.ext` and so on (the number goes before the extension, if the name
+has one, and the name is cut so that the whole is one a disk takes), the same rule wherever a host
+gives a name (a folder, Section 8.12, has it too). Where it finds no free name it will try, it
+writes none, and the program is answered `io` at the last write. A place is made only for the view that
 carried the file: the host takes note of which view it is when the drag begins, and where that view
 has ended by the time an application asks (the program's next view, or another program's, now runs in
 the pane) it makes no place and the application's promise of the file fails, for what runs now is not
@@ -1396,6 +1407,168 @@ what it is.
 
 A host that lists `stage` answers a `stage`, a `fetch` and an `unstage` as this section says. One that does
 not list it ignores them (Section 4.5): they are no kinds it knows.
+
+### 8.12 A folder to write
+
+An application that takes files may take a **folder** as well: the person drags a folder out of a view
+and lets it go on the Finder, on a file manager, on a mail program. A view says that an element carries
+a folder in the list of the files it carries (Section 9.8: a name, and no size and no type, as a
+folder has neither), and the application asks the host for it as it asks for a file (Section 8.10). The
+host makes a place of it, the **place of a folder**, as it makes the place of a file: a handle, which
+the host hands the view with the name it gives the folder, and the view passes it to its program. The
+name is held to the rule of a file's (Section 8.10), the dots at its start dropped as well: it is
+the only name in the folder that nobody saw. The program then says what is in the folder, entry by
+entry, and the host builds it.
+
+A host that does this lists `folder-write` in the `features` of its `welcome` (Section 5.2). A
+program sends a `make` or a `finish` only to a host that lists it, and a host that does not list it
+ignores them (Section 4.5).
+
+**An entry: `make`.** For the handle of a folder's place the program sends a `make`, with the
+`handle`, the `path` of the entry inside the folder, its `kind`, and for a link its `target`:
+
+- `file`: a file. The host answers with the handle of a place for it, and the program writes its bytes
+  to that handle as for any place to write (Sections 8.10 and 8.11): in `write`s, or through the
+  host's folder with a `fetch`. A file of no bytes is a `write` with `end` and no bytes;
+- `folder`: a folder, empty or not. The program says one for every folder, the empty ones
+  included, and says it before the entries inside it, as it finds them; it need not, and a host makes
+  the folders on the way to an entry that are not there yet;
+- `link`: a link that points at `target`. The host makes it with the target as it is.
+
+```frame fixtures/to-host/make-file.frame
+<ESC>_pencere;make;id=7;{"handle":"664de63fcac3e6e61bd577ba1ea4b4be","path":"src/main.rs","kind":"file"}<ESC>\
+```
+
+```frame fixtures/to-host/make-folder.frame
+<ESC>_pencere;make;id=8;{"handle":"664de63fcac3e6e61bd577ba1ea4b4be","path":"src/assets","kind":"folder"}<ESC>\
+```
+
+```frame fixtures/to-host/make-link.frame
+<ESC>_pencere;make;id=9;{"handle":"664de63fcac3e6e61bd577ba1ea4b4be","path":"src/current","kind":"link","target":"main.rs"}<ESC>\
+```
+
+The `path` is relative, and the host holds it to one rule and **refuses a path that breaks it, never
+cleans it**: a host that rewrote a part would put a file under a name the program does not know and
+no later message could name it. A path is parts joined with `/`; it neither starts nor ends with a `/`
+and has no part that is empty, `.` or `..`; each part is at most 255 bytes and has no `/`, no `\`, no
+control character (a NUL among them), none of the characters of Section 8.10 that make a name look
+other than it is (U+2028, U+2029, U+FEFF, U+202A to U+202E, U+2066 to U+2069); the whole is at most 1024
+bytes. A part that begins with a dot (`.git`, `.gitignore`) is a name like any other here. A `target` is
+at least one byte and at most 4096, with no NUL; it is any other text, a path that is not there or
+one outside the folder included. A `kind` that is not one of the three, a link without a `target`
+and a handle that is not the place of a folder are refused.
+
+The answer is a `made` whose `re` is the id of the `make`: for a file, the `handle` of the place of its
+bytes; for a folder and a link, nothing; or a `code`, and then nothing was made.
+
+```frame fixtures/to-program/made-file.frame
+<ESC>_pencere;made;id=3,re=7;{"handle":"1e7e71436c138fc55bd1870bac4e1a32"}<ESC>\
+```
+
+```frame fixtures/to-program/made.frame
+<ESC>_pencere;made;id=4,re=8;{}<ESC>\
+```
+
+```frame fixtures/to-program/made-error.frame
+<ESC>_pencere;made;id=5,re=9;{"code":"path"}<ESC>\
+```
+
+The codes of `made`:
+
+- `handle`: the handle is not the place of a folder of the view that runs, or the folder is no longer
+  one that entries are made in (it was finished, it failed, or it was given up). A view that has no
+  files (Section 5.5), and no view at all, has no handle;
+- `path`: the path is not one the host accepts, or a link has no `target` it accepts;
+- `kind`: the `kind` is not one of the three, or the host cannot make an entry of that kind (a link,
+  on a disk that has none);
+- `link`: a part of the path, before the last, is a link the program made, or one the host finds
+  there: nothing is made beneath a link;
+- `exists`: something that is not a folder is at a part of the path that has to be one, or at the
+  path of a `folder`;
+- `busy`: eight places for files of the folder are open (a place is open from its `made` to its last
+  `write`, or to the end of its `fetch`), and the program asks again when one has ended;
+- `space`: the folder has no room. The folder is stopped, as below;
+- `io`: making it failed otherwise.
+
+**Links.** The host never reads a link's target, never resolves it and never follows it: not when it
+makes one, and not when it makes anything else. A link is an entry like another: a folder that has links in
+it is written with them as links, as the person's own file manager copies it. The path of a `make` or a `write` that goes **through a link** is never written, whatever
+the link points at: the host makes and opens every part of a path without following a link, and what
+is a link is what it finds on the disk, not only what it has seen the program make (on a disk that does
+not tell `Link` from `link`, the path `link/x` goes through a link made as `Link`, and is refused as
+one). This is a MUST: a program is not trusted with where the host writes
+(Section 12.3).
+
+**The bytes of a file.** The place of a file is a place to write like any other (Sections 8.10 and
+8.11) and its handle is the host's alone, with these differences. The file is made no part until its
+first bytes, and has its name in the folder when the write with `end` has been written. Nothing in
+the folder is replaced: a file or a link whose name is taken by another entry (a name that differs
+only in case, on a disk that does not tell them apart, included) is given the next free name by the
+rule of Section 8.10, and a `folder` whose name is a folder's already is that folder. Whatever ends
+the place ends only that file: a file the
+program could not read is given up with a `finish` that has `cancel` (below), and is missing from the
+folder; the rest of it lands. A place that is not ended when the folder is finished is given up.
+
+**The end: `finish`.** The program sends a `finish` with the `handle` of the folder's place when it has
+said every entry and sent every file. The host waits for the writes that are out, gives up the places
+of files that were not ended (their parts are thrown away and the files are not in the folder), gives
+the folder its name, and answers with a `finished` whose `re` is the id of the `finish`, with no `code`
+when the folder has its name, or with one when it did not get it. The folder has its name **in one
+step and never in place of what is there**: the name the host chose when it made the place, or, where
+that is taken, the next free one by the rule of Section 8.10 (`name 2`). Until then it is built where
+the person does not see it, and whatever stops it leaves nothing.
+
+```frame fixtures/to-host/finish.frame
+<ESC>_pencere;finish;id=10;{"handle":"664de63fcac3e6e61bd577ba1ea4b4be"}<ESC>\
+```
+
+```frame fixtures/to-program/finished.frame
+<ESC>_pencere;finished;id=6,re=10;{}<ESC>\
+```
+
+```frame fixtures/to-program/finished-error.frame
+<ESC>_pencere;finished;id=6,re=10;{"code":"space"}<ESC>\
+```
+
+A `finish` with `cancel` set to `true` gives up what its `handle` names: for the place of a folder, the
+folder (everything built is thrown away); for the place of one of its files, that file, which is then
+missing from the folder and holds no more of the places open. It is answered, as an `unstage` is, as
+if it had gone wrong: with the last answer, the code `cancelled`. A `cancel` for a place that is
+already over is answered `handle`.
+
+```frame fixtures/to-host/finish-cancel.frame
+<ESC>_pencere;finish;id=11;{"handle":"1e7e71436c138fc55bd1870bac4e1a32","cancel":true}<ESC>\
+```
+
+The codes of `finished`:
+
+- `handle`: the handle is not the place of a folder of the view that runs, or it is one that has been
+  finished already; for a `cancel`, it is not a folder, nor a place for a file of one that is not over;
+- `busy`: a `make` of the folder has not been answered yet, and the program asks again when it has
+  been;
+- `space`: the folder has no room, or the host failed to give it its name for want of it;
+- `io`: giving the folder its name failed otherwise;
+- `cancelled`: the folder or the place was given up, by the program's `cancel`, or by the person
+  (below).
+
+**What stops a folder.** The person gives it up in the application's own progress, the view ends
+(Section 10.2), the disk has no room (`space`, at a `make` or at a write of one of its files), or the
+host cannot give it its name: the host gives up the places of its files, throws away everything it
+built, and the folder is not there. From then on the program's `make` and `write` for it are answered
+`handle`, and its `finish` is answered with the code of what stopped it (`space`, `io`; `cancelled`
+for the person's giving it up). Nothing of a folder that is not whole stays under the person's
+name: a process that is killed outright may leave the folder it was building, beside the place the
+person let the drag go on and with a name that says what it is (as the part of a file does,
+Section 8.10), and nothing else.
+
+**What is left out.** A program that cannot read an entry (it is not allowed to, the entry went away,
+it changed while the program read it, a name that this section does not take) does not make it, or
+gives its place up with `cancel`, and says so to the person in its own words: the host does not
+know it was ever there. The rest of the folder is made and lands.
+
+**Quiet.** A host that gives up on a place that stays silent (Section 8.10) counts the time of a
+folder from the last byte that came for any place of it, or the last `make`: a folder whose program
+is busy making entries is not a silent one. When it gives up, it gives up the folder.
 
 ## 9. Messages and the bridge of a page
 
@@ -2472,10 +2645,15 @@ own, never text another application drops on it.
 
 What a view says of the files an element carries is names, sizes and media types and never a path
 (a path of the program's machine is words the host cannot know the meaning of: Section 8.9), at most
-64, each name one line of at most 255 bytes by the rule above. An application that takes files asks the
-host for each of them when the person lets the drag go on it, and the host makes it a place to write
-to (Section 8.10), which is where the person let it go as the Save panel's is where the person
-chose: the person's own act. The host reads nothing of the view's or the program's to make it, it
+64, each name one line of at most 255 bytes by the rule above, and of a folder its name alone. An
+application that takes files asks the host for each of them when the person lets the drag go on it,
+and the host makes it a place to write to (Section 8.10), which is where the person let it go as the
+Save panel's is where the person chose: the person's own act. For a folder the place is the folder
+itself and what is in it is under it (Section 8.12): the host shows the person the name of the folder
+and nothing of what is in it, and everything the program says is inside it is shut in that folder. A
+program says where each entry goes by a path inside the folder, and the host reads it only to refuse
+it: it is never a path of the host's own to read, never one that leaves the folder or goes through a
+link, and the host writes nothing of it that the program did not send. The host reads nothing of the view's or the program's to make it, it
 writes the bytes the program sends and no others, and a file the view named stays where it was (a drag
 out is a copy). What the Save panel lets the person see and correct, the host holds instead: the
 name is one part of the view's words (Section 8.10: the part after the last `/` or `\`, the
@@ -2760,7 +2938,7 @@ interface Welcome {
   version?: number; // present with token, absent with supported
   token?: string;
   host: { name: string; version: string }; // the terminal's own product and version text (Section 5.2)
-  features?: string[]; // "dismiss" (Section 10.8), "stage" (Section 8.11), "probe" (Section 4.10)
+  features?: string[]; // "dismiss" (Section 10.8), "stage" (Section 8.11), "probe" (Section 4.10), "folder-write" (Section 8.12)
   stage?: { dir: string; token: string }; // with "stage" in features: the host's folder and what its marker file holds (Section 8.11)
   views?: ViewOffer[]; // with token (always present then): the program's list cut down to what the host opens, in the program's order; may be empty (Section 5.2)
   opens?: ViewOffer[]; // the kinds of the program's list that the host opens at none of its versions, with the versions it does open (Section 5.2); left out when none
@@ -2845,6 +3023,28 @@ interface Fetch {
 
 interface Unstage {
   id: number; // the id of the stage or the fetch taken back (Section 8.11)
+}
+
+interface Make {
+  handle: string; // 32 lowercase hex digits: the place of a folder (Section 8.12)
+  path: string; // parts joined with "/", at most 1024 bytes: where in the folder
+  kind: "file" | "folder" | "link";
+  target?: string; // with a link: what it points at, 1 to 4096 bytes
+}
+
+// A made has one of handle (for a file), code, or neither (Section 8.12).
+interface Made {
+  handle?: string; // 32 lowercase hex digits: the place of the file's bytes
+  code?: string; // why nothing was made
+}
+
+interface Finish {
+  handle: string; // 32 lowercase hex digits: the place of a folder, or of a file of one (Section 8.12)
+  cancel?: boolean; // true: give it up
+}
+
+interface Finished {
+  code?: string; // absent when the folder has its name (Section 8.12)
 }
 
 interface Probe {

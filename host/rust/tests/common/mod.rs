@@ -145,6 +145,10 @@ pub fn session_of(
     if config["probe"].as_bool() == Some(true) {
         session.offer_probe(true);
     }
+    // A host that makes a place of a folder the person lets a drag go on says so.
+    if config["folder-write"].as_bool() == Some(true) {
+        session.offer_folder_write(true);
+    }
     session
 }
 
@@ -242,8 +246,16 @@ impl Rig {
             .map(|t| token_bytes(t))
             .collect::<Vec<_>>()
             .into_iter();
-        let entropy: Box<dyn FnMut() -> [u8; 16]> =
-            Box::new(move || tokens.next().unwrap_or([9; 16]));
+        // Past the named tokens each draw is another one, so that handles made in numbers differ.
+        let mut spare = 0u64;
+        let entropy: Box<dyn FnMut() -> [u8; 16]> = Box::new(move || {
+            tokens.next().unwrap_or_else(|| {
+                spare += 1;
+                let mut token = [9; 16];
+                token[8..].copy_from_slice(&spare.to_be_bytes());
+                token
+            })
+        });
         Self {
             host: Session::new(config, MemoryStore::new(), entropy),
             ids: Ids::new(),

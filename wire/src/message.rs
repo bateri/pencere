@@ -33,6 +33,11 @@ pub const FEATURE_DISMISS: &str = "dismiss";
 /// which the bytes of a file can travel, and says where in `stage` (specification §8.11).
 pub const FEATURE_STAGE: &str = "stage";
 
+/// A feature a host may list in its `welcome`: it makes a place of a folder the person let a drag go
+/// on, for the program to write a tree of files, folders and links into, with `make` and `finish`
+/// (specification §8.12).
+pub const FEATURE_FOLDER_WRITE: &str = "folder-write";
+
 /// A feature a host may list in its `welcome`: it proves its own route to the program's machine with
 /// a `probe`, and the program answers with a `probed` (specification §4.10).
 pub const FEATURE_PROBE: &str = "probe";
@@ -268,6 +273,44 @@ pub fn wrote(code: Option<&str>) -> String {
     wire(&Wrote { code })
 }
 
+/// The host's `made`, for a file: the entry is there, and the program writes its bytes by `handle`
+/// (specification §8.12).
+pub fn made_file(handle: &str) -> String {
+    #[derive(Serialize)]
+    struct Made<'a> {
+        handle: &'a str,
+    }
+    wire(&Made { handle })
+}
+
+/// The host's `made`, for a folder or a link: the entry is there, and there is no more to it.
+pub fn made() -> String {
+    wire(&Empty {})
+}
+
+/// The host's `made` that has a `code`: nothing was made (specification §8.12).
+pub fn made_failed(code: &str) -> String {
+    #[derive(Serialize)]
+    struct Made<'a> {
+        code: &'a str,
+    }
+    wire(&Made { code })
+}
+
+/// The host's `finished`: the end of what the program said of a folder it made, or why it did not
+/// end that way, by `code` (specification §8.12).
+pub fn finished(code: Option<&str>) -> String {
+    #[derive(Serialize)]
+    struct Finished<'a> {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        code: Option<&'a str>,
+    }
+    wire(&Finished { code })
+}
+
+#[derive(Serialize)]
+struct Empty {}
+
 /// Why the host ended or refused a view (`Closed.reason`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -384,6 +427,31 @@ pub struct Fetch {
     pub size: u64,
     /// Where in the file the bytes sent start.
     pub offset: u64,
+}
+
+/// The program's `make`: one entry of a folder the host made a place of (specification §8.12).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Make {
+    /// The handle of the folder's place.
+    pub handle: String,
+    /// Where in the folder the entry is: parts joined with `/` ([`crate::tree::parts`]).
+    pub path: String,
+    /// What it is: `file`, `folder` or `link` ([`crate::tree::Kind`]).
+    pub kind: String,
+    /// What a link points at. Absent, or not a string, it is no target.
+    #[serde(default, deserialize_with = "string_or_none")]
+    pub target: Option<String>,
+}
+
+/// The program's `finish`: it ends a folder it made, or takes back a place it made for a file in
+/// it (specification §8.12).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Finish {
+    /// The handle of the folder's place, or of one of the files in it.
+    pub handle: String,
+    /// The program gives it up: nothing of it is kept.
+    #[serde(default)]
+    pub cancel: bool,
 }
 
 /// The program's `unstage`: it takes back a `stage` or a `fetch` (specification §8.11).

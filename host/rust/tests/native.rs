@@ -1461,3 +1461,707 @@ fn a_link_with_no_kit_view_open_or_from_a_host_that_opens_none_is_dropped() {
     assert!(wrote.is_empty() && acted.is_empty());
     assert_eq!(counts, (0, 1));
 }
+
+// ---- a folder the person let a drag go on (§8.12) ---------------------------------------------
+
+/// A view that has files, on a host that makes places of folders.
+fn up_with_folders() -> Rig {
+    let mut rig = up_with_files();
+    rig.host.offer_folder_write(true);
+    rig
+}
+
+/// A place of a folder named `name`.
+fn folder_in(rig: &mut Rig, name: &str) -> pencere_host::session::Dropped {
+    let view = rig.host.view_id().expect("a view that has files");
+    rig.host
+        .grant_dropped_folder(view, name)
+        .expect("a place for a folder")
+}
+
+/// The program says `make`; what the host answers at once, if it does.
+fn make(rig: &mut Rig, folder: &str, path: &str, kind: &str, target: Option<&str>) -> u32 {
+    let mut body = json!({"handle": folder, "path": path, "kind": kind});
+    if let Some(target) = target {
+        body["target"] = json!(target);
+    }
+    rig.json("make", &body)
+}
+
+/// What a `make` is answered with, when the session answers it itself: the payload.
+fn made_with(rig: &mut Rig, id: u32) -> Value {
+    let (told, acted) = rig.take();
+    assert!(acted.is_empty(), "{acted:?}");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].kind, "made");
+    assert_eq!(told[0].re(), Some(id));
+    serde_json::from_str(&told[0].payload).unwrap()
+}
+
+/// A `make` the terminal is asked about, which it makes: the `made` that comes back.
+fn made_ok(rig: &mut Rig, folder: &str, path: &str, kind: &str, target: Option<&str>) -> Value {
+    let id = make(rig, folder, path, kind, target);
+    let (told, acted) = rig.take();
+    assert!(told.is_empty(), "{told:?}");
+    assert!(
+        matches!(acted.as_slice(), [Action::MakeEntry { make, .. }] if *make == id),
+        "{acted:?}"
+    );
+    rig.host.entry_made(id, Ok(()));
+    made_with(rig, id)
+}
+
+/// The handle of the place of a file made in `folder` at `path`.
+fn file_in(rig: &mut Rig, folder: &str, path: &str) -> String {
+    let made = made_ok(rig, folder, path, "file", None);
+    made["handle"].as_str().expect("a handle").to_owned()
+}
+
+/// The program sends `finish`.
+fn finish(rig: &mut Rig, handle: &str, cancel: bool) -> u32 {
+    let mut body = json!({"handle": handle});
+    if cancel {
+        body["cancel"] = json!(true);
+    }
+    rig.json("finish", &body)
+}
+
+fn finished_with(rig: &mut Rig, id: u32) -> Value {
+    let (told, acted) = rig.take();
+    assert!(acted.is_empty(), "{acted:?}");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].kind, "finished");
+    assert_eq!(told[0].re(), Some(id));
+    serde_json::from_str(&told[0].payload).unwrap()
+}
+
+#[test]
+fn a_host_that_makes_places_of_folders_says_so_and_one_that_does_not_makes_none() {
+    let mut rig = up_with_files();
+    let view = rig.host.view_id().expect("a view that has files");
+    assert_eq!(rig.host.grant_dropped_folder(view, "photos"), None);
+    // Nor is a `make` or a `finish` answered, as the feature is not listed.
+    let id = make(&mut rig, &"0".repeat(32), "a", "folder", None);
+    let _ = finish(&mut rig, &"0".repeat(32), false);
+    let (told, acted) = rig.take();
+    assert!(
+        told.is_empty() && acted.is_empty(),
+        "{id} {told:?} {acted:?}"
+    );
+
+    let mut rig = Rig::with(kit_config(&[(ViewKind::Lua, &["0.1"])]));
+    rig.host.offer_folder_write(true);
+    let welcome = rig.hello_with(&json!([{"kind": "lua", "versions": ["0.1"]}]));
+    assert_eq!(welcome["features"], json!(["dismiss", "folder-write"]));
+}
+
+#[test]
+fn the_place_of_a_folder_has_a_name_by_the_rule_of_a_files_and_only_for_the_view_that_carried_it() {
+    let mut rig = up_with_folders();
+    let carried = rig.host.view_id().expect("a view that has files");
+    assert_eq!(folder_in(&mut rig, "a/../photos").name, "photos");
+    assert_eq!(folder_in(&mut rig, ".hidden").name, "hidden");
+    let view = rig.host.view_id().unwrap();
+    for name in ["", "..", ".", "a/", "\u{202e}"] {
+        assert_eq!(rig.host.grant_dropped_folder(view, name), None, "{name:?}");
+    }
+    rig.host.restart();
+    rig.take();
+    assert_eq!(rig.host.grant_dropped_folder(carried, "photos"), None);
+    let mut web = Rig::new();
+    web.host.offer_folder_write(true);
+    web.up_web(None);
+    assert_eq!(web.host.view_id(), None);
+}
+
+#[test]
+fn a_tree_is_made_entry_by_entry_and_the_folder_has_its_name_when_the_program_finishes_it() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    // A folder, a file with a leading dot inside it, a link, and the handle of a file the program
+    // writes to as to any place.
+    assert_eq!(
+        made_ok(&mut rig, &folder.handle, "2024", "folder", None),
+        json!({})
+    );
+    let id = make(&mut rig, &folder.handle, "2024/.git/config", "file", None);
+    let (_, acted) = rig.take();
+    let [
+        Action::MakeEntry {
+            make: asked,
+            folder: made_in,
+            parts,
+            entry: pencere_host::session::Entry::File { handle },
+        },
+    ] = acted.as_slice()
+    else {
+        panic!("{acted:?}");
+    };
+    assert_eq!((*asked, made_in.as_str()), (id, folder.handle.as_str()));
+    assert_eq!(parts, &["2024", ".git", "config"]);
+    let file = handle.clone();
+    rig.host.entry_made(id, Ok(()));
+    assert_eq!(made_with(&mut rig, id), json!({"handle": file}));
+    assert_eq!(
+        made_ok(
+            &mut rig,
+            &folder.handle,
+            "2024/link",
+            "link",
+            Some("../../x")
+        ),
+        json!({})
+    );
+    let write = write_piece(&mut rig, &file, 0, true);
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::WriteFile { write: w, handle, .. }] if *w == write && *handle == file),
+        "{acted:?}"
+    );
+    rig.host.file_written(write, Ok(()));
+    let (told, _) = rig.take();
+    assert_eq!(told[0].kind, "wrote");
+    // The folder has its name only when the program says it is whole.
+    let done = finish(&mut rig, &folder.handle, false);
+    let (told, acted) = rig.take();
+    assert!(told.is_empty(), "{told:?}");
+    assert_eq!(
+        acted,
+        [Action::FinishFolder {
+            finish: done,
+            folder: folder.handle.clone()
+        }]
+    );
+    rig.host.folder_finished(done, Ok(()));
+    assert_eq!(finished_with(&mut rig, done), json!({}));
+    // Nothing is made in it any more, and it is not finished twice.
+    let again = make(&mut rig, &folder.handle, "x", "folder", None);
+    assert_eq!(made_with(&mut rig, again), json!({"code": "handle"}));
+    let twice = finish(&mut rig, &folder.handle, false);
+    assert_eq!(finished_with(&mut rig, twice), json!({"code": "handle"}));
+}
+
+#[test]
+fn a_path_that_is_not_one_is_refused_and_never_cleaned() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let long = format!("{}/x", "a/".repeat(600));
+    let part = "b".repeat(256);
+    for path in [
+        "",
+        "/etc/passwd",
+        "../x",
+        "a/../b",
+        "a/./b",
+        "a//b",
+        "a/",
+        "a\\b",
+        "a\u{0}b",
+        "a\nb",
+        "a\u{202e}b",
+        long.as_str(),
+        part.as_str(),
+    ] {
+        let id = make(&mut rig, &folder.handle, path, "file", None);
+        assert_eq!(made_with(&mut rig, id), json!({"code": "path"}), "{path:?}");
+    }
+    // A name that begins with a dot is a name like any other inside the folder, and a path of
+    // exactly 1024 bytes is one.
+    let id = make(&mut rig, &folder.handle, ".gitignore", "file", None);
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::MakeEntry { .. }]),
+        "{acted:?}"
+    );
+    rig.host.entry_made(id, Ok(()));
+    rig.take();
+    let at_the_limit = format!("{}/{}", "a".repeat(255), "b".repeat(255))
+        + "/"
+        + &"c".repeat(255)
+        + "/"
+        + &"d".repeat(255);
+    assert_eq!(at_the_limit.len(), 1023);
+    let id = make(&mut rig, &folder.handle, &at_the_limit, "folder", None);
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::MakeEntry { .. }]),
+        "{acted:?}"
+    );
+    rig.host.entry_made(id, Ok(()));
+    rig.take();
+    // A kind it does not know, a link without a target, a target that is not one.
+    for (kind, target) in [
+        ("pipe", None),
+        ("link", None),
+        ("link", Some("")),
+        ("link", Some("a\u{0}b")),
+    ] {
+        let id = make(&mut rig, &folder.handle, "x", kind, target);
+        let told = made_with(&mut rig, id);
+        assert_eq!(told["code"], if kind == "pipe" { "kind" } else { "path" });
+    }
+    // A handle that is no place of a folder.
+    let id = make(&mut rig, &"0".repeat(32), "x", "file", None);
+    assert_eq!(made_with(&mut rig, id), json!({"code": "handle"}));
+    let id = make(&mut rig, "not a handle", "x", "file", None);
+    assert_eq!(made_with(&mut rig, id), json!({"code": "handle"}));
+    let id = make(&mut rig, &folder.handle[..8], "x", "file", None);
+    assert_eq!(made_with(&mut rig, id), json!({"code": "handle"}));
+}
+
+#[test]
+fn nothing_is_made_beneath_a_link_the_program_made() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    made_ok(&mut rig, &folder.handle, "a/link", "link", Some("/"));
+    for (path, kind) in [
+        ("a/link/x", "file"),
+        ("a/link/x/y", "folder"),
+        ("a/link/x", "link"),
+    ] {
+        let id = make(
+            &mut rig,
+            &folder.handle,
+            path,
+            kind,
+            (kind == "link").then_some("t"),
+        );
+        assert_eq!(made_with(&mut rig, id), json!({"code": "link"}), "{path}");
+    }
+    // The link itself is the last part, which is no part beneath it; beside it is not beneath it.
+    made_ok(&mut rig, &folder.handle, "a/other", "file", None);
+    made_ok(&mut rig, &folder.handle, "a/link2", "folder", None);
+}
+
+#[test]
+fn an_entry_the_terminal_does_not_make_is_told_as_its_code_and_leaves_no_place() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    for (error, code) in [
+        (pencere_host::session::EntryError::Exists, "exists"),
+        (pencere_host::session::EntryError::Link, "link"),
+        (pencere_host::session::EntryError::Unsupported, "kind"),
+        (pencere_host::session::EntryError::Io, "io"),
+    ] {
+        let id = make(&mut rig, &folder.handle, "a", "file", None);
+        let (_, acted) = rig.take();
+        let [
+            Action::MakeEntry {
+                entry: pencere_host::session::Entry::File { handle },
+                ..
+            },
+        ] = acted.as_slice()
+        else {
+            panic!("{acted:?}");
+        };
+        let handle = handle.clone();
+        rig.host.entry_made(id, Err(error));
+        assert_eq!(made_with(&mut rig, id), json!({"code": code}));
+        // The place was never handed out: a write to it is refused.
+        let write = write_piece(&mut rig, &handle, 0, true);
+        assert_eq!(refused_with(&mut rig, write), r#"{"code":"handle"}"#);
+    }
+    // A result for a make that is not out goes nowhere.
+    rig.host.entry_made(999, Ok(()));
+    let (told, acted) = rig.take();
+    assert!(told.is_empty() && acted.is_empty(), "{told:?} {acted:?}");
+}
+
+#[test]
+fn no_more_than_eight_places_of_one_folder_are_open_and_one_that_ends_makes_room() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let other = folder_in(&mut rig, "videos");
+    let files: Vec<String> = (0..8)
+        .map(|i| file_in(&mut rig, &folder.handle, &format!("f{i}")))
+        .collect();
+    let id = make(&mut rig, &folder.handle, "ninth", "file", None);
+    assert_eq!(made_with(&mut rig, id), json!({"code": "busy"}));
+    // A folder, a link and the places of another folder are not counted.
+    made_ok(&mut rig, &folder.handle, "dir", "folder", None);
+    made_ok(&mut rig, &folder.handle, "ln", "link", Some("f0"));
+    file_in(&mut rig, &other.handle, "g0");
+    // The last write of a place ends it.
+    let write = write_piece(&mut rig, &files[0], 0, true);
+    rig.take();
+    rig.host.file_written(write, Ok(()));
+    rig.take();
+    file_in(&mut rig, &folder.handle, "ninth");
+    // A place the program gives up makes room too.
+    let id = make(&mut rig, &folder.handle, "tenth", "file", None);
+    assert_eq!(made_with(&mut rig, id), json!({"code": "busy"}));
+    let cancel = finish(&mut rig, &files[1], true);
+    assert_eq!(
+        finished_with(&mut rig, cancel),
+        json!({"code": "cancelled"})
+    );
+    file_in(&mut rig, &folder.handle, "tenth");
+}
+
+#[test]
+fn a_folder_the_person_gives_up_leaves_nothing_and_what_the_program_sends_is_refused() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let file = file_in(&mut rig, &folder.handle, "a");
+    let ended = file_in(&mut rig, &folder.handle, "b");
+    let write = write_piece(&mut rig, &file, 0, false);
+    rig.take();
+    rig.host.file_written(write, Ok(()));
+    rig.take();
+    let last = write_piece(&mut rig, &ended, 0, true);
+    rig.take();
+    rig.host.file_written(last, Ok(()));
+    rig.take();
+    rig.host.abandon_save(&folder.handle);
+    let (told, acted) = rig.take();
+    assert!(told.is_empty(), "{told:?}");
+    // What was written to the place that was not over is thrown away, and the folder with it.
+    assert_eq!(
+        acted,
+        [
+            Action::AbortWrite {
+                handle: file.clone()
+            },
+            Action::AbortFolder {
+                folder: folder.handle.clone()
+            },
+        ]
+    );
+    let write = write_piece(&mut rig, &file, 2, true);
+    assert_eq!(refused_with(&mut rig, write), r#"{"code":"handle"}"#);
+    let id = make(&mut rig, &folder.handle, "c", "folder", None);
+    assert_eq!(made_with(&mut rig, id), json!({"code": "handle"}));
+    let done = finish(&mut rig, &folder.handle, false);
+    assert_eq!(finished_with(&mut rig, done), json!({"code": "cancelled"}));
+    // The folder is given up once.
+    rig.host.abandon_save(&folder.handle);
+    let (told, acted) = rig.take();
+    assert!(told.is_empty() && acted.is_empty(), "{told:?} {acted:?}");
+}
+
+#[test]
+fn a_folder_the_person_gives_up_while_it_is_being_finished_tells_the_program_cancelled() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let done = finish(&mut rig, &folder.handle, false);
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::FinishFolder { .. }]),
+        "{acted:?}"
+    );
+    rig.host.abandon_save(&folder.handle);
+    let (told, acted) = rig.take();
+    assert_eq!(
+        acted,
+        [Action::AbortFolder {
+            folder: folder.handle.clone()
+        }]
+    );
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].re(), Some(done));
+    assert_eq!(told[0].payload, r#"{"code":"cancelled"}"#);
+    // What the terminal says of the finish afterwards changes nothing.
+    rig.host.folder_finished(done, Ok(()));
+    let (told, acted) = rig.take();
+    assert!(told.is_empty() && acted.is_empty(), "{told:?} {acted:?}");
+}
+
+#[test]
+fn a_file_of_a_folder_the_program_gives_up_is_missing_and_the_rest_of_the_folder_lands() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let bad = file_in(&mut rig, &folder.handle, "bad");
+    let good = file_in(&mut rig, &folder.handle, "good");
+    let write = write_piece(&mut rig, &bad, 0, false);
+    rig.take();
+    rig.host.file_written(write, Ok(()));
+    rig.take();
+    let cancel = finish(&mut rig, &bad, true);
+    let (told, acted) = rig.take();
+    assert_eq!(
+        acted,
+        [Action::AbortWrite {
+            handle: bad.clone()
+        }]
+    );
+    assert_eq!(told[0].payload, r#"{"code":"cancelled"}"#);
+    // The place is over: a second cancel and a write are `handle`.
+    let again = finish(&mut rig, &bad, true);
+    assert_eq!(finished_with(&mut rig, again), json!({"code": "handle"}));
+    let write = write_piece(&mut rig, &bad, 2, true);
+    assert_eq!(refused_with(&mut rig, write), r#"{"code":"handle"}"#);
+    let _ = cancel;
+    // A file's place is not finished without `cancel`: that is the folder's.
+    let not = finish(&mut rig, &good, false);
+    assert_eq!(finished_with(&mut rig, not), json!({"code": "handle"}));
+    let write = write_piece(&mut rig, &good, 0, true);
+    rig.take();
+    rig.host.file_written(write, Ok(()));
+    rig.take();
+    let done = finish(&mut rig, &folder.handle, false);
+    let (_, acted) = rig.take();
+    assert_eq!(
+        acted,
+        [Action::FinishFolder {
+            finish: done,
+            folder: folder.handle.clone()
+        }]
+    );
+    rig.host.folder_finished(done, Ok(()));
+    assert_eq!(finished_with(&mut rig, done), json!({}));
+}
+
+#[test]
+fn a_finish_waits_for_the_writes_that_are_out_and_gives_up_the_files_that_were_not_ended() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let whole = file_in(&mut rig, &folder.handle, "whole");
+    let torn = file_in(&mut rig, &folder.handle, "torn");
+    let write = write_piece(&mut rig, &whole, 0, true);
+    rig.take();
+    let part = write_piece(&mut rig, &torn, 0, false);
+    rig.take();
+    rig.host.file_written(part, Ok(()));
+    rig.take();
+    let done = finish(&mut rig, &folder.handle, false);
+    // The torn file is given up; the folder waits for the write of the whole one that is out.
+    let (told, acted) = rig.take();
+    assert!(told.is_empty(), "{told:?}");
+    assert_eq!(acted, [Action::AbortWrite { handle: torn }]);
+    rig.host.file_written(write, Ok(()));
+    let (told, acted) = rig.take();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].kind, "wrote");
+    assert_eq!(
+        acted,
+        [Action::FinishFolder {
+            finish: done,
+            folder: folder.handle.clone()
+        }]
+    );
+    rig.host.folder_finished(done, Ok(()));
+    assert_eq!(finished_with(&mut rig, done), json!({}));
+}
+
+#[test]
+fn a_finish_is_busy_while_a_make_is_out() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let id = make(&mut rig, &folder.handle, "a", "folder", None);
+    rig.take();
+    let done = finish(&mut rig, &folder.handle, false);
+    assert_eq!(finished_with(&mut rig, done), json!({"code": "busy"}));
+    rig.host.entry_made(id, Ok(()));
+    made_with(&mut rig, id);
+    let done = finish(&mut rig, &folder.handle, false);
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::FinishFolder { .. }]),
+        "{acted:?}"
+    );
+    rig.host.folder_finished(done, Ok(()));
+    assert_eq!(finished_with(&mut rig, done), json!({}));
+}
+
+#[test]
+fn a_folder_that_has_no_room_is_stopped_whole_and_the_program_is_told_what_stopped_it() {
+    use pencere_host::session::{EntryError, FileError};
+    // At a make.
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let file = file_in(&mut rig, &folder.handle, "a");
+    let write = write_piece(&mut rig, &file, 0, false);
+    rig.take();
+    rig.host.file_written(write, Ok(()));
+    rig.take();
+    let id = make(&mut rig, &folder.handle, "b", "folder", None);
+    rig.take();
+    rig.host.entry_made(id, Err(EntryError::Space));
+    let (told, acted) = rig.take();
+    assert_eq!(told[0].payload, r#"{"code":"space"}"#);
+    assert_eq!(
+        acted,
+        [
+            Action::AbortWrite {
+                handle: file.clone()
+            },
+            Action::AbortFolder {
+                folder: folder.handle.clone()
+            }
+        ]
+    );
+    let next = make(&mut rig, &folder.handle, "c", "folder", None);
+    assert_eq!(made_with(&mut rig, next), json!({"code": "handle"}));
+    let done = finish(&mut rig, &folder.handle, false);
+    assert_eq!(finished_with(&mut rig, done), json!({"code": "space"}));
+
+    // At the write of a file.
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let file = file_in(&mut rig, &folder.handle, "a");
+    let write = write_piece(&mut rig, &file, 0, false);
+    rig.take();
+    rig.host.file_written(write, Err(FileError::Space));
+    let (told, acted) = rig.take();
+    assert_eq!(told[0].payload, r#"{"code":"space"}"#);
+    assert!(
+        acted.contains(&Action::AbortFolder {
+            folder: folder.handle.clone()
+        }),
+        "{acted:?}"
+    );
+    let done = finish(&mut rig, &folder.handle, false);
+    assert_eq!(finished_with(&mut rig, done), json!({"code": "space"}));
+
+    // At the finish itself, and again at a second one.
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let done = finish(&mut rig, &folder.handle, false);
+    rig.take();
+    rig.host.folder_finished(done, Err(FileError::Io));
+    assert_eq!(finished_with(&mut rig, done), json!({"code": "io"}));
+    let again = finish(&mut rig, &folder.handle, false);
+    assert_eq!(finished_with(&mut rig, again), json!({"code": "io"}));
+}
+
+#[test]
+fn a_view_that_ends_throws_away_the_folder_whether_its_files_were_ended_or_not() {
+    for how in ["written", "unwritten", "finishing", "none"] {
+        let mut rig = up_with_folders();
+        let folder = folder_in(&mut rig, "photos");
+        let other = folder_in(&mut rig, "videos");
+        let mut finished = None;
+        match how {
+            "written" | "unwritten" => {
+                let file = file_in(&mut rig, &folder.handle, "a");
+                if how == "written" {
+                    let write = write_piece(&mut rig, &file, 0, false);
+                    rig.take();
+                    rig.host.file_written(write, Ok(()));
+                    rig.take();
+                }
+            }
+            "finishing" => finished = Some(finish(&mut rig, &folder.handle, false)),
+            _ => {}
+        }
+        rig.take();
+        // A folder that has its name is not thrown away.
+        let done = finish(&mut rig, &other.handle, false);
+        rig.take();
+        rig.host.folder_finished(done, Ok(()));
+        rig.take();
+        rig.host.close_view();
+        let (_, acted) = rig.take();
+        let folders: Vec<&String> = acted
+            .iter()
+            .filter_map(|a| match a {
+                Action::AbortFolder { folder } => Some(folder),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(folders, [&folder.handle], "{how}: {acted:?}");
+        assert_eq!(
+            acted
+                .iter()
+                .filter(|a| matches!(a, Action::AbortWrite { .. }))
+                .count(),
+            usize::from(how == "written"),
+            "{how}: {acted:?}"
+        );
+        // A result the terminal gives after the end goes nowhere.
+        if let Some(finish) = finished {
+            rig.host.folder_finished(finish, Ok(()));
+        }
+        let (told, acted) = rig.take();
+        assert!(
+            told.is_empty() && acted.is_empty(),
+            "{how}: {told:?} {acted:?}"
+        );
+    }
+}
+
+#[test]
+fn the_places_of_a_folder_belong_to_the_view_that_carried_it() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let file = file_in(&mut rig, &folder.handle, "a");
+    rig.host.restart();
+    let (wrote, _) = rig.take();
+    let welcome: Value = serde_json::from_str(&wrote[0].payload).unwrap();
+    open(
+        &mut rig,
+        SCRIPT.len() as u64,
+        &json!({"version": "0.1", "token": welcome["token"]}),
+    );
+    rig.take();
+    // The first view's folder and its files are not the second's to write to.
+    let id = make(&mut rig, &folder.handle, "b", "folder", None);
+    assert_eq!(made_with(&mut rig, id), json!({"code": "handle"}));
+    let write = write_piece(&mut rig, &file, 0, true);
+    assert_eq!(refused_with(&mut rig, write), r#"{"code":"handle"}"#);
+    let done = finish(&mut rig, &folder.handle, false);
+    assert_eq!(finished_with(&mut rig, done), json!({"code": "handle"}));
+}
+
+#[test]
+fn a_file_of_a_folder_goes_through_the_hosts_folder_like_any_place() {
+    let mut rig = up_with_folders();
+    rig.host.offer_stage(Some(
+        pencere_host::session::StageDir::new(
+            "/home/p/.pencere/stage/1",
+            "3f9c2a7be1d84056a9c4e7b1d2f80a65",
+        )
+        .expect("a folder"),
+    ));
+    rig.take();
+    let folder = folder_in(&mut rig, "photos");
+    let file = file_in(&mut rig, &folder.handle, "a");
+    let fetch = rig.json("fetch", &json!({"handle": file, "size": 5, "offset": 0}));
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::FetchFile { fetch: f, .. }] if *f == fetch),
+        "{acted:?}"
+    );
+    // What is fetched is the file's, and the place is over at the end of its fetch.
+    rig.host.fetched(fetch, Ok(5));
+    let (told, _) = rig.take();
+    assert_eq!(told[0].kind, "fetched");
+    let done = finish(&mut rig, &folder.handle, false);
+    let (told, acted) = rig.take();
+    assert!(told.is_empty(), "{told:?}");
+    assert_eq!(
+        acted,
+        [Action::FinishFolder {
+            finish: done,
+            folder: folder.handle.clone()
+        }]
+    );
+    rig.host.folder_finished(done, Ok(()));
+    assert_eq!(finished_with(&mut rig, done), json!({}));
+
+    // A fetch still out at the finish is a file that was not ended: it is given up, and the
+    // program is told its fetch did not complete.
+    let folder = folder_in(&mut rig, "videos");
+    let file = file_in(&mut rig, &folder.handle, "a");
+    let fetch = rig.json("fetch", &json!({"handle": file, "size": 5, "offset": 0}));
+    rig.take();
+    let done = finish(&mut rig, &folder.handle, false);
+    let (told, acted) = rig.take();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(
+        (told[0].kind.as_str(), told[0].re()),
+        ("fetched", Some(fetch))
+    );
+    assert!(told[0].payload.contains("cancelled"), "{told:?}");
+    assert!(
+        acted.contains(&Action::FinishFolder {
+            finish: done,
+            folder: folder.handle.clone()
+        }),
+        "{acted:?}"
+    );
+    // What the terminal says of the fetch afterwards changes nothing.
+    rig.host.fetched(fetch, Ok(5));
+    let (told, _) = rig.take();
+    assert!(told.is_empty(), "{told:?}");
+}

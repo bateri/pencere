@@ -2692,6 +2692,93 @@ fn a_handoff_waits_without_holding_the_loop_and_says_how_the_program_ended() {
 }
 
 #[test]
+fn a_folder_is_sent_entry_by_entry_to_the_place_of_a_folder_and_what_is_left_out_is_told() {
+    let from = directory("send-folder");
+    std::fs::write(from.join("a.txt"), "hi").expect("a file");
+    std::fs::create_dir(from.join("empty")).expect("a folder");
+    std::os::unix::fs::symlink("a.txt", from.join("link")).expect("a link");
+    // A name the terminal does not take (a backslash is no part of a path), left out whoever runs this.
+    std::fs::write(from.join("bad\\name"), "no").expect("a file");
+    let mut app = Talk::start(&format!(
+        r#"
+        local pencere = require("pencere")
+        pencere.serve {{
+            page = "page.lua",
+            calls = {{ send = function()
+                return pencere.files.send_folder("f1", {path:?})
+            end }},
+        }}
+        "#,
+        path = from.to_str().expect("text")
+    ));
+    app.say(&serde_json::json!({ "call": { "id": 1, "method": "send" } }));
+    let mut said = Vec::new();
+    loop {
+        match app.said() {
+            Some(pencere::Said::Make(making)) => {
+                said.push(format!("make {:?} {}", making.kind(), making.path()));
+                if making.kind() == pencere::EntryKind::File {
+                    making.made_file("f2");
+                } else {
+                    making.made();
+                }
+            }
+            Some(pencere::Said::Write(piece)) => {
+                said.push(format!(
+                    "write {} {:?} {}",
+                    piece.handle(),
+                    String::from_utf8_lossy(piece.bytes()),
+                    piece.end()
+                ));
+                piece.written();
+            }
+            Some(pencere::Said::Finish(finishing)) => {
+                said.push(format!(
+                    "finish {} {}",
+                    finishing.handle(),
+                    finishing.cancel()
+                ));
+                finishing.done();
+                break;
+            }
+            other => panic!("something else: {other:?}"),
+        }
+    }
+    assert_eq!(
+        said,
+        [
+            "make File a.txt",
+            "write f2 \"hi\" true",
+            "make Folder empty",
+            "make Link link",
+            "finish f1 false",
+        ]
+    );
+    assert_eq!(
+        app.response(1),
+        serde_json::json!({ "id": 1, "result": {
+            "bytes": 2, "files": 1, "folders": 1, "links": 1,
+            "left_out": [{ "path": "bad\\name", "reason": "name" }],
+        } })
+    );
+    let (exit, printed) = app.finish();
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    // What is not a folder is no folder to send, and a place that cannot be asked for fails at once.
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local ok, err = pcall(pencere.files.send_folder, "f1", {file:?})
+        print(ok, err.code)
+        local fine, why = pcall(pencere.files.send_folder, "f1", {file:?}, {{ nothing = 1 }})
+        print(fine, why.code ~= nil)
+        "#,
+        file = from.join("a.txt").to_str().expect("text")
+    ));
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert!(printed.starts_with("false\t"), "{printed}");
+}
+
+#[test]
 fn bytes_are_saved_where_the_person_chose_and_a_file_is_not_received_over_one_that_is_there() {
     let mut app = Talk::start(
         r#"

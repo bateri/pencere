@@ -29,6 +29,7 @@
 //! sandbox of the views it draws itself and the window.
 
 mod files;
+mod folders;
 mod native;
 mod page;
 mod probing;
@@ -42,6 +43,7 @@ pub use files::{
     ATTACHED_SCHEME, AttachedFiles, Dropped, FileError, FileGrant, MAX_FILE_PIECE, MAX_OPEN_READS,
     MAX_OPEN_TRANSFERS, ViewId, attached_digest, has_files,
 };
+pub use folders::{Entry, EntryError, MAX_OPEN_PLACES};
 pub use probing::MOST_TTL;
 pub use staging::{FetchError, StageDir, StageError};
 
@@ -52,8 +54,8 @@ use crate::frame::{
 };
 use crate::icon::{self, Icon};
 use crate::message::{
-    self, Bye, Dismiss, FEATURE_DISMISS, FEATURE_PROBE, FEATURE_STAGE, Features, Hello, HostInfo,
-    OpenBody, Reason, SUPPORTED_VERSIONS, TokenProbe, ViewOffer,
+    self, Bye, Dismiss, FEATURE_DISMISS, FEATURE_FOLDER_WRITE, FEATURE_PROBE, FEATURE_STAGE,
+    Features, Hello, HostInfo, OpenBody, Reason, SUPPORTED_VERSIONS, TokenProbe, ViewOffer,
 };
 use crate::sandbox::{self, Access, AccessError, Consent, Grant};
 use crate::take::Kind;
@@ -502,6 +504,51 @@ pub enum Action {
         /// The name of the pipe: 32 lowercase hex digits, the host's own.
         pipe: String,
     },
+    /// Make an entry of the folder whose place has this handle (specification §8.12,
+    /// [`Session::grant_dropped_folder`]), and answer with [`Session::entry_made`] and `make`. The
+    /// terminal builds the folder where the person cannot see it, beside the place the person let
+    /// the drag go on, and gives it its name only when [`Action::FinishFolder`] says so. `parts`
+    /// is the path of the entry inside the folder, each part a name the session has held to
+    /// [`pencere_wire::tree::parts`]. The terminal makes the folders on the way that are not there
+    /// yet, and **never follows a link**: not one in the path, whatever the disk calls its parts
+    /// ([`EntryError::Link`]; the session refuses by the names it has seen, the terminal by what it
+    /// finds), and not the target of one it makes. A folder there already is the folder an entry
+    /// that is a folder asks for; where something that is not a folder is at a part that has to be
+    /// one, or at the path of a folder, the answer is [`EntryError::Exists`]. An [`Entry::File`] is
+    /// made no part until its first bytes: the [`Action::WriteFile`]s and [`Action::FetchFile`]s of
+    /// its handle are the file's, whose last gives it its name in the folder; and a file or a link
+    /// whose name is taken is given the next free one (`name 2`), never put in place of what is
+    /// there. An [`Entry::Link`] is made with the target as it is, which is never read; a terminal
+    /// that cannot answers [`EntryError::Unsupported`].
+    MakeEntry {
+        /// Identifies the request in the answer: the id of the program's `make`.
+        make: u32,
+        /// The handle of the folder's place.
+        folder: String,
+        /// The path of the entry inside the folder.
+        parts: Vec<String>,
+        /// What it is.
+        entry: Entry,
+    },
+    /// Give the folder whose place has this handle its name, in one step and never in place of what
+    /// is there: the name the terminal gave it when it made the place, or the next free one
+    /// (`name 2`) where that is taken. The writes of its files have been written
+    /// (specification §8.12). Answer with [`Session::folder_finished`] and `finish`.
+    FinishFolder {
+        /// Identifies the request in the answer: the id of the program's `finish`.
+        finish: u32,
+        /// The handle of the folder's place.
+        folder: String,
+    },
+    /// Throw away what has been built for the folder whose place has this handle, the folder and
+    /// everything in it, and make nothing more of it: the person or the program gave it up, a disk
+    /// with no room stopped it, or the view ended before the folder was finished (§8.12, §10.2).
+    /// The [`Action::AbortWrite`] of the places under it come first. A terminal that has given the
+    /// folder its name has kept its promise and throws nothing away.
+    AbortFolder {
+        /// The handle of the folder's place.
+        folder: String,
+    },
     /// Stop the transfer whose [`Action::StageFile`] or [`Action::FetchFile`] had this id: close its
     /// pipe and delete it, and give up the bytes in flight. The program took it back, or its view
     /// ended (specification §8.11, §10.2). A part that a fetch had written is thrown away by the
@@ -769,6 +816,8 @@ pub struct Session<S: Store, E: Entropy> {
     stage: Option<StageDir>,
     /// Whether the host proves its own route with a `probe` (§4.10).
     probe: bool,
+    /// Whether the host makes a place of a folder for the program to write a tree into (§8.12).
+    folder_write: bool,
     phase: Phase,
     /// What the view that runs has attached, which a thread other than the session's can read
     /// (`attached_files`). Every view's files are put in it and emptied from it.
@@ -777,6 +826,18 @@ pub struct Session<S: Store, E: Entropy> {
     body: BodyDecoder,
     actions: Vec<Action>,
     diagnostics: Diagnostics,
+}
+
+/// The names of the features a welcome lists, as many as the host offers.
+struct FeatureNames {
+    names: [&'static str; 4],
+    len: usize,
+}
+
+impl FeatureNames {
+    fn listed(&self) -> &[&'static str] {
+        self.names.get(..self.len).unwrap_or_default()
+    }
 }
 
 impl<S: Store, E: Entropy> Session<S, E> {
@@ -803,6 +864,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
             dismiss: true,
             stage: None,
             probe: false,
+            folder_write: false,
             phase: Phase::Idle,
             attached: AttachedFiles::default(),
             stream: StreamDecoder::new(Direction::ToHost),
@@ -868,6 +930,8 @@ impl<S: Store, E: Entropy> Session<S, E> {
             "stage" => self.on_stage(&message),
             "fetch" => self.on_fetch(&message),
             "unstage" => self.on_unstage(&message),
+            "make" => self.on_make(&message),
+            "finish" => self.on_finish(&message),
             "probed" => self.on_probed(&message),
             "msg" => self.on_msg(&message),
             "bye" => self.on_bye(&message),
@@ -1113,22 +1177,31 @@ impl<S: Store, E: Entropy> Session<S, E> {
 
     /// What the `welcome` says the host supports: closing a view at the program's request, unless
     /// the host was told not to ([`Session::offer_dismiss`]), a folder on the program's machine
-    /// if it was told where ([`Session::offer_stage`]), and the proof of its own route if it was
-    /// told to ([`Session::offer_probe`]).
-    fn features(&self) -> Features<'_> {
-        let names: &'static [&'static str] = match (self.dismiss, self.stage.is_some(), self.probe)
-        {
-            (true, true, true) => &[FEATURE_DISMISS, FEATURE_STAGE, FEATURE_PROBE],
-            (true, true, false) => &[FEATURE_DISMISS, FEATURE_STAGE],
-            (true, false, true) => &[FEATURE_DISMISS, FEATURE_PROBE],
-            (true, false, false) => &[FEATURE_DISMISS],
-            (false, true, true) => &[FEATURE_STAGE, FEATURE_PROBE],
-            (false, true, false) => &[FEATURE_STAGE],
-            (false, false, true) => &[FEATURE_PROBE],
-            (false, false, false) => &[],
+    /// if it was told where ([`Session::offer_stage`]), the proof of its own route if it was
+    /// told to ([`Session::offer_probe`]) and a place for the folders the person drags out of a view
+    /// if it was told to ([`Session::offer_folder_write`]), in that order.
+    fn feature_names(&self) -> FeatureNames {
+        let mut names = FeatureNames {
+            names: [""; 4],
+            len: 0,
         };
+        for (listed, name) in [
+            (self.dismiss, FEATURE_DISMISS),
+            (self.stage.is_some(), FEATURE_STAGE),
+            (self.probe, FEATURE_PROBE),
+            (self.folder_write, FEATURE_FOLDER_WRITE),
+        ] {
+            if listed && let Some(slot) = names.names.get_mut(names.len) {
+                *slot = name;
+                names.len += 1;
+            }
+        }
+        names
+    }
+
+    fn features<'a>(&'a self, names: &'a FeatureNames) -> Features<'a> {
         Features {
-            names,
+            names: names.listed(),
             stage: self.stage.as_ref(),
         }
     }
@@ -1164,11 +1237,12 @@ impl<S: Store, E: Entropy> Session<S, E> {
             Some(version) => {
                 let (offered, opens) = self.offer_for(&hello.views);
                 let token = self.issue_token(false, offered.clone());
+                let names = self.feature_names();
                 message::welcome_offer(
                     version,
                     token.as_str(),
                     &self.config.host,
-                    &self.features(),
+                    &self.features(&names),
                     &offered,
                     &opens,
                     false,
@@ -1200,11 +1274,12 @@ impl<S: Store, E: Entropy> Session<S, E> {
         let (offered, _) = self.offer_for(&listed);
         let token = self.issue_token(true, offered.clone());
         let version = SUPPORTED_VERSIONS.last().copied().unwrap_or(1);
+        let names = self.feature_names();
         let payload = message::welcome_offer(
             version,
             token.as_str(),
             &self.config.host,
-            &self.features(),
+            &self.features(&names),
             &offered,
             &[],
             true,
@@ -1736,6 +1811,10 @@ impl<S: Store, E: Entropy> Session<S, E> {
                 // person's to lose, not to find half-written (§8.10).
                 for handle in live.files.unfinished_saves() {
                     self.actions.push(Action::AbortWrite { handle });
+                }
+                // So is a folder built and never finished (§8.12).
+                for folder in live.files.unfinished_folders() {
+                    self.actions.push(Action::AbortFolder { folder });
                 }
                 self.finish(cause, re, true);
             }

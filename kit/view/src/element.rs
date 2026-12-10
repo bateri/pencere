@@ -250,17 +250,21 @@ pub struct Carry {
     pub files: Vec<CarryFile>,
 }
 
-/// A file a drag out of the view says it is ([`Carry::files`]). The rule of its name and type is
-/// `pencere_wire::carry`'s.
+/// A file or a folder a drag out of the view says it is ([`Carry::files`]). The rule of its name
+/// and type is `pencere_wire::carry`'s.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CarryFile {
     /// What the page calls it: one line of at most 255 bytes, and not a path (a host writes the
     /// file under one part of it).
     pub name: String,
-    /// How many bytes it will have, the page's say: the host holds the bytes that come to it.
+    /// How many bytes it will have, the page's say: the host holds the bytes that come to it. A
+    /// folder has none to say: 0.
     pub size: u64,
-    /// Its media type (`image/png`), where the page says.
+    /// Its media type (`image/png`), where the page says. A folder has none.
     pub media_type: Option<String>,
+    /// It is a folder, not a file: the application asks the host for a folder, and what is in it
+    /// is said by the program when it is asked for, never by the page.
+    pub folder: bool,
 }
 
 impl Carry {

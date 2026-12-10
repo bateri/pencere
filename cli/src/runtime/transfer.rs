@@ -80,6 +80,22 @@ fn start(
     Ok(())
 }
 
+/// What a folder came to, as the app is told: `{ bytes =, files =, folders =, links =, left_out =
+/// { { path =, reason = }, ... } }`.
+fn folder_sent(sent: &pencere::FolderSent) -> serde_json::Value {
+    serde_json::json!({
+        "bytes": sent.bytes,
+        "files": sent.files,
+        "folders": sent.folders,
+        "links": sent.links,
+        "left_out": sent
+            .left_out
+            .iter()
+            .map(|left| serde_json::json!({ "path": left.path, "reason": left.reason.code() }))
+            .collect::<Vec<_>>(),
+    })
+}
+
 /// What `file_receive` is given: the handle, where to, `progress`, `path`, `size`, `replace` and `done`.
 type Receiving = (
     String,
@@ -161,6 +177,21 @@ pub fn natives(lua: &Lua, core: &Rc<Core>, native: &Table) -> mlua::Result<()> {
                         progress(sent);
                     })?;
                     Ok(serde_json::Value::from(bytes))
+                })
+            },
+        )?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "file_send_folder",
+        lua.create_function(
+            move |_, (handle, from, progress, done): (String, String, Option<Function>, Function)| {
+                let from = hold.world.path(&from);
+                // A folder is given up where `progress` says `false`, as a receiving is: what was built
+                // is thrown away.
+                start(&hold, progress, done, move |control, progress| {
+                    let sent = control.send_folder(&handle, &from, progress)?;
+                    Ok(folder_sent(&sent))
                 })
             },
         )?,

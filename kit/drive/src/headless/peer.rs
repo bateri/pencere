@@ -43,8 +43,13 @@ pub trait Peer {
     /// application's that took files dragged out of the view: the file is written to `target` as
     /// the program sends it by `handle`. A peer that does not write files holds none.
     fn place(&mut self, _handle: &str, _target: std::path::PathBuf) {}
-    /// The host took the place of `handle` back (the person gave the file up): what was written to
-    /// it is thrown away, and a piece that comes for it is refused.
+    /// The host made a place for the program to write a **folder** to, as an application that takes
+    /// folders makes (specification §8.12): the program says what is in it, entry by entry, and the
+    /// folder has the name of `target` once the program says it is whole, never in place of what is
+    /// there. A peer that does not write files holds none.
+    fn place_folder(&mut self, _handle: &str, _target: std::path::PathBuf) {}
+    /// The host took the place of `handle` back (the person gave the file or the folder up): what
+    /// was written to it is thrown away, and a piece that comes for it is refused.
     fn displace(&mut self, _handle: &str) {}
 }
 

@@ -213,6 +213,21 @@ pub(crate) enum Request {
     Unstage {
         id: u32,
     },
+    /// An entry of the folder a handle is the place of (§8.12): the handle of the place of a file's
+    /// bytes, if it is one, or what the terminal refused it with.
+    Make {
+        folder: String,
+        path: String,
+        kind: &'static str,
+        target: Option<String>,
+        reply: SyncSender<Result<Option<String>, FileError>>,
+    },
+    /// The end of a folder's place, or (`cancel`) a place the program gives up (§8.12).
+    Finish {
+        handle: String,
+        cancel: bool,
+        reply: SyncSender<Result<(), FileError>>,
+    },
 }
 
 /// What the program does with how a command it lent the terminal to ended, before the view is

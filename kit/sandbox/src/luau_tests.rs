@@ -3745,14 +3745,17 @@ fn an_element_that_carries_files_says_them_in_the_frame_and_an_application_that_
                 files[1].type = "text/plain"
                 return pencere.div()
                     :child(pencere.div():id("card"):size(40, 20)
-                        :carry({ path = "/Users/a/a b.txt", files = { { name = "a b.txt", size = 12, type = "text/plain" }, { name = "c.bin", size = 0 } } }))
+                        :carry({ path = "/Users/a/a b.txt", files = { { name = "a b.txt", size = 12, type = "text/plain" }, { name = "c.bin", size = 0 }, { name = "dir", folder = true } } }))
                     :child(pencere.div():id("many"):size(40, 20):carry({ text = "x", files = files }))
                     :child(pencere.div():id("plain"):size(40, 20):carry({ text = "y" }))
-                    :child(pencere.text(pencere.has("element.carry_files") and ("has " .. last) or "no"))
+                    :child(pencere.text(pencere.has("element.carry_files") and pencere.has("element.carry_folders") and ("has " .. last) or "no"))
             end,
             handle = function(event)
                 if event.type == "delivering" then
+                    local entry = event.entry
                     last = event.carry .. " " .. event.index .. " " .. tostring(event.handle) .. " " .. tostring(event.name)
+                        .. " " .. tostring(entry and entry.name) .. " " .. tostring(entry and entry.size)
+                        .. " " .. tostring(entry and entry.type) .. " " .. tostring(entry and entry.folder)
                 end
                 return true
             end,
@@ -3780,11 +3783,19 @@ fn an_element_that_carries_files_says_them_in_the_frame_and_an_application_that_
                     name: "a b.txt".to_owned(),
                     size: 12,
                     media_type: Some("text/plain".to_owned()),
+                    folder: false,
                 },
                 pencere_view::CarryFile {
                     name: "c.bin".to_owned(),
                     size: 0,
                     media_type: None,
+                    folder: false,
+                },
+                pencere_view::CarryFile {
+                    name: "dir".to_owned(),
+                    size: 0,
+                    media_type: None,
+                    folder: true,
                 },
             ])
         )
@@ -3813,6 +3824,12 @@ fn an_element_that_carries_files_says_them_in_the_frame_and_an_application_that_
             Event::Delivering {
                 carry: Id::named("card"),
                 index: 1,
+                entry: Some(pencere_view::CarryFile {
+                    name: "c.bin".to_owned(),
+                    size: 0,
+                    media_type: None,
+                    folder: false,
+                }),
                 place: Some(pencere_view::Saving {
                     handle: "0123".to_owned(),
                     name: "c.bin".to_owned(),
@@ -3820,18 +3837,58 @@ fn an_element_that_carries_files_says_them_in_the_frame_and_an_application_that_
             },
             &mut page
         ),
-        "has card 2 0123 c.bin"
+        "has card 2 0123 c.bin c.bin 0 nil false"
     );
     assert_eq!(
         told(
             Event::Delivering {
                 carry: Id::named("card"),
                 index: 0,
+                entry: Some(pencere_view::CarryFile {
+                    name: "a b.txt".to_owned(),
+                    size: 12,
+                    media_type: Some("text/plain".to_owned()),
+                    folder: false,
+                }),
                 place: None,
             },
             &mut page
         ),
-        "has card 1 nil nil"
+        "has card 1 nil nil a b.txt 12 text/plain false"
+    );
+    // A folder is told as one, with the place the host made for it.
+    assert_eq!(
+        told(
+            Event::Delivering {
+                carry: Id::named("card"),
+                index: 2,
+                entry: Some(pencere_view::CarryFile {
+                    name: "dir".to_owned(),
+                    size: 0,
+                    media_type: None,
+                    folder: true,
+                }),
+                place: Some(pencere_view::Saving {
+                    handle: "0456".to_owned(),
+                    name: "dir 2".to_owned(),
+                }),
+            },
+            &mut page
+        ),
+        "has card 3 0456 dir 2 dir 0 nil true"
+    );
+    // Where the drag carried nothing at that number there is no entry (and no place).
+    assert_eq!(
+        told(
+            Event::Delivering {
+                carry: Id::named("card"),
+                index: 9,
+                entry: None,
+                place: None,
+            },
+            &mut page
+        ),
+        "has card 10 nil nil nil nil nil nil"
     );
 }
 
@@ -3953,6 +4010,13 @@ fn what_the_page_api_refuses_it_refuses_at_the_line_of_the_script_that_gave_it()
                 r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = "1" } } })"#,
                 r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 1, type = 5 } } })"#,
                 r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 1, type = "a\nb" } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", folder = true, size = 1 } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", folder = true, size = 0 } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", folder = true, type = "text/plain" } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a\nb", folder = true } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "", folder = true } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", folder = "yes" } } })"#,
+                r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", folder = 1 } } })"#,
                 r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 1, path = "/a" } } })"#,
                 r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 1 }, [3] = { name = "b", size = 1 } } })"#,
                 r#"pencere.div():id("a"):carry({ text = "x", files = { { name = "a", size = 1 }, nil, { name = "b", size = 1 } } })"#,

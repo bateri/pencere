@@ -186,9 +186,16 @@ pub(crate) struct Files {
     saves: HashMap<String, Saving>,
     /// The `stage`s and `fetch`es that are out, by the id they went out with.
     transfers: HashMap<u32, Moving>,
+    /// The `make`s that are out (§8.12), by the id they went out with.
+    makes: HashMap<u32, SyncSender<Result<Option<String>, FileError>>>,
+    /// The `finish`es that are out (§8.12), by the id they went out with.
+    finishes: HashMap<u32, SyncSender<Result<(), FileError>>>,
     /// The folder the terminal offers (§8.11). It is the terminal's, not the view's: it outlives
     /// the view, and a `welcome` sets it again.
     stage: Option<StageOffer>,
+    /// The terminal lists `folder-write` (§8.12): it makes the place of a folder, and the program
+    /// says what is in it. The terminal's too, as `stage` is.
+    folder_write: bool,
 }
 
 impl Files {
@@ -196,15 +203,19 @@ impl Files {
     /// (its answer's way is dropped).
     pub(crate) fn forget(&mut self) {
         let stage = self.stage.take();
+        let folder_write = self.folder_write;
         *self = Self {
             stage,
+            folder_write,
             ..Self::default()
         };
     }
 
-    /// The terminal's `welcome` says where its folder is, or that it has none.
-    pub(crate) fn offer(&mut self, stage: Option<StageOffer>) {
+    /// The terminal's `welcome` says where its folder is, or that it has none, and whether it makes
+    /// the place of a folder.
+    pub(crate) fn offer(&mut self, stage: Option<StageOffer>, folder_write: bool) {
         self.stage = stage;
+        self.folder_write = folder_write;
     }
 
     /// Whether the `need` with this `re` answers an attach.
@@ -351,6 +362,49 @@ impl Files {
                     let _ = writer.message("unstage", None, None, &payload::unstage(id));
                 }
             }
+            Request::Make {
+                folder,
+                path,
+                kind,
+                target,
+                reply,
+            } => {
+                if !has || !self.folder_write {
+                    let _ = reply.send(Err(FileError::Unsupported));
+                    return;
+                }
+                let body = payload::make(&folder, &path, kind, target.as_deref());
+                match writer.message("make", None, None, &body) {
+                    Ok(id) => {
+                        self.makes.insert(id, reply);
+                    }
+                    Err(_) => {
+                        let _ = reply.send(Err(FileError::Ended));
+                    }
+                }
+            }
+            Request::Finish {
+                handle,
+                cancel,
+                reply,
+            } => {
+                if !has || !self.folder_write {
+                    let _ = reply.send(Err(FileError::Unsupported));
+                    return;
+                }
+                // What a place that is given up held of the program's writes is over with it.
+                if cancel {
+                    self.saves.remove(&handle);
+                }
+                match writer.message("finish", None, None, &payload::finish(&handle, cancel)) {
+                    Ok(id) => {
+                        self.finishes.insert(id, reply);
+                    }
+                    Err(_) => {
+                        let _ = reply.send(Err(FileError::Ended));
+                    }
+                }
+            }
             // The others are the loop's own.
             _ => {}
         }
@@ -485,6 +539,32 @@ impl Files {
                 let _ = read.reply.send(Err(FileError::Ended));
             }
         }
+    }
+
+    /// A `made` (§8.12): the helper that made the entry is told its place, or why there is none.
+    pub(crate) fn on_made(&mut self, message: &Frame) {
+        let Some(reply) = message.re().and_then(|re| self.makes.remove(&re)) else {
+            return;
+        };
+        let Some(answer) = payload::made(&message.payload) else {
+            let _ = reply.send(Err(FileError::Refused("io".to_owned())));
+            return;
+        };
+        let _ = reply.send(answer.map_err(FileError::Refused));
+    }
+
+    /// A `finished` (§8.12): the folder has its name, or the place is over, and why where it is not
+    /// the end the program asked for.
+    pub(crate) fn on_finished(&mut self, message: &Frame) {
+        let Some(reply) = message.re().and_then(|re| self.finishes.remove(&re)) else {
+            return;
+        };
+        let answer = match payload::finished(&message.payload) {
+            Some(None) => Ok(()),
+            Some(Some(code)) => Err(FileError::Refused(code)),
+            None => Err(FileError::Refused("io".to_owned())),
+        };
+        let _ = reply.send(answer);
     }
 
     /// A `wrote` (§8.10): the file is saved, or failed at the write it answers.
@@ -883,12 +963,23 @@ impl ViewControl {
         from: &Path,
         mut progress: impl FnMut(u64),
     ) -> Result<u64, FileError> {
-        let mut file = fs::File::open(from)?;
+        let file = fs::File::open(from)?;
+        self.send_open(handle, file, &mut progress)
+    }
+
+    /// `send`, of a file that is open already: the walk of a folder opens each without following a
+    /// link ([`ViewControl::send_folder`]).
+    pub(crate) fn send_open(
+        &self,
+        handle: &str,
+        mut file: fs::File,
+        progress: &mut impl FnMut(u64),
+    ) -> Result<u64, FileError> {
         let mut offset: u64 = 0;
         // With a folder the terminal proved, the bytes cross through a pipe in it (§8.11), and in
         // messages from where the pipe stops short.
         if let Proof::Proven(folder) = self.stage_proof() {
-            match staged::send(self, &folder, handle, &mut file, &mut progress)? {
+            match staged::send(self, &folder, handle, &mut file, progress)? {
                 Went::Whole(total) => return Ok(total),
                 Went::Rest { from } => {
                     file.seek(SeekFrom::Start(from))?;
@@ -1074,6 +1165,93 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_make_and_a_finish_go_only_to_a_terminal_that_lists_folder_write_and_are_answered_by_their_ids()
+     {
+        use std::os::fd::AsRawFd;
+        let (_read, write) = std::os::unix::net::UnixStream::pair().expect("a pair of sockets");
+        let mut writer = Writer::new(write.as_raw_fd());
+        let make = |files: &mut Files, writer: &mut Writer, has: bool| {
+            let (reply, answer) = sync_channel(1);
+            files.on_request(
+                Request::Make {
+                    folder: "0".repeat(32),
+                    path: "a/b".to_owned(),
+                    kind: "file",
+                    target: None,
+                    reply,
+                },
+                has,
+                writer,
+            );
+            answer
+        };
+        let finish = |files: &mut Files, writer: &mut Writer, cancel: bool| {
+            let (reply, answer) = sync_channel(1);
+            files.on_request(
+                Request::Finish {
+                    handle: "0".repeat(32),
+                    cancel,
+                    reply,
+                },
+                true,
+                writer,
+            );
+            answer
+        };
+        // A terminal that does not list it, and a view that has no files: nothing is sent.
+        let mut files = Files::default();
+        let answer = make(&mut files, &mut writer, true);
+        assert!(matches!(answer.try_recv(), Ok(Err(FileError::Unsupported))));
+        assert!(files.makes.is_empty());
+        files.offer(None, true);
+        let answer = make(&mut files, &mut writer, false);
+        assert!(matches!(answer.try_recv(), Ok(Err(FileError::Unsupported))));
+        assert!(files.makes.is_empty());
+        // A terminal that lists it: the answer is the `made` whose `re` is the id.
+        let answer = make(&mut files, &mut writer, true);
+        let id = *files.makes.keys().next().expect("a make that is out");
+        assert!(answer.try_recv().is_err());
+        files.on_made(&from_terminal(
+            "made",
+            1,
+            id + 7,
+            r#"{"handle":"1e7e71436c138fc55bd1870bac4e1a32"}"#,
+        ));
+        assert!(answer.try_recv().is_err(), "another message's answer");
+        files.on_made(&from_terminal(
+            "made",
+            2,
+            id,
+            r#"{"handle":"1e7e71436c138fc55bd1870bac4e1a32"}"#,
+        ));
+        assert_eq!(
+            answer.try_recv().ok().and_then(Result::ok),
+            Some(Some("1e7e71436c138fc55bd1870bac4e1a32".to_owned()))
+        );
+        let answer = make(&mut files, &mut writer, true);
+        let id = *files.makes.keys().next().expect("a make that is out");
+        files.on_made(&from_terminal("made", 3, id, r#"{"code":"path"}"#));
+        assert!(matches!(answer.try_recv(), Ok(Err(FileError::Refused(code))) if code == "path"));
+        // A `finished` ends the folder, or says why not; a given up place is told `cancelled`.
+        let answer = finish(&mut files, &mut writer, false);
+        let id = *files.finishes.keys().next().expect("a finish that is out");
+        files.on_finished(&from_terminal("finished", 4, id, "{}"));
+        assert!(matches!(answer.try_recv(), Ok(Ok(()))));
+        let answer = finish(&mut files, &mut writer, false);
+        let id = *files.finishes.keys().next().expect("a finish that is out");
+        files.on_finished(&from_terminal("finished", 5, id, r#"{"code":"space"}"#));
+        assert!(matches!(answer.try_recv(), Ok(Err(FileError::Refused(code))) if code == "space"));
+        // The view ends: what waits for an answer is told so, and the terminal's say stays.
+        let answer = make(&mut files, &mut writer, true);
+        files.forget();
+        assert!(files.folder_write);
+        assert!(matches!(
+            answer.recv().unwrap_or(Err(FileError::Ended)),
+            Err(FileError::Ended)
+        ));
+    }
+
     /// A message of the terminal, as the loop reads it.
     fn from_terminal(kind: &str, id: u32, re: u32, payload: &str) -> Frame {
         use pencere_wire::frame::{Direction, Event, Outgoing, Split, StreamDecoder, encode};
@@ -1208,7 +1386,7 @@ mod tests {
             dir: "/a".to_owned(),
             token: "0b5d7c1e9a3f4682d0e1c7a95b3f8d24".to_owned(),
         };
-        files.offer(Some(offer.clone()));
+        files.offer(Some(offer.clone()), false);
         let (events, heard) = std::sync::mpsc::channel();
         files.on_request(
             Request::Stage {

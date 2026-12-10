@@ -81,6 +81,7 @@
 - `delivering`: an application the person let a drag out of the view go on (Finder, Mail) asks for one of the files the element said it carries ([Commands and dragging](commands.md#carrying-files)).
   - `carry`: the element whose `carry` it is;
   - `index`: which of its `files`, from 1;
+  - `entry`: `{ name =, size =, type =, folder = }`, the file the drag carried at that `index` as the page said it when the drag began (a folder: `folder = true`, size 0 and no type); the page takes it and not the number for the file that is delivered, which the host never has to know, and none where the drag carried nothing at that number (and then no place either);
   - `handle` and `name`: the place the host made to write the file to, which the page passes on to its program as it does for `saving`'s, and the name the host gives the file (the page's, cut to one part of a path); neither: that file will not be written (the person gave it up, or the host could not make a place), which the page tells its program if it is writing it.
 
   It comes after `carried`, once for each file asked for and in any order; the page may be told of a file again with no handle after it was told one.

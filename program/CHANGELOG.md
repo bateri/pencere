@@ -6,6 +6,10 @@ All notable changes to the `pencere` crate are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`ViewControl::send_folder`, `make` and `finish`** write a folder into the place of a folder the terminal made, and say what was left out (`FolderSent`, `LeftOut`); `Conversation` hears them as `Said::Make` and `Said::Finish`.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added

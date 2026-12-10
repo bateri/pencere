@@ -22,6 +22,8 @@
 //! * [`take`]: what a host hands a program that is running for it to take: an address, a file, a
 //!   folder.
 //! * [`carry`]: what a view may hand to its host's system drag, which is the person's own act.
+//! * [`tree`]: what a program says of the tree it writes into a folder the host made a place of: the
+//!   kind of an entry, its path and the target of a link.
 //!
 //! The specification is `spec/draft/pencere.md`; its fixtures are the tests of this crate and
 //! of the TypeScript SDK.
@@ -39,3 +41,4 @@ pub mod link;
 pub mod message;
 pub mod messages;
 pub mod take;
+pub mod tree;

@@ -633,6 +633,24 @@
       "errors": []
     },
     {
+      "file": "to-program/welcome-folder-write.frame",
+      "direction": "to-program",
+      "note": "the answer to a hello of a host that makes a place of a folder the person lets a drag go on: the feature",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "welcome",
+          "id": 1,
+          "control": {
+            "re": "1"
+          },
+          "payload": "{\"version\":1,\"token\":\"q7Vh2sB0xJm9kLw4TzN1cA\",\"host\":{\"name\":\"pencere-test\",\"version\":\"0.0.0\"},\"features\":[\"dismiss\",\"folder-write\"],\"views\":[{\"kind\":\"lua\",\"versions\":[\"0.1\"]}]}"
+        }
+      ],
+      "errors": []
+    },
+    {
       "file": "to-program/welcome-unsupported.frame",
       "direction": "to-program",
       "note": "the answer to a hello that shares no version with the host",
@@ -1374,6 +1392,96 @@
       "errors": []
     },
     {
+      "file": "to-program/made-file.frame",
+      "direction": "to-program",
+      "note": "made: the answer to a make of a file, the handle of the place of its bytes",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "made",
+          "id": 3,
+          "control": {
+            "re": "7"
+          },
+          "payload": "{\"handle\":\"1e7e71436c138fc55bd1870bac4e1a32\"}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/made.frame",
+      "direction": "to-program",
+      "note": "made: the answer to a make of a folder or a link: it is there",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "made",
+          "id": 4,
+          "control": {
+            "re": "8"
+          },
+          "payload": "{}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/made-error.frame",
+      "direction": "to-program",
+      "note": "made: nothing was made, and why",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "made",
+          "id": 5,
+          "control": {
+            "re": "9"
+          },
+          "payload": "{\"code\":\"path\"}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/finished.frame",
+      "direction": "to-program",
+      "note": "finished: the folder has its name",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "finished",
+          "id": 6,
+          "control": {
+            "re": "10"
+          },
+          "payload": "{}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/finished-error.frame",
+      "direction": "to-program",
+      "note": "finished: the folder did not get its name, and why",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "finished",
+          "id": 6,
+          "control": {
+            "re": "10"
+          },
+          "payload": "{\"code\":\"space\"}"
+        }
+      ],
+      "errors": []
+    },
+    {
       "file": "to-host/file-image.frame",
       "direction": "to-host",
       "note": "the picture of to-host/open-lua-image.frame as a file message",
@@ -1541,6 +1649,86 @@
           "id": 6,
           "control": {},
           "payload": "{\"id\":4}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-host/make-file.frame",
+      "direction": "to-host",
+      "note": "make: one entry of a folder the person let a drag go on, a file, by its path inside the folder",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "make",
+          "id": 7,
+          "control": {},
+          "payload": "{\"handle\":\"664de63fcac3e6e61bd577ba1ea4b4be\",\"path\":\"src/main.rs\",\"kind\":\"file\"}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-host/make-folder.frame",
+      "direction": "to-host",
+      "note": "make: a folder inside the folder, empty or not",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "make",
+          "id": 8,
+          "control": {},
+          "payload": "{\"handle\":\"664de63fcac3e6e61bd577ba1ea4b4be\",\"path\":\"src/assets\",\"kind\":\"folder\"}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-host/make-link.frame",
+      "direction": "to-host",
+      "note": "make: a link inside the folder, with the target the program says",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "make",
+          "id": 9,
+          "control": {},
+          "payload": "{\"handle\":\"664de63fcac3e6e61bd577ba1ea4b4be\",\"path\":\"src/current\",\"kind\":\"link\",\"target\":\"main.rs\"}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-host/finish.frame",
+      "direction": "to-host",
+      "note": "finish: the program says the folder is whole",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "finish",
+          "id": 10,
+          "control": {},
+          "payload": "{\"handle\":\"664de63fcac3e6e61bd577ba1ea4b4be\"}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-host/finish-cancel.frame",
+      "direction": "to-host",
+      "note": "finish: the program gives up the place of a file of a folder, or the folder",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "finish",
+          "id": 11,
+          "control": {},
+          "payload": "{\"handle\":\"1e7e71436c138fc55bd1870bac4e1a32\",\"cancel\":true}"
         }
       ],
       "errors": []
@@ -4550,6 +4738,893 @@
         {
           "event": "take",
           "url": "http://localhost:3000/"
+        },
+        {
+          "out": null,
+          "acted": []
+        }
+      ]
+    },
+    {
+      "name": "folder-write",
+      "note": "the person lets a folder go on an application and the program makes the tree: a folder, a file whose bytes are written to the handle the host gives, a link; the folder has its name when the program finishes it, and is no place to make entries in after that",
+      "config": {
+        "host": {
+          "name": "pencere-test",
+          "version": "0.0.0"
+        },
+        "tokens": [
+          "q7Vh2sB0xJm9kLw4TzN1cA",
+          "Zk3mP8rD5uYb1Xe6HqS0vg",
+          "Hn5xQ2wTj8Vb0YcLrE4aMg",
+          "Pt6dYe3RcW8nUa2FkJ7oQw",
+          "LuBX5P5O_bQ8vrFCtYrTXQ"
+        ],
+        "store": ["ef637abb8c8f9fe8f2156cb68d0243c868cb75775ea98f8c43de85fcf3fc9c24"],
+        "views": [
+          {
+            "kind": "lua",
+            "versions": ["0.1"]
+          }
+        ],
+        "folder-write": true
+      },
+      "steps": [
+        {
+          "in": "session/folder-write/01-in.frame"
+        },
+        {
+          "out": "session/folder-write/02-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write/03-in.frame"
+        },
+        {
+          "out": "session/folder-write/04-out.frame",
+          "acted": ["start-view"]
+        },
+        {
+          "event": "grant-dropped-folder",
+          "name": "photos"
+        },
+        {
+          "out": null,
+          "acted": []
+        },
+        {
+          "in": "session/folder-write/07-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["make-entry"]
+        },
+        {
+          "event": "entry-made",
+          "make": 3
+        },
+        {
+          "out": "session/folder-write/10-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write/11-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["make-entry"]
+        },
+        {
+          "event": "entry-made",
+          "make": 4
+        },
+        {
+          "out": "session/folder-write/14-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write/15-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["write-file"]
+        },
+        {
+          "event": "file-written",
+          "write": 5
+        },
+        {
+          "out": "session/folder-write/18-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write/19-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["make-entry"]
+        },
+        {
+          "event": "entry-made",
+          "make": 6
+        },
+        {
+          "out": "session/folder-write/22-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write/23-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["finish-folder"]
+        },
+        {
+          "event": "folder-finished",
+          "finish": 7
+        },
+        {
+          "out": "session/folder-write/26-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write/27-in.frame"
+        },
+        {
+          "out": "session/folder-write/28-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write/29-in.frame"
+        },
+        {
+          "out": "session/folder-write/30-out.frame",
+          "acted": []
+        }
+      ]
+    },
+    {
+      "name": "folder-write-refusals",
+      "note": "the host refuses what it can tell from the message: a path that is not one (it is refused, never cleaned), a kind it does not know, a link without a target, an entry beneath a link the program made, a handle that is no folder; none is made",
+      "config": {
+        "host": {
+          "name": "pencere-test",
+          "version": "0.0.0"
+        },
+        "tokens": [
+          "q7Vh2sB0xJm9kLw4TzN1cA",
+          "Zk3mP8rD5uYb1Xe6HqS0vg",
+          "Hn5xQ2wTj8Vb0YcLrE4aMg",
+          "Pt6dYe3RcW8nUa2FkJ7oQw",
+          "LuBX5P5O_bQ8vrFCtYrTXQ"
+        ],
+        "store": ["ef637abb8c8f9fe8f2156cb68d0243c868cb75775ea98f8c43de85fcf3fc9c24"],
+        "views": [
+          {
+            "kind": "lua",
+            "versions": ["0.1"]
+          }
+        ],
+        "folder-write": true
+      },
+      "steps": [
+        {
+          "in": "session/folder-write-refusals/01-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/02-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/03-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/04-out.frame",
+          "acted": ["start-view"]
+        },
+        {
+          "event": "grant-dropped-folder",
+          "name": "photos"
+        },
+        {
+          "out": null,
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/07-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/08-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/09-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/10-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/11-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/12-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/13-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/14-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/15-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/16-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/17-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/18-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/19-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/20-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/21-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/22-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/23-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/24-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/25-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/26-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/27-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["make-entry"]
+        },
+        {
+          "event": "entry-made",
+          "make": 13
+        },
+        {
+          "out": "session/folder-write-refusals/30-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/31-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/32-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/33-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/34-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/35-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/36-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/37-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/38-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-refusals/39-in.frame"
+        },
+        {
+          "out": "session/folder-write-refusals/40-out.frame",
+          "acted": []
+        }
+      ]
+    },
+    {
+      "name": "folder-write-view-ends",
+      "note": "a view that ends with a folder under way throws away what was written for its files and the folder, whether the files were ended or not; what the program sends after is told handle",
+      "config": {
+        "host": {
+          "name": "pencere-test",
+          "version": "0.0.0"
+        },
+        "tokens": [
+          "q7Vh2sB0xJm9kLw4TzN1cA",
+          "Zk3mP8rD5uYb1Xe6HqS0vg",
+          "Hn5xQ2wTj8Vb0YcLrE4aMg",
+          "Pt6dYe3RcW8nUa2FkJ7oQw",
+          "LuBX5P5O_bQ8vrFCtYrTXQ"
+        ],
+        "store": ["ef637abb8c8f9fe8f2156cb68d0243c868cb75775ea98f8c43de85fcf3fc9c24"],
+        "views": [
+          {
+            "kind": "lua",
+            "versions": ["0.1"]
+          }
+        ],
+        "folder-write": true
+      },
+      "steps": [
+        {
+          "in": "session/folder-write-view-ends/01-in.frame"
+        },
+        {
+          "out": "session/folder-write-view-ends/02-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-view-ends/03-in.frame"
+        },
+        {
+          "out": "session/folder-write-view-ends/04-out.frame",
+          "acted": ["start-view"]
+        },
+        {
+          "event": "grant-dropped-folder",
+          "name": "photos"
+        },
+        {
+          "out": null,
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-view-ends/07-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["make-entry"]
+        },
+        {
+          "event": "entry-made",
+          "make": 3
+        },
+        {
+          "out": "session/folder-write-view-ends/10-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-view-ends/11-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["write-file"]
+        },
+        {
+          "event": "file-written",
+          "write": 4
+        },
+        {
+          "out": null,
+          "acted": []
+        },
+        {
+          "event": "close-view"
+        },
+        {
+          "out": "session/folder-write-view-ends/16-out.frame",
+          "acted": ["abort-write", "abort-folder", "destroy-view"]
+        },
+        {
+          "in": "session/folder-write-view-ends/17-in.frame"
+        },
+        {
+          "out": "session/folder-write-view-ends/18-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-view-ends/19-in.frame"
+        },
+        {
+          "out": "session/folder-write-view-ends/20-out.frame",
+          "acted": []
+        }
+      ]
+    },
+    {
+      "name": "folder-write-given-up",
+      "note": "the person gives the folder up in the application: what was written for its files and the folder is thrown away, and the program is told handle at its next make or write and cancelled at its finish",
+      "config": {
+        "host": {
+          "name": "pencere-test",
+          "version": "0.0.0"
+        },
+        "tokens": [
+          "q7Vh2sB0xJm9kLw4TzN1cA",
+          "Zk3mP8rD5uYb1Xe6HqS0vg",
+          "Hn5xQ2wTj8Vb0YcLrE4aMg",
+          "Pt6dYe3RcW8nUa2FkJ7oQw",
+          "LuBX5P5O_bQ8vrFCtYrTXQ"
+        ],
+        "store": ["ef637abb8c8f9fe8f2156cb68d0243c868cb75775ea98f8c43de85fcf3fc9c24"],
+        "views": [
+          {
+            "kind": "lua",
+            "versions": ["0.1"]
+          }
+        ],
+        "folder-write": true
+      },
+      "steps": [
+        {
+          "in": "session/folder-write-given-up/01-in.frame"
+        },
+        {
+          "out": "session/folder-write-given-up/02-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-given-up/03-in.frame"
+        },
+        {
+          "out": "session/folder-write-given-up/04-out.frame",
+          "acted": ["start-view"]
+        },
+        {
+          "event": "grant-dropped-folder",
+          "name": "photos"
+        },
+        {
+          "out": null,
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-given-up/07-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["make-entry"]
+        },
+        {
+          "event": "entry-made",
+          "make": 3
+        },
+        {
+          "out": "session/folder-write-given-up/10-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-given-up/11-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["write-file"]
+        },
+        {
+          "event": "file-written",
+          "write": 4
+        },
+        {
+          "out": null,
+          "acted": []
+        },
+        {
+          "event": "abandon",
+          "handle": "664de63fcac3e6e61bd577ba1ea4b4be"
+        },
+        {
+          "out": null,
+          "acted": ["abort-write", "abort-folder"]
+        },
+        {
+          "in": "session/folder-write-given-up/17-in.frame"
+        },
+        {
+          "out": "session/folder-write-given-up/18-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-given-up/19-in.frame"
+        },
+        {
+          "out": "session/folder-write-given-up/20-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-given-up/21-in.frame"
+        },
+        {
+          "out": "session/folder-write-given-up/22-out.frame",
+          "acted": []
+        }
+      ]
+    },
+    {
+      "name": "folder-write-file-given-up",
+      "note": "the program gives up the place of one file it could not read: what was written is thrown away, the place is over and the file is missing from the folder; the other file lands and the folder is finished",
+      "config": {
+        "host": {
+          "name": "pencere-test",
+          "version": "0.0.0"
+        },
+        "tokens": [
+          "q7Vh2sB0xJm9kLw4TzN1cA",
+          "Zk3mP8rD5uYb1Xe6HqS0vg",
+          "Hn5xQ2wTj8Vb0YcLrE4aMg",
+          "Pt6dYe3RcW8nUa2FkJ7oQw",
+          "LuBX5P5O_bQ8vrFCtYrTXQ"
+        ],
+        "store": ["ef637abb8c8f9fe8f2156cb68d0243c868cb75775ea98f8c43de85fcf3fc9c24"],
+        "views": [
+          {
+            "kind": "lua",
+            "versions": ["0.1"]
+          }
+        ],
+        "folder-write": true
+      },
+      "steps": [
+        {
+          "in": "session/folder-write-file-given-up/01-in.frame"
+        },
+        {
+          "out": "session/folder-write-file-given-up/02-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-file-given-up/03-in.frame"
+        },
+        {
+          "out": "session/folder-write-file-given-up/04-out.frame",
+          "acted": ["start-view"]
+        },
+        {
+          "event": "grant-dropped-folder",
+          "name": "photos"
+        },
+        {
+          "out": null,
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-file-given-up/07-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["make-entry"]
+        },
+        {
+          "event": "entry-made",
+          "make": 3
+        },
+        {
+          "out": "session/folder-write-file-given-up/10-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-file-given-up/11-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["make-entry"]
+        },
+        {
+          "event": "entry-made",
+          "make": 4
+        },
+        {
+          "out": "session/folder-write-file-given-up/14-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-file-given-up/15-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["write-file"]
+        },
+        {
+          "event": "file-written",
+          "write": 5
+        },
+        {
+          "out": null,
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-file-given-up/19-in.frame"
+        },
+        {
+          "out": "session/folder-write-file-given-up/20-out.frame",
+          "acted": ["abort-write"]
+        },
+        {
+          "in": "session/folder-write-file-given-up/21-in.frame"
+        },
+        {
+          "out": "session/folder-write-file-given-up/22-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-file-given-up/23-in.frame"
+        },
+        {
+          "out": "session/folder-write-file-given-up/24-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-file-given-up/25-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["write-file"]
+        },
+        {
+          "event": "file-written",
+          "write": 9
+        },
+        {
+          "out": "session/folder-write-file-given-up/28-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-file-given-up/29-in.frame"
+        },
+        {
+          "out": "session/folder-write-file-given-up/30-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-file-given-up/31-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["finish-folder"]
+        },
+        {
+          "event": "folder-finished",
+          "finish": 11
+        },
+        {
+          "out": "session/folder-write-file-given-up/34-out.frame",
+          "acted": []
+        }
+      ]
+    },
+    {
+      "name": "folder-write-space",
+      "note": "a write of a file of the folder that the disk has no room for fails the file and stops the folder: what was built is thrown away, the program is told space at the write and at its finish, and handle at its next make",
+      "config": {
+        "host": {
+          "name": "pencere-test",
+          "version": "0.0.0"
+        },
+        "tokens": [
+          "q7Vh2sB0xJm9kLw4TzN1cA",
+          "Zk3mP8rD5uYb1Xe6HqS0vg",
+          "Hn5xQ2wTj8Vb0YcLrE4aMg",
+          "Pt6dYe3RcW8nUa2FkJ7oQw",
+          "LuBX5P5O_bQ8vrFCtYrTXQ"
+        ],
+        "store": ["ef637abb8c8f9fe8f2156cb68d0243c868cb75775ea98f8c43de85fcf3fc9c24"],
+        "views": [
+          {
+            "kind": "lua",
+            "versions": ["0.1"]
+          }
+        ],
+        "folder-write": true
+      },
+      "steps": [
+        {
+          "in": "session/folder-write-space/01-in.frame"
+        },
+        {
+          "out": "session/folder-write-space/02-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-space/03-in.frame"
+        },
+        {
+          "out": "session/folder-write-space/04-out.frame",
+          "acted": ["start-view"]
+        },
+        {
+          "event": "grant-dropped-folder",
+          "name": "photos"
+        },
+        {
+          "out": null,
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-space/07-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["make-entry"]
+        },
+        {
+          "event": "entry-made",
+          "make": 3
+        },
+        {
+          "out": "session/folder-write-space/10-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-space/11-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["write-file"]
+        },
+        {
+          "event": "file-written",
+          "write": 4,
+          "error": "space"
+        },
+        {
+          "out": "session/folder-write-space/14-out.frame",
+          "acted": ["abort-write", "abort-folder"]
+        },
+        {
+          "in": "session/folder-write-space/15-in.frame"
+        },
+        {
+          "out": "session/folder-write-space/16-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-space/17-in.frame"
+        },
+        {
+          "out": "session/folder-write-space/18-out.frame",
+          "acted": []
+        }
+      ]
+    },
+    {
+      "name": "folder-write-finish-fails",
+      "note": "a folder that does not get its name (the terminal could not give it) is told io at the finish, and again at a second one",
+      "config": {
+        "host": {
+          "name": "pencere-test",
+          "version": "0.0.0"
+        },
+        "tokens": [
+          "q7Vh2sB0xJm9kLw4TzN1cA",
+          "Zk3mP8rD5uYb1Xe6HqS0vg",
+          "Hn5xQ2wTj8Vb0YcLrE4aMg",
+          "Pt6dYe3RcW8nUa2FkJ7oQw",
+          "LuBX5P5O_bQ8vrFCtYrTXQ"
+        ],
+        "store": ["ef637abb8c8f9fe8f2156cb68d0243c868cb75775ea98f8c43de85fcf3fc9c24"],
+        "views": [
+          {
+            "kind": "lua",
+            "versions": ["0.1"]
+          }
+        ],
+        "folder-write": true
+      },
+      "steps": [
+        {
+          "in": "session/folder-write-finish-fails/01-in.frame"
+        },
+        {
+          "out": "session/folder-write-finish-fails/02-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-finish-fails/03-in.frame"
+        },
+        {
+          "out": "session/folder-write-finish-fails/04-out.frame",
+          "acted": ["start-view"]
+        },
+        {
+          "event": "grant-dropped-folder",
+          "name": "photos"
+        },
+        {
+          "out": null,
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-finish-fails/07-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["finish-folder"]
+        },
+        {
+          "event": "folder-finished",
+          "finish": 3,
+          "error": "io"
+        },
+        {
+          "out": "session/folder-write-finish-fails/10-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-finish-fails/11-in.frame"
+        },
+        {
+          "out": "session/folder-write-finish-fails/12-out.frame",
+          "acted": []
+        }
+      ]
+    },
+    {
+      "name": "folder-write-not-offered",
+      "note": "a host that does not list folder-write ignores a make and a finish: nothing is answered and nothing is made",
+      "config": {
+        "host": {
+          "name": "pencere-test",
+          "version": "0.0.0"
+        },
+        "tokens": [
+          "q7Vh2sB0xJm9kLw4TzN1cA",
+          "Zk3mP8rD5uYb1Xe6HqS0vg",
+          "Hn5xQ2wTj8Vb0YcLrE4aMg",
+          "Pt6dYe3RcW8nUa2FkJ7oQw",
+          "LuBX5P5O_bQ8vrFCtYrTXQ"
+        ],
+        "store": ["ef637abb8c8f9fe8f2156cb68d0243c868cb75775ea98f8c43de85fcf3fc9c24"],
+        "views": [
+          {
+            "kind": "lua",
+            "versions": ["0.1"]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "in": "session/folder-write-not-offered/01-in.frame"
+        },
+        {
+          "out": "session/folder-write-not-offered/02-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-not-offered/03-in.frame"
+        },
+        {
+          "out": "session/folder-write-not-offered/04-out.frame",
+          "acted": ["start-view"]
+        },
+        {
+          "in": "session/folder-write-not-offered/05-in.frame"
+        },
+        {
+          "out": null,
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-not-offered/07-in.frame"
         },
         {
           "out": null,

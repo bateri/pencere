@@ -31,7 +31,10 @@ use crate::foreground::{self, Job};
 use crate::handlers::{self, Outbox, Work};
 use crate::host::{self, Host};
 use crate::link::{Item, Reader, Writer};
-use crate::payload::{self, ByeReason, ClosedReason, FEATURE_DISMISS, Offer, OpenFields, Welcome};
+use crate::payload::{
+    self, ByeReason, ClosedReason, FEATURE_DISMISS, FEATURE_FOLDER_WRITE, Offer, OpenFields,
+    Welcome,
+};
 use crate::probe::Probe;
 use crate::terminal::{
     self, DEVICE_ATTRIBUTES, ENTER_ALTERNATE, FAREWELL, Pipe, Read, TakeError, Taken, Terminal,
@@ -837,6 +840,8 @@ impl Session<'_> {
                 "take" => self.on_take(message),
                 "data" => self.files.on_data(message, &mut self.writer),
                 "wrote" => self.files.on_wrote(message),
+                "made" => self.files.on_made(message),
+                "finished" => self.files.on_finished(message),
                 "staged" => self.files.on_transfer(message, false, &mut self.writer),
                 "fetched" => self.files.on_transfer(message, true, &mut self.writer),
                 "probe" => self.probe.on_probe(message, &mut self.writer),
@@ -893,7 +898,8 @@ impl Session<'_> {
                             .features
                             .iter()
                             .any(|feature| feature == FEATURE_DISMISS);
-                        self.files.offer(offer.stage);
+                        let folders = folder_write(&offer);
+                        self.files.offer(offer.stage, folders);
                         self.open(offer.token, choice);
                     }
                 }
@@ -945,7 +951,8 @@ impl Session<'_> {
             .features
             .iter()
             .any(|feature| feature == FEATURE_DISMISS);
-        self.files.offer(offer.stage);
+        let folders = folder_write(&offer);
+        self.files.offer(offer.stage, folders);
         self.open(offer.token, choice);
     }
 
@@ -1204,7 +1211,9 @@ impl Session<'_> {
             | Request::StageOffer { .. }
             | Request::Stage { .. }
             | Request::Fetch { .. }
-            | Request::Unstage { .. }) => {
+            | Request::Unstage { .. }
+            | Request::Make { .. }
+            | Request::Finish { .. }) => {
                 let has = self.has_files();
                 self.files.on_request(request, has, &mut self.writer);
                 return;
@@ -1234,7 +1243,9 @@ impl Session<'_> {
             | Request::StageOffer { .. }
             | Request::Stage { .. }
             | Request::Fetch { .. }
-            | Request::Unstage { .. } => return,
+            | Request::Unstage { .. }
+            | Request::Make { .. }
+            | Request::Finish { .. } => return,
         };
         // There is a view to close only while one is opening or open and nothing else is being
         // done to it; and only a terminal that lists `dismiss` closes it (any other ignores the
@@ -1561,6 +1572,14 @@ impl Drop for Session<'_> {
         }
         self.taken.give_back(self.bye_sent);
     }
+}
+
+/// Whether the terminal lists `folder-write` (§8.12).
+fn folder_write(offer: &Offer) -> bool {
+    offer
+        .features
+        .iter()
+        .any(|feature| feature == FEATURE_FOLDER_WRITE)
 }
 
 /// Whether the bundle's entry has the type the kind of view asks for (§6.3).

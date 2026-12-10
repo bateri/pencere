@@ -1966,6 +1966,7 @@ void flatten(lua_State* L, int element, Flat& flat, int depth) {
                         made.type.val = add_words(flat.arenas, bytes, length);
                     }
                     lua_pop(L, 1);
+                    made.folder = flag(L, file, "folder");
                     flat.arenas.carry_files.push_back(made);
                     lua_pop(L, 1);
                 }
@@ -2511,13 +2512,29 @@ void push_event(lua_State* L, const pencere_view_types_event_t& event) {
             }
             break;
         case PENCERE_VIEW_TYPES_EVENT_DELIVERING:
-            // { type = "delivering", carry =, index =, handle =, name = }: an application asks for the
-            // `index`th (from 1) of the files the element named `carry` carried; neither handle nor
-            // name where that file will not be written.
+            // { type = "delivering", carry =, index =, entry =, handle =, name = }: an application asks
+            // for the `index`th (from 1) of the files the element named `carry` carried, `entry` what
+            // the drag carried there; neither handle nor name where that file will not be written.
             set_word(L, "type", "delivering");
             push_id(L, event.val.delivering.carry);
             lua_setfield(L, -2, "carry");
             set_number(L, "index", (double)event.val.delivering.index + 1);
+            // What the drag carried at that place, as the page said it when the drag began.
+            if (event.val.delivering.entry.is_some) {
+                const auto& entry = event.val.delivering.entry.val;
+                lua_createtable(L, 0, 4);
+                lua_pushlstring(L, (const char*)entry.name.ptr, entry.name.len);
+                lua_setfield(L, -2, "name");
+                lua_pushnumber(L, (double)entry.size);
+                lua_setfield(L, -2, "size");
+                if (entry.type.is_some) {
+                    lua_pushlstring(L, (const char*)entry.type.val.ptr, entry.type.val.len);
+                    lua_setfield(L, -2, "type");
+                }
+                lua_pushboolean(L, entry.folder ? 1 : 0);
+                lua_setfield(L, -2, "folder");
+                lua_setfield(L, -2, "entry");
+            }
             if (event.val.delivering.place.is_some) {
                 const auto& place = event.val.delivering.place.val;
                 lua_pushlstring(L, (const char*)place.handle.ptr, place.handle.len);

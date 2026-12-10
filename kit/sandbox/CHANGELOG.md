@@ -8,6 +8,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Added
 
+- **An element carries folders**: `carry({ files = { { name = "photos", folder = true } } })` (`pencere.has("element.carry_folders")`), and `delivering` has the `entry` the drag carried at that number.
 - **A key event has `base`**, the character the key types alone (`pencere.has("event.key_base")`), and `keys.matches` reads shortcuts by the rule of the host's commands: a bare `"["` is the key that types it, ⌥8 on a Turkish keyboard, and `"alt+8"` is the key of 8 with ⌥. The interface's `key-press` has `base`.
 - **An element carries files for another application**: `carry({ files = { { name =, size =, type = } } })` (at most 64, names of one line) says the files a drag out of the view is, by name and never by path, and the page is told `delivering { carry, index, handle, name }` when the application asks for one (`pencere.has("element.carry_files")`). The interface is `pencere:view` with `carry.files`, `carry-files` in the frame and the event `delivering`.
 - **A list and a tree mark a range**: with `multi`, shift with a press or an arrow key marks the rows from the anchor (`mark { marked, key, how = "range" }`); a tree takes `multi`.

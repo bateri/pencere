@@ -647,6 +647,34 @@ export type FilesSendOptions = {
 	progress: ((bytes: number) -> ...any)?,
 }
 
+export type FilesSendFolderOptions = {
+	--- Told how many bytes of files are out so far; answering `false` gives the folder up.
+	progress: ((bytes: number) -> boolean?)?,
+}
+
+--- What the folder has that did not go, and why.
+export type FilesLeftOut = {
+	--- Where in the folder it is: names joined with `/`.
+	path: string,
+	--- `"unreadable"` (not allowed to read it, it went away or changed), `"special"` (a socket, a pipe
+	--- or a device), `"name"` (the terminal does not take its name or its link's target), or the
+	--- terminal's own code for what it refused (`"exists"`, `"link"`, `"io"`, …).
+	reason: string,
+}
+
+--- What a folder came to once the terminal gave it its name.
+export type FilesSentFolder = {
+	--- The bytes of the files that went.
+	bytes: number,
+	files: number,
+	--- The folders made inside it, empty ones among them.
+	folders: number,
+	--- The links made, as links.
+	links: number,
+	--- What did not go, in the order the walk met it.
+	left_out: { FilesLeftOut },
+}
+
 --- Gives the view a file to draw, read once, and returns the name it draws it by (`"sha256:…"`),
 --- once the terminal holds it. A file the view has already is not sent again.
 --- @yields
@@ -679,6 +707,22 @@ end
 --- @yields
 --- @error Failure -- the terminal's own code, `ended`, `io`
 function files.send(handle: any, from: string, options: FilesSendOptions?): number
+	return nothing
+end
+
+--- Writes the folder `from` to the place of a folder an application that takes folders asked the
+--- terminal for (the `handle` the page was told, `pencere.has("element.carry_folders")`): the tree is
+--- walked in order, a folder made before what is in it, each file sent by the handle the terminal
+--- makes for it, a link made as a link by the target it has (never followed or read), and the folder
+--- ended last, when the terminal gives it its name in one step. `from` is a folder, not a link to one.
+--- What cannot be read or sent (a file you may not read, a socket, a name the terminal does not take)
+--- is left out and listed in `left_out`; the rest of the folder lands. A `progress` that answers
+--- `false` gives the folder up (it is not left half there), and `ended` is raised.
+--- @yields
+--- @error Failure -- the terminal's own code (`handle`, `space`, `cancelled`, … when the folder is
+--- stopped), `ended`, `io` when `from` is not a folder or cannot be listed, `unsupported` for a terminal
+--- that does not make the place of a folder
+function files.send_folder(handle: any, from: string, options: FilesSendFolderOptions?): FilesSentFolder
 	return nothing
 end
 

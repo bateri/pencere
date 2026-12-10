@@ -1677,6 +1677,8 @@ return {
     handle = function(event)
         if event.type == "delivering" then
             last = "delivering " .. event.carry .. " " .. event.index .. " " .. tostring(event.handle) .. " " .. tostring(event.name)
+                .. " | " .. tostring(event.entry and event.entry.name) .. " " .. tostring(event.entry and event.entry.size)
+                .. " " .. tostring(event.entry and event.entry.folder)
         elseif event.type == "carried" then
             last = "carried " .. tostring(event.done)
         end
@@ -1711,26 +1713,33 @@ fn an_application_that_takes_the_files_of_a_drag_out_is_given_a_place_for_each_b
     assert_eq!(third.path, into.join("c.txt"));
     assert_eq!(
         page.words().last().map(ToString::to_string),
-        Some(format!("delivering tab 3 {} c.txt", third.handle))
+        Some(format!(
+            "delivering tab 3 {} c.txt | c.txt 2 false",
+            third.handle
+        ))
     );
     let first = page.deliver(0, 0, into)?.expect("a place");
     assert_eq!(first.name, "b.txt", "one part of the page's words");
     assert_ne!(first.handle, third.handle);
     assert_eq!(
         page.words().last().map(ToString::to_string),
-        Some(format!("delivering tab 1 {} b.txt", first.handle))
+        Some(format!(
+            "delivering tab 1 {} b.txt | a/../b.txt 3 false",
+            first.handle
+        ))
     );
     // Nothing a file can be named by: the page is told that file will not be written.
     assert_eq!(page.deliver(0, 1, into)?, None);
     assert_eq!(
         page.words().last().copied(),
-        Some("delivering tab 2 nil nil")
+        Some("delivering tab 2 nil nil | .. 1 false"),
+        "the entry is told whether or not there is a place"
     );
     // The person gave a file up.
     page.give_up_delivery(0, 0)?;
     assert_eq!(
         page.words().last().copied(),
-        Some("delivering tab 1 nil nil")
+        Some("delivering tab 1 nil nil | a/../b.txt 3 false")
     );
     for (carry, index) in [(0, 3), (1, 0)] {
         assert!(
@@ -1741,6 +1750,93 @@ fn an_application_that_takes_the_files_of_a_drag_out_is_given_a_place_for_each_b
             "{carry} {index}"
         );
     }
+    Ok(())
+}
+
+/// A page that carries a folder and a file, and says what it was told of each.
+const FOLDER_CARRIERS: &str = r#"
+local last = "-"
+return {
+    render = function()
+        return pencere.div():row()
+            :child(pencere.div():id("tab"):size(60, 30):carry({ text = "hello", files = {
+                { name = "photos", folder = true },
+                { name = "note.txt", size = 3 },
+            } }))
+            :child(pencere.text(last))
+    end,
+    handle = function(event)
+        if event.type == "delivering" then
+            last = "delivering " .. event.index .. " " .. tostring(event.handle) .. " " .. tostring(event.name)
+                .. " | " .. tostring(event.entry and event.entry.name) .. " " .. tostring(event.entry and event.entry.folder)
+        end
+        return true
+    end,
+}
+"#;
+
+/// A folder the page carries is asked for as one: the host makes the place of a folder (never of a
+/// file) under the name it gives the folder, the page is told the entry it carried at that number,
+/// and the folder is taken back as a file is.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_folder_a_page_carries_is_given_the_place_of_a_folder_by_the_name_the_host_chose()
+-> Result<(), Error> {
+    let folder = std::env::temp_dir().join(format!("pencere-drive-folders-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(folder.join("photos")).expect("a folder");
+    let mut page = Headless::script(FOLDER_CARRIERS)
+        .peer(Placing::default())
+        .open()?;
+    page.drag_out("tab", Point::new(500.0, 300.0))?;
+    let [carry] = page.carries() else {
+        panic!("one drag out of the view: {:?}", page.carries());
+    };
+    assert_eq!(
+        carry
+            .carry
+            .files
+            .iter()
+            .map(|file| (file.name.as_str(), file.size, file.folder))
+            .collect::<Vec<_>>(),
+        [("photos", 0, true), ("note.txt", 3, false)]
+    );
+    page.finish_carry(true)?;
+    // A folder of the name is there: the folder has another, and the host replaces none.
+    let photos = page.deliver(0, 0, &folder)?.expect("a place");
+    assert_eq!(photos.name, "photos 2");
+    assert!(photos.folder);
+    assert_eq!(
+        page.words().last().map(ToString::to_string),
+        Some(format!(
+            "delivering 1 {} photos 2 | photos true",
+            photos.handle
+        ))
+    );
+    let note = page.deliver(0, 1, &folder)?.expect("a place");
+    assert!(!note.folder);
+    assert_eq!(
+        page.words().last().map(ToString::to_string),
+        Some(format!(
+            "delivering 2 {} note.txt | note.txt false",
+            note.handle
+        ))
+    );
+    // The person gave the folder up.
+    page.give_up_delivery(0, 0)?;
+    assert_eq!(
+        page.words().last().copied(),
+        Some("delivering 1 nil nil | photos true")
+    );
+    assert_eq!(
+        page.peer().asked,
+        [
+            format!("place_folder {} photos 2", photos.handle),
+            format!("place {} note.txt", note.handle),
+            format!("displace {}", photos.handle),
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
 
@@ -1775,6 +1871,15 @@ impl Peer for Placing {
             .map(|name| name.to_string_lossy().into_owned());
         self.asked
             .push(format!("place {handle} {}", name.unwrap_or_default()));
+    }
+    fn place_folder(&mut self, handle: &str, target: PathBuf) {
+        let name = target
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned());
+        self.asked.push(format!(
+            "place_folder {handle} {}",
+            name.unwrap_or_default()
+        ));
     }
     fn displace(&mut self, handle: &str) {
         self.asked.push(format!("displace {handle}"));

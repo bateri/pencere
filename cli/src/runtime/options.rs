@@ -140,6 +140,7 @@ pub const FUNCTIONS: &[(&str, &[&str])] = &[
     ("app.dir", &["make"]),
     ("files.receive", RECEIVE),
     ("files.send", SEND),
+    ("files.send_folder", SEND),
 ];
 
 /// Fails, naming the key, when `table` has one that `what` does not read. A function whose table

@@ -67,7 +67,11 @@
 --       the host made to write it to (passed on to the program, which writes the file by it as it
 --       does for "saving") and the `name` the host gives the file (the page's, cut to one part of a
 --       path); neither where that file will not be written (the person gave it up, or the host could
---       not make a place), which the page tells its program, which is writing it.
+--       not make a place), which the page tells its program, which is writing it. `entry` is what
+--       the drag carried at that place, as the page said it when the drag began (`{ name =, size =,
+--       type =, folder = }`; a folder is `folder = true` with size 0 and no type): the application
+--       asks by number, and a page whose list has moved since says the file it means by `entry`,
+--       not by the number (`pencere.has("element.carry_folders")`).
 --       A browser (`pencere.browser`) tells "browser", the `browser` and all of what it is, at each
 --       change: the `url` it is at and the `title` of its page, whether it is `loading`, whether there
 --       is a page to go `back` or `forward` to, its `status` ("ready", "starting", "crashed",
