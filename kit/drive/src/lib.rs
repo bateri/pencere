@@ -22,6 +22,7 @@ mod glide;
 pub mod headless;
 mod host;
 mod inspect;
+pub mod keyboards;
 mod outline;
 mod page;
 pub mod reading;
@@ -57,6 +58,8 @@ mod headless_tests;
 mod in_process_tests;
 #[cfg(test)]
 mod inspect_tests;
+#[cfg(test)]
+mod keyboards_tests;
 #[cfg(test)]
 mod library_fuzzy_tests;
 #[cfg(test)]

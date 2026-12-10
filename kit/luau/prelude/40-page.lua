@@ -38,7 +38,10 @@
 --       of the element whose `:carry` the system dragged out of the view and `done`, whether it
 --       was let go where something took it: its `Ui`s have let go of what they held), key and
 --       key_up have `key` ("up", "down", "left", "right", "page_up", "page_down", "home", "end",
---       "enter", "escape", "tab", "backspace", "delete", "f1" to "f20", or the character), text
+--       "enter", "escape", "tab", "backspace", "delete", "f1" to "f20", or the character the key
+--       typed: with every modifier held for a press with neither command nor control, which is text,
+--       and with shift only for one that has either, which is a command), and for a character key
+--       `base`, the one it types alone; text
 --       has the `field` (its name) and the `text` it holds, focus the `field` the person clicked
 --       into (nil: the keyboard is the page's again), menu has the `index` (from 1) picked of
 --       the menu shown and the `entry` of it, the table the page wrote for that line (the menu

@@ -956,9 +956,14 @@ for _, name in ipairs({
 	"settle",
 
 	-- ## Keys and the pasteboard
-	-- page:press(keys): the person presses the keys `keys` say, as a page writes a command's ("cmd+f",
-	-- "f5", "page_down", "escape", "a"; "mod+s" for the system's main modifier). Keys that are none, or
-	-- an open menu (escape closes it), fail the test.
+	-- page:press(keys[, { layout = name }]): the person presses the keys `keys` say, as a page writes a
+	-- command's ("cmd+f", "f5", "page_down", "escape", "a"; "mod+s" for the system's main modifier), on a
+	-- US keyboard, or on the layout `layout` names ("us", "turkish-q"): the key of it that makes them, as
+	-- the host tells it (what it typed, and what it types alone), so that "cmd+?" on "turkish-q" is cmd and
+	-- shift with the key right of 0, and a bare "[" is option and 8 there (a press with neither cmd nor ctrl
+	-- is text: it types what option made of the key). Keys that are none, keys the layout has no key for
+	-- ("cmd+[" on "turkish-q": with cmd held option is a modifier, and "[" is typed with option only), or an
+	-- open menu (escape closes it), fail the test.
 	"press",
 	-- page:insert(text): `text` given in one piece to the field or editor that has the keyboard, as an
 	-- input method commits it; no key is pressed. Neither having the keyboard fails the test.

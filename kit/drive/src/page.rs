@@ -53,8 +53,8 @@ use pencere_view::edit::{EditCommand, EditorAsk, Range};
 use pencere_view::{
     BrowserState, Button, Carrying, Cursor, DRAG_START, DrawList, EditorMetrics, Element, Event,
     FileEntry, FileSource, Font, GesturePhase, Id, Input, Key, KeyConvention, Keyboard, Laid,
-    Measure, MenuEntry, Metrics, Mods, Motions, Phase, Place, Point, Rect, Reply, Role, Saving,
-    ScrollTo, Size, div, text,
+    Measure, MenuEntry, Metrics, Mods, Motions, Phase, Place, Point, Press, Rect, Reply, Role,
+    Saving, ScrollTo, Size, div, text,
 };
 
 use crate::browsers::{self, Browser, Browsers};
@@ -574,14 +574,12 @@ impl Page {
             state.tell_scrolled();
             return;
         }
-        if let Input::Key { key, mods } = input
-            && let Some(command) = state
-                .laid
-                .as_ref()
-                .and_then(|laid| laid.command_for(key, mods))
-        {
-            state.event_by_key(Event::Command(command), key, mods);
-            return;
+        if let Input::Key { key, base, mods } = input {
+            let press = Press { key, base, mods };
+            if let Some(command) = state.laid.as_ref().and_then(|laid| laid.command_for(press)) {
+                state.event_by_key(Event::Command(command), key, mods);
+                return;
+            }
         }
         let input = self.menu_press_of(into_page(input, place));
         let Some(input) = self.carrying(input) else {
@@ -767,14 +765,14 @@ impl Page {
         }
     }
 
-    /// Whether the page binds `key`, held with `mods`, to a command. Such a key is told the page as
-    /// that command and not as a key ([`Page::input`]).
+    /// Whether the page binds the key pressed to a command. Such a key is told the page as that
+    /// command and not as a key ([`Page::input`]).
     #[must_use]
-    pub fn binds(&self, key: Key, mods: Mods) -> bool {
+    pub fn binds(&self, press: Press) -> bool {
         self.state
             .laid
             .as_ref()
-            .is_some_and(|laid| laid.command_for(key, mods).is_some())
+            .is_some_and(|laid| laid.command_for(press).is_some())
     }
 
     /// A key pressed, and where it went: to the editor with the keyboard first — the page's command
@@ -783,21 +781,21 @@ impl Page {
     /// is the host's: `Type`, the key to its system's handling of text, which says what is typed
     /// ([`PageEditors::type_text`]); `Copy` and `Cut`, the text to its pasteboard; `Paste`, its
     /// pasteboard's text to [`PageEditors::paste`].
-    pub fn key(&mut self, key: Key, mods: Mods) -> Route {
-        self.track_mods(mods);
-        let route = self.editors().key(key, mods);
+    pub fn key(&mut self, press: Press) -> Route {
+        self.track_mods(press.mods);
+        let route = self.editors().key(press);
         if route == Route::NotEditor {
-            self.input(Input::Key { key, mods });
+            self.input(Input::key(press));
         }
         route
     }
 
     /// A key went up. An editor with the keyboard took the keys that went down, so the page heard
     /// none of them go down, and hears none go up.
-    pub fn key_up(&mut self, key: Key, mods: Mods) {
-        self.track_mods(mods);
+    pub fn key_up(&mut self, press: Press) {
+        self.track_mods(press.mods);
         if self.state.editing.editors.focused().is_none() {
-            self.input(Input::KeyUp { key, mods });
+            self.input(Input::key_up(press));
         }
     }
 
@@ -2210,20 +2208,21 @@ impl PageEditors<'_> {
     /// typed: [`PageEditors::type_text`], [`PageEditors::compose`]); `Copy` and `Cut`, the text to
     /// its pasteboard; `Paste`, its pasteboard's text to [`PageEditors::paste`]. `NotEditor`: no
     /// editor has the keyboard, or the page is not laid out yet.
-    pub fn key(&mut self, key: Key, mods: Mods) -> Route {
+    pub fn key(&mut self, press: Press) -> Route {
+        let (key, mods) = (press.key, press.mods);
         // The editors' own keys follow how the host's system makes its shortcuts.
         let keyboard = self.page.state.clock.program.keyboard();
         self.page.state.editing.editors.set_keyboard(keyboard);
         let route = self
             .page
             .edit(true, |editors, laid, measure, now| {
-                editors.key(laid, key, mods, measure, now)
+                editors.key(laid, press, measure, now)
             })
             .unwrap_or(Route::NotEditor);
         let state = &mut self.page.state;
         match route {
             Route::Command(id) => state.event_by_key(Event::Command(id), key, mods),
-            Route::Page => state.event(Event::Input(Input::Key { key, mods })),
+            Route::Page => state.event(Event::Input(Input::key(press))),
             _ => {}
         }
         route

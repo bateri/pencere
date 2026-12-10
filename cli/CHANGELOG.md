@@ -8,6 +8,8 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Added
 
+- **`page:press(keys, { layout = "turkish-q" })`** presses the key of a layout that makes the keys (`"us"` is the default), and tells the page what the key typed and what it types alone.
+- **A test fails for keys a page binds that are not keys on every keyboard**: keys that US or Turkish QWERTY PC has no key for (`cmd+[`), a sign written with ⌥, keys bateri keeps from a page, and two keys one press satisfies, with the keys, the layout and why.
 - **A test plays the application that takes the files of a drag out of the view**: `page:carries()` lists the `files` an element says, `page:deliver(index, directory)` has the host make a place for one and tell the page, and the program's `files.send` writes there; `page:give_up_delivery(index)` takes it back. A program on a pty is not played the files, and `deliver` says so; an index that is not a number is the test's mistake, not a crash.
 - **A test holds a drag as a person does**: `locator:hold_drag_to(other)` and `page:hold_drag_between(x1, y1, x2, y2)` take hold and move and do not let go, `page:let_go()` puts it down, and `locator:opacity()`, `locator:tints()` and `locator:grounds()` read how much of a thing shows, the colours of the images in it and the fills its words stand on.
 

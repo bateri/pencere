@@ -3,6 +3,7 @@
 //! scripts for what a person does and sees. Heavy: the interpreter is compiled and run
 //! (`make check-heavy`).
 
+use pencere_view::Press;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -363,9 +364,9 @@ return {
             return { copy = "by a press", menu = { at = { x = event.x, y = event.y }, entries = { { title = "Copy" } } } }
         elseif event.type == "menu" then
             return copy_all
-        elseif event.type == "key" and event.key == "c" then
+        elseif event.type == "key" and event.key:lower() == "c" then
             return { copy = "by a key" }
-        elseif event.type == "key" and event.key == "x" then
+        elseif event.type == "key" and event.key:lower() == "x" then
             return { copy = "by a cut" }
         elseif event.type == "key" and event.key == "e" then
             return copy_all
@@ -2155,15 +2156,15 @@ fn the_page_says_which_keys_it_binds_to_a_command() -> Result<(), Error> {
     )
     .open()?;
     page.advance(0.1)?;
-    assert!(page.page().binds(Key::Down, Mods::default()));
-    assert!(!page.page().binds(Key::Up, Mods::default()));
-    assert!(!page.page().binds(
+    assert!(page.page().binds(Press::new(Key::Down, Mods::default())));
+    assert!(!page.page().binds(Press::new(Key::Up, Mods::default())));
+    assert!(!page.page().binds(Press::new(
         Key::Down,
         Mods {
             shift: true,
             ..Mods::default()
         }
-    ));
+    )));
     Ok(())
 }
 
@@ -2731,13 +2732,19 @@ fn a_panel_is_shown_for_what_the_person_did_and_one_at_a_time() -> Result<(), Er
         Some(&pencere_view::Panel::Pick { multiple: true })
     );
     // A second while it is up: dropped.
-    page.key(pencere_view::Key::Enter, pencere_view::Mods::default())?;
+    page.key(Press::new(
+        pencere_view::Key::Enter,
+        pencere_view::Mods::default(),
+    ))?;
     assert_eq!(page.dropped_panels(), 1);
     let handles = page.choose_files(&[("a.txt", b"hello"), ("b.txt", b"!")])?;
     assert_eq!(handles.len(), 2);
     assert!(page.says("pick 2 a.txt 5 text/plain"), "{:?}", page.words());
     // The Save panel, at a key, and the place the person chose.
-    page.key(pencere_view::Key::Enter, pencere_view::Mods::default())?;
+    page.key(Press::new(
+        pencere_view::Key::Enter,
+        pencere_view::Mods::default(),
+    ))?;
     assert_eq!(
         page.panel(),
         Some(&pencere_view::Panel::Save {

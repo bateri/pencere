@@ -44,6 +44,7 @@ fn answer(page: &mut Open) -> Reply {
     let before = page.seen.replies.len();
     page.module.event(Event::Input(Input::Key {
         key: Key::Character('k'),
+        base: None,
         mods: Mods::default(),
     }));
     until_seen(page, Duration::from_secs(10), |seen| {
@@ -62,6 +63,7 @@ fn refused(reply: &str) -> String {
     let mut page = open(reply);
     page.module.event(Event::Input(Input::Key {
         key: Key::Character('k'),
+        base: None,
         mods: Mods::default(),
     }));
     failed(&page.until(Duration::from_secs(10), |u| u.closed.is_some()))

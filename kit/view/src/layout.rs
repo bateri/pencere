@@ -26,8 +26,8 @@ use crate::text::{
     FITS, ZOOM_TEXT, field_baseline_in, field_line_height, first_baseline, lines_top, wrap_lines,
 };
 use crate::{
-    Align, Clip, Color, Command, Element, FadeEdge, Family, Font, Id, Key, Measure, Metrics, Mods,
-    Path, Point, Rect, Role, Size, Span,
+    Align, Clip, Color, Command, Element, FadeEdge, Family, Font, Id, Measure, Metrics, Path,
+    Point, Press, Rect, Role, Size, Span,
 };
 
 /// The fewest and the most lines a field of lines is as tall as ([`Element::field_rows`]).
@@ -2069,6 +2069,12 @@ impl Laid {
             .collect()
     }
 
+    /// Every command of the page, wherever the keyboard is, and enabled or not: what a check of the
+    /// keys a page binds reads ([`Laid::commands`] is those that can be done now).
+    pub fn every_command(&self) -> impl Iterator<Item = &Command> {
+        self.nodes.iter().flat_map(|node| node.meta.commands.iter())
+    }
+
     /// What the page can be told to do now ([`crate::Element::command`]): the commands of the
     /// element the keyboard is on ([`crate::Element::focused`]) and of each box around it, out to
     /// the page's own, the nearest first. A command already listed by a nearer box is not listed
@@ -2097,9 +2103,10 @@ impl Laid {
                 }
                 let mut command = command.clone();
                 // Keys a nearer command has are that one's: this one keeps the rest of its own.
-                command
-                    .keys
-                    .retain(|keys| !taken.iter().any(|k| k.matches(keys.key, keys.mods)));
+                command.keys.retain(|keys| {
+                    let press = Press::new(keys.key, keys.mods);
+                    !taken.iter().any(|k| k.matches(press))
+                });
                 taken.extend(command.keys.iter().copied());
                 out.push(command);
             }
@@ -2107,12 +2114,12 @@ impl Laid {
         out
     }
 
-    /// The command that a key pressed with `mods` does now, if one does and can be done: what the
-    /// host tells the page in place of the key ([`crate::Event::Command`]).
-    pub fn command_for(&self, key: Key, mods: Mods) -> Option<Id> {
+    /// The command that a key pressed does now, if one does and can be done: what the host tells
+    /// the page in place of the key ([`crate::Event::Command`]).
+    pub fn command_for(&self, press: Press) -> Option<Id> {
         self.commands()
             .into_iter()
-            .find(|command| command.done_by(key, mods))
+            .find(|command| command.done_by(press))
             .filter(|command| command.enabled)
             .map(|command| command.id)
     }

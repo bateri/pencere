@@ -6,6 +6,14 @@ All notable changes to the `pencere-editor` crate are recorded here. The format 
 
 ## [Unreleased]
 
+### Added
+
+- **`own_keys()`** lists the editor's own shortcuts, for a check of the keys a page binds.
+
+### Changed
+
+- **The editor reads its own keys by the rule of every shortcut** (`Shortcut::matches`), from tables, and `Editors::key` takes a `Press`.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added

@@ -4,7 +4,7 @@
 //! `chord_timeout` end it too.
 
 use pencere_view::edit::{KeyAction, Keybinding};
-use pencere_view::{Id, Key, Mods, Shortcut};
+use pencere_view::{Id, Key, Mods, Press, Shortcut};
 
 use super::{Action, EditorEvent, Editors};
 
@@ -12,7 +12,7 @@ use super::{Action, EditorEvent, Editors};
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Chord {
     pub(super) editor: Id,
-    keys: Vec<Shortcut>,
+    keys: Vec<Press>,
     until: f64,
 }
 
@@ -42,44 +42,11 @@ impl From<&KeyAction> for Action {
     }
 }
 
-/// The keys as a page writes them.
-pub(super) fn words(shortcut: &Shortcut) -> String {
-    let mut out = String::new();
-    for (held, word) in [
-        (shortcut.mods.control, "ctrl+"),
-        (shortcut.mods.alt, "alt+"),
-        (shortcut.mods.shift, "shift+"),
-        (shortcut.mods.command, "cmd+"),
-    ] {
-        if held {
-            out.push_str(word);
-        }
-    }
-    out.push_str(&match shortcut.key {
-        Key::Up => "up".into(),
-        Key::Down => "down".into(),
-        Key::Left => "left".into(),
-        Key::Right => "right".into(),
-        Key::PageUp => "page_up".into(),
-        Key::PageDown => "page_down".into(),
-        Key::Home => "home".into(),
-        Key::End => "end".into(),
-        Key::Enter => "enter".into(),
-        Key::Escape => "escape".into(),
-        Key::Tab => "tab".into(),
-        Key::Backspace => "backspace".into(),
-        Key::Delete => "delete".into(),
-        Key::Function(n) => format!("f{n}"),
-        Key::Character(' ') => "space".into(),
-        Key::Character(c) => c.to_string(),
-    });
-    out
-}
-
 impl Editors {
-    /// What the page's keys say of `key` held with `mods` in the editor named `id`, at `now`.
-    pub(super) fn keymap_says(&mut self, id: Id, key: Key, mods: Mods, now: f64) -> Said {
-        let step = Shortcut::new(key, mods);
+    /// What the page's keys say of the key pressed in the editor named `id`, at `now`.
+    pub(super) fn keymap_says(&mut self, id: Id, press: Press, now: f64) -> Said {
+        let (key, mods) = (press.key, press.mods);
+        let step = press;
         let held = match self.chord.take() {
             Some(chord) if chord.editor == id && now < chord.until => Some(chord),
             Some(chord) => {
@@ -106,7 +73,7 @@ impl Editors {
                     .keys
                     .iter()
                     .zip(&keys)
-                    .all(|(wanted, pressed)| wanted.matches(pressed.key, pressed.mods))
+                    .all(|(wanted, pressed)| wanted.matches(*pressed))
         };
         // Escape ends a chord that waits.
         if held.is_some() && key == Key::Escape && mods == Mods::default() {
@@ -139,7 +106,10 @@ impl Editors {
             let until = now + f64::from(options.chord_timeout);
             self.events.push(EditorEvent::KeymapPending {
                 editor: id,
-                keys: keys.iter().map(words).collect(),
+                keys: keys
+                    .iter()
+                    .map(|press| Shortcut::new(press.key, press.mods).words())
+                    .collect(),
             });
             self.chord = Some(Chord {
                 editor: id,

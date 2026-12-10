@@ -1184,7 +1184,7 @@ fn unfold(batch: Vec<Command>) -> (Vec<Command>, Vec<bool>) {
 /// make the page for the first. A key that does anything else (a tab, an enter, a letter) is made
 /// the page for each time: what it asks of the page it may ask of what the one before made.
 fn repeated_key(event: &Event, later: &[Command]) -> bool {
-    let Event::Input(Input::Key { key, mods }) = event else {
+    let Event::Input(Input::Key { key, mods, .. }) = event else {
         return false;
     };
     if mods.control || mods.alt || mods.command {
@@ -1211,7 +1211,7 @@ fn repeated_key(event: &Event, later: &[Command]) -> bool {
     });
     matches!(
         next,
-        Some(Command::Event(Event::Input(Input::Key { key: again, mods: held }), _))
+        Some(Command::Event(Event::Input(Input::Key { key: again, mods: held, .. }), _))
             if again == key && held == mods
     )
 }
@@ -1236,7 +1236,7 @@ fn newest_of_each(boxes: Vec<Scrolled>) -> Vec<Scrolled> {
 /// that key is a copy or a cut), which is so only for those two.
 fn by_person(event: &Event, by_key: Option<bool>) -> bool {
     match (event, by_key) {
-        (Event::Input(Input::Key { key, mods }), _) => copy_key(*key, *mods),
+        (Event::Input(Input::Key { key, mods, .. }), _) => copy_key(*key, *mods),
         (Event::Command(_), Some(copy)) => copy,
         (other, _) => Panel::follows(other),
     }
@@ -1974,6 +1974,7 @@ mod tests {
         let key = |key: pencere_view::Key, command: bool| {
             Event::Input(Input::Key {
                 key,
+                base: None,
                 mods: pencere_view::Mods {
                     command,
                     ..pencere_view::Mods::default()
@@ -2095,6 +2096,7 @@ mod tests {
     fn arrow(key: Key) -> Event {
         Event::Input(Input::Key {
             key,
+            base: None,
             mods: Mods::default(),
         })
     }
@@ -2152,6 +2154,7 @@ mod tests {
         for _ in 0..3 {
             rig.module.event(Event::Input(Input::Key {
                 key: Key::Down,
+                base: None,
                 mods: chord,
             }));
         }

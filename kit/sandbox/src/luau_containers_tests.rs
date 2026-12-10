@@ -507,6 +507,7 @@ impl Pair {
             Event::Input(Input::Key {
                 key: Key::Character('U'),
                 mods,
+                ..
             }) if !mods.any_command() => {
                 // The script's own key (the page nobody opened sends nothing).
                 Reply::redraw()
@@ -570,7 +571,14 @@ impl Pair {
     }
 
     fn key_with(&mut self, key: Key, mods: Mods) -> Reply {
-        self.input(&format!("{key:?} with {mods:?}"), Input::Key { key, mods })
+        self.input(
+            &format!("{key:?} with {mods:?}"),
+            Input::Key {
+                key,
+                mods,
+                base: None,
+            },
+        )
     }
 
     /// Where the middle of the element named `name` stands on the page as it is laid out.
@@ -1604,6 +1612,7 @@ fn settled(page: &mut Scripted, now: f64) -> Element {
 fn upload_key() -> Event {
     Event::Input(Input::Key {
         key: Key::Character('U'),
+        base: None,
         mods: shifted(),
     })
 }

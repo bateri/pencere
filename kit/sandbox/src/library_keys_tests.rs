@@ -76,6 +76,10 @@ end
 local function key(name, ...)
     return {{ type = "key", key = name, mods = mods(...) }}
 end
+-- A key as a host tells it: what it typed, and what it types alone.
+local function key_of(name, base, ...)
+    return {{ type = "key", key = name, base = base, mods = mods(...) }}
+end
 {checks}
 return {{ render = function()
     local root = pencere.div()
@@ -268,6 +272,47 @@ fn a_key_event_is_the_shortcut_with_the_same_modifiers_and_the_key_in_either_cas
         check("no type", keys.matches({ key = "k", mods = { command = true } }, "cmd+k"), true)
         check("not a key", keys.matches({ type = "text", field = "f", text = "k" }, "k"), false)
         check("parsed", keys.matches(key("k", "alt"), keys.parse("alt+k")), true)
+        "#,
+    );
+    assert_eq!(shown, ["ok"]);
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
+fn a_key_is_read_by_what_it_typed_or_by_what_it_types_alone_as_the_keys_ask() {
+    let shown = checked(
+        r#"
+        -- The key right of 0 on a Turkish keyboard (`*`, and `?` with shift), the key of `/` on a US one.
+        check("help on a Turkish keyboard", keys.matches(key_of("?", "*", "command", "shift"), "cmd+?"), true)
+        check("help on a US keyboard", keys.matches(key_of("?", "/", "command", "shift"), "cmd+?"), true)
+        check("not another key", keys.matches(key_of("/", "7", "command", "shift"), "cmd+?"), false)
+        check("a slash on a Turkish keyboard", keys.matches(key_of("/", "7", "shift"), "/"), true)
+        check("a plus with command", keys.matches(key_of("+", "4", "command", "shift"), "cmd++"), true)
+        -- Keys that name shift are the key of the character alone.
+        check("a dot with shift, typed >", keys.matches(key_of(">", ".", "command", "shift"), "cmd+shift+."), true)
+        check("a dot with shift, typed :", keys.matches(key_of(":", ".", "command", "shift"), "cmd+shift+."), true)
+        check("a dot without shift", keys.matches(key_of(".", ".", "command"), "cmd+shift+."), false)
+        check("a key whose base is not it", keys.matches(key_of("=", "0", "command", "shift"), "cmd+shift+="), false)
+        check("no base is the typed", keys.matches(key("/", "command", "shift"), "cmd+shift+/"), true)
+        -- Option is held as the words say, and is not applied to the character.
+        check("option and a letter", keys.matches(key_of("c", "c", "command", "alt"), "cmd+alt+c"), true)
+        check("option more", keys.matches(key_of("?", "/", "command", "shift", "alt"), "cmd+?"), false)
+        -- A press with neither command nor control is text: what option typed is its key.
+        check("a bracket on a Turkish keyboard", keys.matches(key_of("[", "8", "alt"), "["), true)
+        check("a bracket on a US keyboard", keys.matches(key_of("[", "["), "["), true)
+        check("a brace, option and shift", keys.matches(key_of("{", "7", "alt"), "{"), true)
+        check("option and a slash on a US keyboard", keys.matches(key_of("÷", "/", "alt"), "/"), false)
+        check("option and a letter", keys.matches(key_of("k", "k", "alt"), "k"), false)
+        -- A press with command or control is a command: option is a modifier.
+        check("command and option is not the bare sign", keys.matches(key_of("[", "8", "command", "alt"), "cmd+["), false)
+        check("control and option is not the bare sign", keys.matches(key_of("[", "8", "control", "alt"), "ctrl+["), false)
+        -- Keys that name alt are the key alone, with alt.
+        check("alt and 8 on a Turkish keyboard", keys.matches(key_of("[", "8", "alt"), "alt+8"), true)
+        check("alt and 8 on a US keyboard", keys.matches(key_of("•", "8", "alt"), "alt+8"), true)
+        check("alt and 8 alone", keys.matches(key_of("8", "8"), "alt+8"), false)
+        check("alt, shift and 8 is not alt and 8", keys.matches(key_of("°", "8", "alt", "shift"), "alt+8"), false)
+        check("alt and an arrow", keys.matches(key("up", "alt"), "alt+up"), true)
+        check("an arrow with alt more", keys.matches(key("up", "alt"), "up"), false)
         "#,
     );
     assert_eq!(shown, ["ok"]);

@@ -15,8 +15,8 @@ use pencere_view::edit::{
 };
 use pencere_view::{
     Button, Command, Cursor, DrawList, Element, Font, Id, Key, KeyConvention, Laid, Measure,
-    Metrics, Mods, Paint, Point, Rect, Role, ScrollbarWidth, Scrolls, Shortcut, Side, Size, div,
-    layout,
+    Metrics, Mods, Paint, Point, Press, Rect, Role, ScrollbarWidth, Scrolls, Shortcut, Side, Size,
+    div, layout,
 };
 
 const EDITOR: Id = Id::new(7);
@@ -127,7 +127,9 @@ impl Host {
 
     fn key(&mut self, key: Key, mods: Mods) -> Route {
         let laid = self.laid.clone();
-        let route = self.editors.key(&laid, key, mods, &mut Fake, self.now);
+        let route = self
+            .editors
+            .key(&laid, Press::new(key, mods), &mut Fake, self.now);
         self.settle();
         route
     }
@@ -787,8 +789,10 @@ fn a_popup_on_the_caret_is_placed_again_when_the_caret_moves_with_no_frame_of_th
     let before = host.laid.bounds(POPUP).expect("the popup");
     assert_eq!(before.y, 4.0 + ROW);
     let laid = host.laid.clone();
-    host.editors.key(&laid, Key::Right, none(), &mut Fake, 0.0);
-    host.editors.key(&laid, Key::Right, none(), &mut Fake, 0.0);
+    host.editors
+        .key(&laid, Press::new(Key::Right, none()), &mut Fake, 0.0);
+    host.editors
+        .key(&laid, Press::new(Key::Right, none()), &mut Fake, 0.0);
     assert!(
         host.editors.wants_layout(),
         "the caret moved under the popup"
@@ -1135,7 +1139,8 @@ fn what_is_typed_is_searched_again_once_a_frame_and_the_page_told_what_it_finds(
     );
     // The caret moved off the match: it is on none of them now.
     let cmd = with(|mods| mods.command = true);
-    host.editors.key(&laid, Key::Down, cmd, &mut Fake, host.now);
+    host.editors
+        .key(&laid, Press::new(Key::Down, cmd), &mut Fake, host.now);
     assert_eq!(
         found_told(host.editors.take_events()),
         [Found {

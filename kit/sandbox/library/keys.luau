@@ -29,7 +29,7 @@
 -- are control's off a Mac writes `ctrl` there.
 --
 -- A letter is written as a capital, and a character is the same key in either case (shift says
--- which), as the host matches a command's keys: by Unicode's simple mapping for ASCII, Latin-1,
+-- which), as the host matches a command's keys (`keys.matches`): by Unicode's simple mapping for ASCII, Latin-1,
 -- Latin Extended-A, Greek and Cyrillic; a character of another script is compared as it is.
 --
 -- It is written on the page API alone: `pencere.keys` reads the words.
@@ -283,9 +283,18 @@ function keys.label(words, options)
 	return table.concat(keys.caps(parsed, { platform = chosen, symbols = glyphs }), chosen == "mac" and "" or "+")
 end
 
--- Whether the key event `event` (`{ type = "key", key =, mods = }`, or a `key_up`) is the
--- shortcut `words`: the same modifiers, no more and no fewer, and the same key, a character in
--- either case. A command's keys are matched so by the host. An event of another type is not.
+-- Whether the key event `event` (`{ type = "key", key =, base =, mods = }`, or a `key_up`) is the
+-- shortcut `words`: the rule the host reads a command's keys by. Command and control are held or
+-- not as the words say, always. A press with either held is a command, and its `key` is the
+-- character with shift as it is held and no other modifier; a press with neither is text, and its
+-- `key` is the character with every modifier held applied (`[` for the option key and 8 on a Turkish
+-- keyboard). The character is read by what the words ask for: keys that name neither shift nor alt
+-- are the character the key typed (`event.key`, in either case; a character that has no case is the
+-- key whether shift typed it or not, and, in a press that is text, whether alt did), keys that name
+-- shift or alt are the character the key types alone (`event.base`) with exactly the modifiers they
+-- name (`cmd+shift+.` is the key of `.`, whatever shift makes of it, and `alt+8` the key of 8 with
+-- alt held). A key that is no character is those keys, with shift and alt as the words say. An
+-- event of another type is not.
 function keys.matches(event, words)
 	local parsed = keys_of(words, "keys.matches", 2)
 	if type(event) ~= "table" then
@@ -303,26 +312,35 @@ function keys.matches(event, words)
 	if type(key) ~= "string" then
 		return false
 	end
-	-- A character with no case is typed with shift on one keyboard and without it on another (`?` on
-	-- every one, `/` on a Turkish one): the shift that typed it is not one of its modifiers, unless
-	-- the keys name shift.
-	local caseless = utf8.len(key) == 1
-		and key ~= " "
-		and cased(key, SMALL) == key
-		and cased(key, CAPITAL) == key
-	for _, name in ipairs(MODIFIER_NAMES) do
-		local held = mods[name] == true
-		if name == "shift" and caseless and not parsed.mods.shift then
-			held = false
-		end
-		if held ~= (parsed.mods[name] == true) then
+	for _, name in ipairs({ "control", "command" }) do
+		if (mods[name] == true) ~= (parsed.mods[name] == true) then
 			return false
 		end
 	end
-	if key == parsed.key then
-		return true
+	local shift = mods.shift == true
+	local alt = mods.alt == true
+	local names_shift = parsed.mods.shift == true
+	local names_alt = parsed.mods.alt == true
+	if utf8.len(key) ~= 1 or utf8.len(parsed.key) ~= 1 then
+		-- A key that is no character (an arrow, enter, f5), on either side.
+		return key == parsed.key and shift == names_shift and alt == names_alt
 	end
-	return utf8.len(key) == 1 and cased(key, SMALL) == cased(parsed.key, SMALL)
+	if names_shift or names_alt then
+		local base = event.base
+		if type(base) ~= "string" then
+			base = key
+		end
+		return shift == names_shift and alt == names_alt and cased(base, SMALL) == cased(parsed.key, SMALL)
+	end
+	if cased(key, SMALL) ~= cased(parsed.key, SMALL) then
+		return false
+	end
+	-- A character with no case is typed with shift on one keyboard and without it on another (`?` on
+	-- every one, `/` on a Turkish one), and with alt on a third (`[` on a Turkish one): the shift
+	-- that typed it is not one of its modifiers, nor the alt, in a press that is text.
+	local caseless = key ~= " " and cased(key, SMALL) == key and cased(key, CAPITAL) == key
+	local text = mods.command ~= true and mods.control ~= true
+	return (not shift or caseless) and (not alt or (text and caseless))
 end
 
 -- The platform the labels are for: what the page said (`keys.set_platform`), else the host's

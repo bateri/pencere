@@ -5,6 +5,7 @@
 //! run (`make check-heavy`).
 
 use pencere_sandbox::Fault;
+use pencere_view::Press;
 use pencere_view::{
     BrowserAsk, BrowserError, BrowserFound, BrowserRefusal, BrowserState, BrowserWindows, Event,
     Id, Key, Mods, Paint,
@@ -160,7 +161,7 @@ fn an_address_a_browser_does_not_go_to_is_refused_to_the_page_and_is_not_asked_o
     page.browser_state("web", BrowserState::default())?;
     let asked = page.browser_asks().len();
     // Any key makes the script ask for a file.
-    page.key(Key::Character('x'), Mods::default())?;
+    page.key(Press::new(Key::Character('x'), Mods::default()))?;
     assert_eq!(
         page.browser_asks().len(),
         asked,
@@ -186,13 +187,13 @@ fn a_browser_takes_the_keyboard_on_a_press_and_the_keys_the_page_kept_are_the_pa
         command: true,
         ..Mods::default()
     };
-    page.key(Key::Character('t'), command)?;
+    page.key(Press::new(Key::Character('t'), command))?;
     assert_eq!(
         page.browser_keys(),
         [(Id::named("web"), Key::Character('t'), command)]
     );
     // `cmd+l` is: the script answers every key it is told by asking for a file, which is refused.
-    page.key(Key::Character('l'), command)?;
+    page.key(Press::new(Key::Character('l'), command))?;
     assert_eq!(page.browser_keys().len(), 1);
     assert!(matches!(
         browser_events(&page).last(),
@@ -315,7 +316,7 @@ fn a_page_finds_zooms_reloads_and_opens_the_tools_by_the_words_of_its_asks() -> 
 		}"#,
     ))?;
     page.browser_state("web", BrowserState::default())?;
-    page.key(Key::Character('x'), Mods::default())?;
+    page.key(Press::new(Key::Character('x'), Mods::default()))?;
     let web = Id::named("web");
     assert_eq!(
         page.browser_asks(),
@@ -383,7 +384,7 @@ fn an_ask_the_kit_does_not_know_is_refused_to_the_page_and_does_not_fail_it() ->
     ] {
         let mut page = open(&asking(asks))?;
         page.browser_state("web", BrowserState::default())?;
-        page.key(Key::Character('x'), Mods::default())?;
+        page.key(Press::new(Key::Character('x'), Mods::default()))?;
         assert!(page.says("refused ask"), "{asks}: {:?}", page.words());
         assert!(
             page.browser_asks()
@@ -395,7 +396,7 @@ fn an_ask_the_kit_does_not_know_is_refused_to_the_page_and_does_not_fail_it() ->
     // A table of no asks is no asks.
     let mut page = open(&asking("{}"))?;
     page.browser_state("web", BrowserState::default())?;
-    page.key(Key::Character('x'), Mods::default())?;
+    page.key(Press::new(Key::Character('x'), Mods::default()))?;
     assert!(page.browser_asks().is_empty());
     assert!(!page.says("refused"), "{:?}", page.words());
     // A page that says two things of one ask, or a command that is no word, is still a mistake.
@@ -409,7 +410,7 @@ fn an_ask_the_kit_does_not_know_is_refused_to_the_page_and_does_not_fail_it() ->
         page.browser_state("web", BrowserState::default())?;
         assert!(
             matches!(
-                page.key(Key::Character('x'), Mods::default()),
+                page.key(Press::new(Key::Character('x'), Mods::default())),
                 Err(Error::Ended(Fault::Failed(_)))
             ),
             "{asks}"
@@ -497,7 +498,7 @@ fn a_host_that_shows_no_browser_is_asked_nothing_and_has_a_placeholder_in_the_ro
     );
     // What the page asks of it (here a refused address as well as a good one) never reaches a host
     // that shows none.
-    page.key(Key::Character('x'), Mods::default())?;
+    page.key(Press::new(Key::Character('x'), Mods::default()))?;
     page.browser_window("web", "https://example.org/", false)?;
     assert!(page.browser_asks().is_empty());
     Ok(())
@@ -526,7 +527,7 @@ return {
         .browsers(false)
         .open()?;
     assert_eq!(browser_events(&page).len(), 1);
-    page.key(Key::Character('x'), Mods::default())?;
+    page.key(Press::new(Key::Character('x'), Mods::default()))?;
     assert_eq!(page.browsers()[0].options.profile.as_deref(), Some("b"));
     assert_eq!(browser_events(&page).len(), 2, "told again, as a new one");
     Ok(())
@@ -619,15 +620,15 @@ fn what_the_page_asks_of_a_browser_on_a_timer_or_its_programs_answer_reaches_the
     page.browser_state("web", BrowserState::default())?;
     let last = |page: &Headless| page.browser_asks().last().cloned();
     let go = |url: &str| Some((Id::named("web"), BrowserAsk::Go(url.to_owned())));
-    page.key(Key::Character('x'), Mods::default())?;
+    page.key(Press::new(Key::Character('x'), Mods::default()))?;
     assert_eq!(last(&page), go("https://key.example/"));
     // A timer's reply: the timer ran (the page says so) and its ask reached the host.
-    page.key(Key::Character('y'), Mods::default())?;
+    page.key(Press::new(Key::Character('y'), Mods::default()))?;
     page.advance(0.5)?;
     assert!(page.says("fired asking"), "{:?}", page.words());
     assert_eq!(last(&page), go("https://timer.example/"));
     // The reply to the program's answer.
-    page.key(Key::Character('z'), Mods::default())?;
+    page.key(Press::new(Key::Character('z'), Mods::default()))?;
     assert!(page.answer("probe", Ok(serde_json::json!({})))?);
     assert!(page.says("fired answered"), "{:?}", page.words());
     assert_eq!(last(&page), go("https://call.example/"));
@@ -657,9 +658,9 @@ return {
 }
 "#,
     )?;
-    page.key(Key::Character('a'), Mods::default())?;
+    page.key(Press::new(Key::Character('a'), Mods::default()))?;
     assert_eq!(page.browser_asks().len(), 64);
-    let failed = match page.key(Key::Character('b'), Mods::default()) {
+    let failed = match page.key(Press::new(Key::Character('b'), Mods::default())) {
         Err(Error::Ended(Fault::Failed(failed))) => failed,
         other => panic!("expected the page to fail, it is {other:?}"),
     };
@@ -688,7 +689,7 @@ return {
 }
 "#,
     )?;
-    page.key(Key::Character('x'), Mods::default())?;
+    page.key(Press::new(Key::Character('x'), Mods::default()))?;
     page.advance(0.5)?;
     let of = |name: &str| -> Vec<BrowserAsk> {
         page.browser_asks()

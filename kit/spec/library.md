@@ -347,8 +347,8 @@ A Mac and any other platform both write a function key `F5` and a letter as a ca
 
 `keys.matches(event, words)` is whether a key event (`key` or `key_up`, or a table with no `type`) is those keys:
 
-- the same modifiers, no more and no fewer;
-- and the same key, a character in either case, as the host matches a command's keys.
+- command and control held as the keys say, no more and no fewer;
+- and the same key as the host reads a command's keys ([Commands](commands.md#the-keys-of-a-command)): keys that name neither shift nor alt are the character the key typed (`event.key`, in either case; a character that has no case is the key whether shift typed it or not, and in a press that is text, whether alt did), keys that name shift or alt are the character it types alone (`event.base`) with exactly the modifiers they name.
 
 An event of another type is not those keys.
 

@@ -556,16 +556,18 @@ fn event_in(event: Event) -> wit::Event {
             stage,
             pressure,
         }),
-        Event::Input(Input::Key { key, mods }) => wit::Event::Key(wit::KeyPress {
+        Event::Input(Input::Key { key, base, mods }) => wit::Event::Key(wit::KeyPress {
             key: key_in(key),
+            base,
             mods: mods_in(mods),
         }),
         Event::Text { field, text } => wit::Event::Text(wit::FieldText {
             field: id_out(field),
             text,
         }),
-        Event::Input(Input::KeyUp { key, mods }) => wit::Event::KeyUp(wit::KeyPress {
+        Event::Input(Input::KeyUp { key, base, mods }) => wit::Event::KeyUp(wit::KeyPress {
             key: key_in(key),
+            base,
             mods: mods_in(mods),
         }),
         Event::Input(Input::Mods(mods)) => wit::Event::Mods(mods_in(mods)),
@@ -5250,6 +5252,7 @@ mod tests {
         assert!(matches!(
             event_in(Event::Input(Input::Key {
                 key: Key::Character('ç'),
+                base: None,
                 mods: Mods::default()
             })),
             wit::Event::Key(wit::KeyPress {
@@ -5279,6 +5282,7 @@ mod tests {
         assert!(matches!(
             event_in(Event::Input(Input::Key {
                 key: Key::Function(12),
+                base: None,
                 mods: Mods::default()
             })),
             wit::Event::Key(wit::KeyPress {
@@ -5310,6 +5314,7 @@ mod tests {
         assert!(matches!(
             event_in(Event::Input(Input::KeyUp {
                 key: Key::Character('a'),
+                base: None,
                 mods: Mods::default()
             })),
             wit::Event::KeyUp(wit::KeyPress {

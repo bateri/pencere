@@ -552,6 +552,7 @@ fn a_script_that_never_returns_is_cut_off() {
     page.until(Duration::from_secs(20), |u| u.frame.is_some());
     page.module.event(Event::Input(Input::Key {
         key: Key::Character('x'),
+        base: None,
         mods: Mods::default(),
     }));
     let update = page.until(Duration::from_secs(10), |u| u.closed.is_some());
@@ -1135,6 +1136,7 @@ fn what_an_event_asks_past_a_calls_share_goes_out_in_the_frames_after_it() {
     });
     page.module.event(Event::Input(Input::Key {
         key: Key::Enter,
+        base: None,
         mods: Mods::default(),
     }));
     // The host's side: a page that says it is moving is rendered again, frame after frame.
@@ -1466,10 +1468,12 @@ fn a_script_is_told_the_new_events_and_answers_with_fields_and_cursors() {
         }),
         Event::Input(Input::Key {
             key: Key::Backspace,
+            base: None,
             mods: Mods::default(),
         }),
         Event::Input(Input::Key {
             key: Key::Function(5),
+            base: None,
             mods: Mods::default(),
         }),
         Event::Text {
@@ -1940,6 +1944,7 @@ fn a_script_asks_to_open_a_link_and_only_one_the_host_may_open_reaches_it() {
         let before = page.seen.replies.len();
         page.module.event(Event::Input(Input::Key {
             key: Key::Character(character),
+            base: None,
             mods: Mods::default(),
         }));
         until_seen(page, Duration::from_secs(10), |seen| {
@@ -1978,6 +1983,7 @@ fn a_script_asks_to_open_a_link_and_only_one_the_host_may_open_reaches_it() {
     // What is not an address at all is the script's mistake.
     page.module.event(Event::Input(Input::Key {
         key: Key::Character('n'),
+        base: None,
         mods: Mods::default(),
     }));
     let update = page.until(Duration::from_secs(5), |u| u.closed.is_some());
@@ -2016,6 +2022,7 @@ fn a_script_says_how_much_larger_than_the_hosts_text_it_is_to_be_drawn_in_any_re
         let before = page.seen.replies.len();
         page.module.event(Event::Input(Input::Key {
             key: Key::Character(character),
+            base: None,
             mods: Mods::default(),
         }));
         until_seen(page, Duration::from_secs(10), |seen| {
@@ -2043,6 +2050,7 @@ fn a_script_says_how_much_larger_than_the_hosts_text_it_is_to_be_drawn_in_any_re
     // A size that is no whole number of points is the script's mistake.
     page.module.event(Event::Input(Input::Key {
         key: Key::Character('f'),
+        base: None,
         mods: Mods::default(),
     }));
     let update = page.until(Duration::from_secs(5), |u| u.closed.is_some());
@@ -2668,6 +2676,7 @@ fn a_script_drags_and_is_told_commands_keys_that_go_up_modifiers_and_dropped_fil
         told(
             Event::Input(Input::KeyUp {
                 key: Key::Character('a'),
+                base: None,
                 mods: Mods::default()
             }),
             &mut page
@@ -2758,6 +2767,7 @@ fn a_script_asks_the_application_to_scroll_and_is_told_where_its_boxes_went() {
         &mut page,
         Event::Input(Input::Key {
             key: Key::Down,
+            base: None,
             mods: Mods::default(),
         }),
     );
@@ -2848,6 +2858,7 @@ fn a_script_lets_a_box_be_zoomed_asks_for_a_scale_and_is_told_what_it_went_to() 
         &mut page,
         Event::Input(Input::Key {
             key: Key::Down,
+            base: None,
             mods: Mods::default(),
         }),
     );
@@ -3098,6 +3109,7 @@ fn a_long_list_is_built_near_what_is_in_view_and_again_only_when_it_is_scrolled_
         &mut page,
         Event::Input(Input::Key {
             key: Key::Character('t'),
+            base: None,
             mods: Mods::default()
         })
     ));
@@ -3119,6 +3131,7 @@ fn a_long_list_is_built_near_what_is_in_view_and_again_only_when_it_is_scrolled_
         &mut page,
         Event::Input(Input::Key {
             key: Key::Character('x'),
+            base: None,
             mods: Mods::default()
         })
     ));
@@ -3210,6 +3223,7 @@ fn a_long_list_asked_to_its_end_is_built_at_the_end_it_has_now() {
     assert!(frame(&mut page).contains(&"line 100".to_owned()));
     page.module.event(Event::Input(Input::Key {
         key: Key::Down,
+        base: None,
         mods: Mods::default(),
     }));
     page.module.render(SIZE, 0.1, false);

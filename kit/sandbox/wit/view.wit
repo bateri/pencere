@@ -1586,8 +1586,17 @@ interface types {
         select: option<byte-range>,
     }
 
+    /// A key pressed (or let go): the character it **typed** (`key`) and the one it types alone
+    /// (`base`: no modifier held, shift too: the `/` or the `7` of the key that types `?` or `/`
+    /// with shift), where the host can tell; none where it is the typed one. What a key typed
+    /// depends on the press: with command or control held it is a command, and `key` is the
+    /// character with shift as it is held and no other modifier applied (`?` for the key that
+    /// types `?` with shift, on any keyboard); with neither held it is text, and `key` is the
+    /// character with every modifier held applied (`[` for option and the key of 8 on a Turkish
+    /// keyboard). A key that is no character has no `base`.
     record key-press {
         key: key,
+        base: option<char>,
         mods: mods,
     }
 

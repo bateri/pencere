@@ -388,6 +388,28 @@ mod tests {
     }
 
     #[test]
+    fn what_option_typed_is_text_to_a_field_and_a_character_with_command_or_control_is_not() {
+        // `[` is ⌥8 on a Turkish keyboard, and the host tells the character with ⌥ applied for a
+        // press that is text: a field takes it, as a person who types it there must be able to.
+        let alt = Mods {
+            alt: true,
+            ..Mods::default()
+        };
+        let mut held = Held::holding("");
+        for typed in ['[', '@', '{', '\\', '|'] {
+            assert_eq!(key(&mut held, Key::Character(typed), alt), Done::Changed);
+        }
+        assert_eq!(held.text, "[@{\\|");
+        // A press with ⌘ or ⌃ is a command, and its character is not text.
+        let command = Mods {
+            command: true,
+            ..alt
+        };
+        assert_eq!(key(&mut held, Key::Character('['), command), Done::Passed);
+        assert_eq!(held.text, "[@{\\|");
+    }
+
+    #[test]
     fn a_fill_with_no_text_keeps_the_text_and_one_with_no_selection_puts_the_caret_at_its_end() {
         // The page says bytes: `é` is two, a space one, `ü` two.
         let mut held = Held::holding("é ü");

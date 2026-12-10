@@ -10,6 +10,7 @@ use pencere_cli::mlua::{self, Lua, Table, UserData, UserDataMethods, Value};
 use pencere_cli::{from_json, to_json};
 use pencere_drive::Field;
 use pencere_drive::headless::{Error, Fixed, Focus, Headless};
+use pencere_drive::keyboards::Layout;
 use pencere_drive::reading::{full, keys_of};
 use pencere_drive::shot::{Fonts, Palette};
 use pencere_view::edit::EditCommand;
@@ -663,9 +664,28 @@ impl UserData for Handle {
         browsing::add(methods);
         inspecting::add(methods);
         // ---- the keyboard ----
-        methods.add_method("press", |_, this, keys: String| {
-            this.act(|page| page.press(&keys).map(drop))
-        });
+        // The keys on a keyboard: the US one, or the layout `options.layout` names (`"us"`,
+        // `"turkish-q"`), whose keys the keys must be pressed with as they are written.
+        methods.add_method(
+            "press",
+            |_, this, (keys, options): (String, Option<Table>)| {
+                let layout = match options {
+                    Some(options) => options.get::<Option<String>>("layout")?,
+                    None => None,
+                };
+                let Some(name) = layout else {
+                    return this.act(|page| page.press(&keys).map(drop));
+                };
+                let layout = Layout::named(&name).ok_or_else(|| {
+                    let known: Vec<_> = Layout::all().into_iter().map(Layout::name).collect();
+                    words(format!(
+                        "{name:?} is no keyboard layout: they are {}",
+                        known.join(", ")
+                    ))
+                })?;
+                this.act(|page| page.press_on(&keys, layout).map(drop))
+            },
+        );
         methods.add_method("type_text", |_, this, text: String| {
             this.act(|page| page.type_text(&text))
         });

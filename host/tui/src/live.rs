@@ -23,7 +23,7 @@ use pencere_drive::{CarryOut, FrameAt, Host, Page, Route, Setup};
 use pencere_sandbox::{Assets, Fault, Program, Script};
 use pencere_view::{
     Button, Cursor, Drawing, FieldKind, FileSource, Fill, Id, Input, Key, KeyConvention, Keyboard,
-    Menu, Mods, Panel, Phase, Point, Rect, copy_key,
+    Menu, Mods, Panel, Phase, Point, Press as KeyPress, Rect, copy_key,
 };
 
 use crate::chord;
@@ -524,7 +524,7 @@ fn held(page: &Page, event: &Event, next: Option<&Event>) -> bool {
                 | Key::Home
                 | Key::End
         )
-        && !page.binds(key.key, key.mods)
+        && !page.binds(KeyPress::new(key.key, key.mods))
 }
 
 /// The events of one read of the terminal's bytes with each run of pointer movements cut to its last:
@@ -1080,14 +1080,14 @@ impl Live<'_> {
     /// the keyboard.
     fn key_to_page(&mut self, key: Key, mods: Mods, text: Option<String>, down: bool) -> Flow {
         if !down {
-            self.page.key_up(key, mods);
+            self.page.key_up(KeyPress::new(key, mods));
             return Ok(());
         }
         if let Some(id) = self.focused_field() {
             self.field_key(id, key, mods, text.as_deref());
             return Ok(());
         }
-        match self.page.key(key, mods) {
+        match self.page.key(KeyPress::new(key, mods)) {
             Route::Type => {
                 let typed = text.or_else(|| match key {
                     Key::Character(c) => Some(c.to_string()),
@@ -1115,7 +1115,9 @@ impl Live<'_> {
         if !self.keys {
             return mods;
         }
-        chord::pressed(key, mods, |key, mods| self.page.binds(key, mods))
+        chord::pressed(key, mods, |key, mods| {
+            self.page.binds(KeyPress::new(key, mods))
+        })
     }
 
     /// The field that has the keyboard, if the page still has it.
@@ -1145,7 +1147,7 @@ impl Live<'_> {
             .entry(id)
             .or_insert_with(|| TextField::new(kind));
         if !field.state().takes(key, mods) {
-            self.page.input(Input::Key { key, mods });
+            self.page.input(Input::key(KeyPress::new(key, mods)));
             return;
         }
         let edited = field.key(key, mods, text);
@@ -1601,7 +1603,9 @@ impl Live<'_> {
         if let Some(mut menu) = effects.menu.take() {
             // A menu's lines show the keys a person presses: ⌃⇧ and a character for the page's ⌘.
             if self.keys {
-                chord::menu(&mut menu, |key, mods| self.page.binds(key, mods));
+                chord::menu(&mut menu, |key, mods| {
+                    self.page.binds(KeyPress::new(key, mods))
+                });
             }
             let (column, row) = self.cell_points();
             let at = (

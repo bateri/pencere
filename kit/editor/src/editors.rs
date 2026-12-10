@@ -21,6 +21,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::sync::LazyLock;
 
 use pencere_view::edit::{
     EditCommand, Edited, EditorAsk, Found, GutterEvent, GutterHit, GutterKind, HoverEvent, Keys,
@@ -28,7 +29,7 @@ use pencere_view::edit::{
 };
 use pencere_view::{
     Button, Cursor, DrawList, EditorMetrics, EditorRoom, Font, Id, Key, KeyConvention, Laid,
-    Measure, Metrics, Mods, Paint, Point, Rect, ScrollTo, Size,
+    Measure, Metrics, Mods, Paint, Point, Press, Rect, ScrollTo, Shortcut, Size,
 };
 
 use crate::buffer::{Buffer, Note};
@@ -849,18 +850,12 @@ impl Editors {
 
     // --- The keyboard ----------------------------------------------------------------------
 
-    /// A key pressed with `mods`, while the editor that has the keyboard is on the page `laid`:
-    /// where it goes — the page's command for it first (while an input method is not composing), then
-    /// the editor's own, then the text; or, where the editor gives its keys to the page, every one
-    /// of them to the page.
-    pub fn key(
-        &mut self,
-        laid: &Laid,
-        key: Key,
-        mods: Mods,
-        measure: &mut dyn Measure,
-        now: f64,
-    ) -> Route {
+    /// A key pressed, while the editor that has the keyboard is on the page `laid`: where it goes —
+    /// the page's command for it first (while an input method is not composing), then the editor's
+    /// own, then the text; or, where the editor gives its keys to the page, every one of them to the
+    /// page. Every key is read by the one rule, [`Shortcut::matches`].
+    pub fn key(&mut self, laid: &Laid, press: Press, measure: &mut dyn Measure, now: f64) -> Route {
+        let (key, mods) = (press.key, press.mods);
         self.end_rest();
         let Some(id) = self.focus else {
             return Route::NotEditor;
@@ -873,13 +868,13 @@ impl Editors {
         }
         // A chord that waits takes the next key before the page's commands do.
         let waiting = self.chord.as_ref().is_some_and(|chord| chord.editor == id);
-        if !waiting && let Some(command) = laid.command_for(key, mods) {
+        if !waiting && let Some(command) = laid.command_for(press) {
             return Route::Command(command);
         }
         if editor.buffer.options().keys == Keys::Page {
             return Route::Page;
         }
-        let said = self.keymap_says(id, key, mods, now);
+        let said = self.keymap_says(id, press, now);
         let Some(editor) = self.editors.get(&id) else {
             return Route::NotEditor;
         };
@@ -887,7 +882,7 @@ impl Editors {
             keymap::Said::Waiting | keymap::Said::Ended => return Route::Done,
             keymap::Said::Does(None) => return Route::Page,
             keymap::Said::Does(Some(action)) => Some(action),
-            keymap::Said::Own => builtin(key, mods, self.keyboard),
+            keymap::Said::Own => builtin(press, self.keyboard),
         };
         let Some(action) = own else {
             // ⌥ is how a Mac's keyboards type what is not on a key of its own (`@`, `[`, `{`, `|`,
@@ -1593,7 +1588,8 @@ enum Action {
 /// terminal that cannot send ⇧ with ⌃ sends ⌃Z for ⌃⇧Z, and redo is ⌃Y. No ⌥: ⌃⌥ is what a keyboard
 /// types with (AltGr) and what a desktop takes. A key a terminal cannot tell from another (⌃[ from
 /// Escape, ⌃I from Tab, ⌃M from Enter, ⌃H from Backspace) is the other's.
-fn by_control(key: Key, mods: Mods) -> Option<Option<Action>> {
+fn by_control(press: Press) -> Option<Option<Action>> {
+    let Press { key, mods, .. } = press;
     if !mods.control || mods.alt || mods.command {
         return None;
     }
@@ -1603,32 +1599,97 @@ fn by_control(key: Key, mods: Mods) -> Option<Option<Action>> {
             extend: mods.shift,
         })))
     };
-    let does = |command: EditCommand| Some(Some(Action::Command(command)));
     match key {
         Key::Left => go(Movement::WordLeft),
         Key::Right => go(Movement::WordRight),
         Key::Home => go(Movement::DocumentStart),
         Key::End => go(Movement::DocumentEnd),
-        Key::Character(c) => match c.to_ascii_lowercase() {
-            'a' | 'z' | 'y' if mods.shift => Some(None),
-            'a' => does(EditCommand::SelectAll),
-            'z' => does(EditCommand::Undo),
-            'y' => does(EditCommand::Redo),
-            _ => None,
-        },
+        Key::Character(_) => character_key(&CONTROL_CHARACTERS, press).map(|own| own()),
         _ => None,
     }
 }
 
+/// What an own key of the editor does: the action, or nothing where the key is the editor's and is
+/// left to no one.
+type Own = fn() -> Option<Action>;
+
+/// The keys of a character that the editor has of its own, with what they do: the keys as a page
+/// writes them, read by [`Shortcut::matches`] as every key of a page is.
+type CharacterKeys = LazyLock<Vec<(Shortcut, Own)>>;
+
+fn character_key(keys: &[(Shortcut, Own)], press: Press) -> Option<Own> {
+    keys.iter()
+        .find(|(keys, _)| keys.matches(press))
+        .map(|(_, does)| *does)
+}
+
+/// The table as shortcuts. (A key that does not parse is not here: the tests hold every one of the
+/// tables to parse.)
+fn character_keys(table: &[(&str, Own)]) -> Vec<(Shortcut, Own)> {
+    table
+        .iter()
+        .filter_map(|(words, does)| Some((Shortcut::parse(words)?, *does)))
+        .collect()
+}
+
+fn command(command: EditCommand) -> Option<Action> {
+    Some(Action::Command(command))
+}
+
+fn go(movement: Movement, extend: bool) -> Option<Action> {
+    command(EditCommand::Move { movement, extend })
+}
+
+/// ⌃ and a character where ⌃ is the main modifier ([`by_control`]): ⌃⇧ with a letter that is a key
+/// here is nothing, and the page's.
+static CONTROL_CHARACTERS: CharacterKeys = LazyLock::new(|| character_keys(CONTROL_KEYS));
+
+const CONTROL_KEYS: &[(&str, Own)] = &[
+    ("ctrl+a", || command(EditCommand::SelectAll)),
+    ("ctrl+z", || command(EditCommand::Undo)),
+    ("ctrl+y", || command(EditCommand::Redo)),
+    ("ctrl+shift+a", || None),
+    ("ctrl+shift+z", || None),
+    ("ctrl+shift+y", || None),
+];
+
+/// The editor's keys of a character, as a Mac's text views and editors for code have them. A key
+/// that is an editor's and has to be pressed where a keyboard has no key for it (`[` on a Turkish
+/// one) is not pressed there: the rule that reads keys is the one of every page.
+static CHARACTERS: CharacterKeys = LazyLock::new(|| character_keys(KEYS));
+
+const KEYS: &[(&str, Own)] = &[
+    ("cmd+shift+z", || command(EditCommand::Redo)),
+    ("cmd+z", || command(EditCommand::Undo)),
+    ("cmd+a", || command(EditCommand::SelectAll)),
+    ("cmd+d", || command(EditCommand::SelectNext)),
+    ("cmd+/", || command(EditCommand::ToggleComment)),
+    ("cmd+alt+]", || command(EditCommand::Unfold)),
+    ("cmd+alt+[", || command(EditCommand::Fold)),
+    ("cmd+]", || command(EditCommand::Indent)),
+    ("cmd+[", || command(EditCommand::Outdent)),
+    ("cmd+shift+g", || command(EditCommand::FindPrevious)),
+    ("cmd+g", || command(EditCommand::FindNext)),
+    ("cmd+c", || Some(Action::Copy)),
+    ("cmd+x", || Some(Action::Cut)),
+    ("cmd+v", || Some(Action::Paste)),
+    ("ctrl+a", || go(Movement::LineStart, false)),
+    ("ctrl+shift+a", || go(Movement::LineStart, true)),
+    ("ctrl+e", || go(Movement::LineEnd, false)),
+    ("ctrl+shift+e", || go(Movement::LineEnd, true)),
+    ("ctrl+k", || Some(Action::DeleteToLineEnd)),
+];
+
 /// The editor's own keys, as a Mac's text views have them (⌘ the command key, ⌥ the option key),
 /// with those of editors for code besides; for the keyboard of Windows and Linux ⌃ has the keys of
 /// [`by_control`] first, and the rest are as they are (⌘ is the logo key, which a terminal may report).
-fn builtin(key: Key, mods: Mods, keyboard: KeyConvention) -> Option<Action> {
+fn builtin(press: Press, keyboard: KeyConvention) -> Option<Action> {
     if keyboard != KeyConvention::Mac
-        && let Some(own) = by_control(key, mods)
+        && let Some(own) = by_control(press)
     {
         return own;
     }
+    let Press { key, mods, .. } = press;
     let (shift, alt, command, control) = (mods.shift, mods.alt, mods.command, mods.control);
     let go = |movement: Movement| {
         Some(Action::Command(EditCommand::Move {
@@ -1669,31 +1730,44 @@ fn builtin(key: Key, mods: Mods, keyboard: KeyConvention) -> Option<Action> {
         Key::Tab if shift => does(EditCommand::Outdent),
         Key::Tab if !mods.any_command() => Some(Action::Tab),
         Key::Escape if !mods.any_command() && !shift => Some(Action::Escape),
-        Key::Character(c) if command => match c.to_ascii_lowercase() {
-            'z' if shift => does(EditCommand::Redo),
-            'z' => does(EditCommand::Undo),
-            'a' => does(EditCommand::SelectAll),
-            'd' => does(EditCommand::SelectNext),
-            '/' => does(EditCommand::ToggleComment),
-            ']' if alt => does(EditCommand::Unfold),
-            '[' if alt => does(EditCommand::Fold),
-            ']' => does(EditCommand::Indent),
-            '[' => does(EditCommand::Outdent),
-            'g' if shift => does(EditCommand::FindPrevious),
-            'g' => does(EditCommand::FindNext),
-            'c' => Some(Action::Copy),
-            'x' => Some(Action::Cut),
-            'v' => Some(Action::Paste),
-            _ => None,
-        },
-        Key::Character(c) if control && !alt => match c.to_ascii_lowercase() {
-            'a' => go(Movement::LineStart),
-            'e' => go(Movement::LineEnd),
-            'k' => Some(Action::DeleteToLineEnd),
-            _ => None,
-        },
+        Key::Character(_) => character_key(&CHARACTERS, press).and_then(|own| own()),
         _ => None,
     }
+}
+
+/// The editor's own keys of a Mac that are named keys and are shortcuts: an arrow, home, end,
+/// backspace or delete with ⌘, ⌥ or both (what `builtin` does for each, besides the plain key).
+const NAMED_OWN: &[&str] = &[
+    "cmd+left",
+    "cmd+right",
+    "cmd+up",
+    "cmd+down",
+    "cmd+home",
+    "cmd+end",
+    "cmd+backspace",
+    "alt+left",
+    "alt+right",
+    "alt+up",
+    "alt+down",
+    "alt+backspace",
+    "alt+delete",
+    "alt+shift+up",
+    "alt+shift+down",
+    "cmd+alt+up",
+    "cmd+alt+down",
+];
+
+/// The editor's own keys that are shortcuts, as a Mac has them: every key it does something with
+/// while ⌘, ⌃ or ⌥ is held (an arrow with ⌥ is a shortcut; the arrow alone is a key to type with).
+/// What a check of the keys a page leaves to its editors reads. The keys of a character are the
+/// tables `builtin` reads; the named keys are listed by hand beside its arms ([`NAMED_OWN`]).
+pub fn own_keys() -> Vec<Shortcut> {
+    let named = NAMED_OWN.iter().filter_map(|words| Shortcut::parse(words));
+    CHARACTERS
+        .iter()
+        .map(|(keys, _)| *keys)
+        .chain(named)
+        .collect()
 }
 
 impl From<EditorEvent> for pencere_view::Event {
@@ -1732,4 +1806,6 @@ impl From<EditorEvent> for pencere_view::Event {
 mod context;
 mod hover;
 mod keymap;
+#[cfg(test)]
+mod keys_tests;
 mod target;

@@ -2793,6 +2793,7 @@ fn a_kit_views_page_that_asks_to_be_closed_keeps_its_view_and_tells_the_program_
 
 use pencere_drive::headless::Headless;
 use pencere_fake_host::program::{self, Program};
+use pencere_view::Press;
 
 /// Whether the page shows a reading of the processor its program pushed (`12.3%`).
 fn shows_a_reading(page: &Headless<Program>) -> bool {
@@ -2826,13 +2827,13 @@ fn the_rust_examples_lua_page_runs_for_real_and_hears_its_program()
                 .iter()
                 .any(|said| said.contains(r#""push""#))
     })?;
-    page.key(
+    page.key(Press::new(
         pencere_view::Key::Character('U'),
         pencere_view::Mods {
             shift: true,
             ..pencere_view::Mods::default()
         },
-    )?;
+    ))?;
     page.wait_for(Duration::from_secs(120), |page| {
         page.says("containers-rust counted 4194304 bytes")
     })?;
@@ -2908,7 +2909,7 @@ fn a_lua_apps_page_that_fails_after_it_ran_comes_back_once_and_the_second_failur
     let mut page = program::open(&[&app])?.size(800.0, 500.0).open()?;
     assert!(page.says("a page"));
     let key = pencere_view::Key::Character('x');
-    let _ = page.key(key, pencere_view::Mods::default());
+    let _ = page.key(Press::new(key, pencere_view::Mods::default()));
     let why = page.ended().ok_or("the page did not fail")?.to_string();
     assert!(why.contains("the page fell"), "{why}");
     let mut program = page.into_peer();
@@ -2923,7 +2924,7 @@ fn a_lua_apps_page_that_fails_after_it_ran_comes_back_once_and_the_second_failur
     assert!(!ended.exists(), "the app ended with its first failure");
 
     // The second failure, inside the minute, is the end of the app, with its words.
-    let _ = page.key(key, pencere_view::Mods::default());
+    let _ = page.key(Press::new(key, pencere_view::Mods::default()));
     let why = page
         .ended()
         .ok_or("the page did not fail again")?

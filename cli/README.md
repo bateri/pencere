@@ -578,8 +578,10 @@ function(argv, input) return { stdout = "…", code = 0 } end }` answers for the
   labels and names match as a part, in either case (`get_by_text("save")` finds "Save changes", and a
   role's `name = "Item 1"` finds "Item 10" too); `{ exact = true }` wants the whole of them, as
   written (`get_by_role("checkbox", { name = "Item 1", exact = true })`).
-- **Doing**: `click`, `double_click`, `right_click`, `hover`, `drag_to` (`hold_drag_to` goes as far and holds the button: the page at that moment is what a person sees, `page:let_go()` puts it down), `wheel`, `fill`, and `press("cmd+f")`,
-  `type`, `paste`, `compose` for the keyboard; `advance`, `step`, `idle` for the clock, which
+- **Doing**: `click`, `double_click`, `right_click`, `hover`, `drag_to` (`hold_drag_to` goes as far and holds the button: the page at that moment is what a person sees, `page:let_go()` puts it down), `wheel`, `fill`, and `press("cmd+f")`
+  (on a US keyboard, or `press("cmd+?", { layout = "turkish-q" })` on the Turkish QWERTY PC one, the key of
+  it that makes the keys and the two characters it tells the page: `cmd+[` has no key there, and the bare `[` is
+  option and 8), `type`, `paste`, `compose` for the keyboard; `advance`, `step`, `idle` for the clock, which
   only the test moves (the page's, and a Lua program's); `idle` goes on until nothing moves that
   comes to an end, and does not wait for what spins. `fill(text)` writes into the field a locator
   finds, however it finds it, and the page is told it as when a person types it; a locator that finds
@@ -591,6 +593,11 @@ function(argv, input) return { stdout = "…", code = 0 } end }` answers for the
   a progress or a slider shows; a thing with neither fails. A test reads a secret field's text, and
   the reading and a failure's report keep it hidden. `locator:opacity()` is how much of a thing shows (a
   row that is dragged is faint) and `locator:tints()` the colours the images inside it are drawn in.
+- **The keys a page binds** are held to two keyboards, US and Turkish QWERTY PC, by every test that opens
+  the page: a test fails, with the keys, the layout and why, for keys that no key of a layout makes
+  (`cmd+[`: with ⌘ held ⌥ is a modifier, and a Turkish keyboard types `[` with ⌥ only; a bare `[` is fine),
+  keys that name shift with a sign shift makes of a key there, a sign written with ⌥, keys bateri keeps
+  from a page by default, and two keys one press satisfies (a bare `[` and `alt+8` on a Turkish keyboard).
 - **A call with a dot** fails the test at its line: expectations, locators and the page are called
   with a colon, `expect(x):to_equal(y)` and `page:says("done")`.
 - **Structure**: `test.describe`, `before_each`, `after_each`, `test.skip`, `test.only` (refused when

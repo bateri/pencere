@@ -5,6 +5,7 @@
 //! (`make check-heavy`).
 
 use pencere_sandbox::Fault;
+use pencere_view::Press;
 use pencere_view::edit::{
     Caret, CaretHeight, CaretMotion, CaretShape, CaretUnfocused, CommentTokens, EditorAsk,
     EditorColors, EditorOptions, Folds, IndentRules, LineHighlight, Mark, Matches, Numbers, Origin,
@@ -138,11 +139,17 @@ fn the_examples_completions_stand_by_the_caret_and_take_their_keys_only_while_op
     let mut page = open(PAGE)?;
     let sql = Id::named("sql");
     page.focus_editor("sql")?;
-    assert_eq!(page.key(Key::Up, cmd())?, Route::Done);
+    assert_eq!(page.key(Press::new(Key::Up, cmd()))?, Route::Done);
     // ↓ is the editor's while no popup is open.
-    assert_eq!(page.key(Key::Down, Mods::default())?, Route::Done);
-    assert_eq!(page.key(Key::Up, Mods::default())?, Route::Done);
-    assert_eq!(page.key(Key::Character('s'), Mods::default())?, Route::Type);
+    assert_eq!(
+        page.key(Press::new(Key::Down, Mods::default()))?,
+        Route::Done
+    );
+    assert_eq!(page.key(Press::new(Key::Up, Mods::default()))?, Route::Done);
+    assert_eq!(
+        page.key(Press::new(Key::Character('s'), Mods::default()))?,
+        Route::Type
+    );
     page.type_text("e")?;
     let popup = page.bounds("completions").expect("the popup is open");
     let caret = page
@@ -244,7 +251,10 @@ fn an_editor_that_gives_its_keys_to_the_page_is_driven_by_the_page() -> Result<(
     page.focus_editor("vim")?;
     // Every key is the page's, told it as the key, and the page drives the editor.
     for key in ['i', 'i', 'j'] {
-        assert_eq!(page.key(Key::Character(key), Mods::default())?, Route::Page);
+        assert_eq!(
+            page.key(Press::new(Key::Character(key), Mods::default()))?,
+            Route::Page
+        );
     }
     assert_eq!(text(&page, "vim"), "xx");
     assert_eq!(page.tree_words(), vec!["keys 3".to_owned()]);

@@ -3204,3 +3204,118 @@ end)
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("1..2"), "{text}");
 }
+
+/// A page with three commands: the key of `?` with ⌘, a bare `[`, and (on request) `cmd+[`.
+const KEYS_PAGE: &str = r#"local count = 0
+return {
+	render = function()
+		local root = pencere.div():id("area"):size(300, 100):child(pencere.text("count " .. count))
+			:command("help", "Help", "cmd+?")
+			:command("open", "Open", "[")
+			:command("close", "Close", "alt+9")
+		return root
+	end,
+	handle = function(e)
+		if e.type == "command" then
+			count = count + (e.id == "help" and 1 or e.id == "open" and 10 or 100)
+			return true
+		end
+	end,
+}
+"#;
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_test_presses_keys_on_the_layout_it_names_and_the_page_is_told_the_keys_of_that_layout() {
+    let app = App::new("layouts", &[]);
+    app.write("src/view/page.lua", KEYS_PAGE);
+    app.write(
+        "test/layout_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("cmd+? is the key right of 0 on a Turkish keyboard and the key of / on a US one", function()
+	local page = test.open({ calls = {} })
+	page:press("cmd+?", { layout = "turkish-q" })
+	expect(page):to_say("count 1")
+	page:press("cmd+?", { layout = "us" })
+	expect(page):to_say("count 2")
+	page:press("cmd+?")
+	expect(page):to_say("count 3")
+end)
+
+test("a bare [ is option and 8 on a Turkish keyboard, and its own key on a US one", function()
+	local page = test.open({ calls = {} })
+	page:press("[", { layout = "turkish-q" })
+	expect(page):to_say("count 10")
+	page:press("[", { layout = "us" })
+	expect(page):to_say("count 20")
+end)
+
+test("alt+9 is the key of 9 with option whatever option types", function()
+	local page = test.open({ calls = {} })
+	page:press("alt+9", { layout = "turkish-q" })
+	page:press("alt+9", { layout = "us" })
+	expect(page):to_say("count 200")
+end)
+
+test("keys no key of the layout makes, and a layout that is none, say so", function()
+	local page = test.open({ calls = {} })
+	local ok, err = pcall(page.press, page, "cmd+[", { layout = "turkish-q" })
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain("Turkish-QWERTY-PC")
+	local ok, err = pcall(page.press, page, "a", { layout = "dvorak" })
+	expect(ok):to_be(false)
+	expect(tostring(err)):to_contain("turkish-q")
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_page_that_binds_keys_that_are_not_keys_on_every_keyboard_fails_the_test_that_opened_it() {
+    let app = App::new("key-check", &[]);
+    app.write(
+        "src/view/page.lua",
+        r#"return {
+	render = function()
+		return pencere.div():id("area"):size(300, 100)
+			:command("outdent", "Outdent", "cmd+[")
+			:command("split", "Split", "mod+shift+d")
+			:command("bracket", "Bracket", "[")
+			:command("again", "Again", "alt+8")
+			:command("fine", "Fine", "cmd+?")
+	end,
+}
+"#,
+    );
+    app.write(
+        "test/key_test.lua",
+        r#"local test = require("pencere.test")
+
+test("a page that does nothing wrong in the test", function()
+	test.open({ calls = {} })
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 1, "{text}");
+    assert!(
+        text.contains("`cmd+[` cannot be pressed on Turkish-QWERTY-PC")
+            && text.contains("⌥8")
+            && text.contains(r#"bound by the command "Outdent""#),
+        "{text}"
+    );
+    assert!(
+        text.contains("`cmd+shift+d` is a key bateri keeps from a page"),
+        "{text}"
+    );
+    assert!(
+        text.contains("`[` and `alt+8` are the same press on Turkish-QWERTY-PC (⌥8)"),
+        "{text}"
+    );
+    assert!(!text.contains("`cmd+?`"), "{text}");
+}

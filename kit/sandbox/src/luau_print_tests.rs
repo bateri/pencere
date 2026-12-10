@@ -60,6 +60,7 @@ fn press(page: &mut Open) {
     let before = page.seen.replies.len();
     page.module.event(Event::Input(Input::Key {
         key: Key::Enter,
+        base: None,
         mods: Mods::default(),
     }));
     until_seen(page, Duration::from_secs(10), |seen| {
@@ -535,6 +536,7 @@ fn what_else_a_failed_call_would_have_asked_of_the_program_is_not_asked() {
     drain(&mut page);
     page.module.event(Event::Input(Input::Key {
         key: Key::Enter,
+        base: None,
         mods: Mods::default(),
     }));
     let update = page.until(Duration::from_secs(20), |u| u.closed.is_some());

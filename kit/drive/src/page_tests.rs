@@ -3,6 +3,7 @@
 //! that a page at rest asks for nothing and wakes nobody. Most of these run the interpreter and are
 //! heavy (`make check-heavy`).
 
+use pencere_view::Press;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
@@ -141,6 +142,7 @@ impl Rig {
     fn press_key(&mut self, key: char) {
         self.page.input(Input::Key {
             key: Key::Character(key),
+            base: None,
             mods: Mods::default(),
         });
     }
@@ -270,6 +272,7 @@ fn a_program_clock_behind_the_frames_is_a_mistake_a_debug_build_stops_on() {
     );
     let key = Input::Key {
         key: Key::Character('a'),
+        base: None,
         mods: Mods::default(),
     };
     page.frame(frame_at(1.0));
@@ -472,6 +475,7 @@ fn a_key_that_does_a_command_is_the_command_and_a_canvas_is_a_figure() {
     };
     rig.page.input(Input::Key {
         key: Key::Character('f'),
+        base: None,
         mods: command,
     });
     rig.settle();
@@ -542,7 +546,8 @@ fn a_pages_editor_is_loaded_by_its_reply_drawn_and_typed_into() {
     assert_eq!(rig.page.editors().focused(), None);
     // `l` is the page's while no editor has the keyboard.
     assert_eq!(
-        rig.page.key(Key::Character('l'), Mods::default()),
+        rig.page
+            .key(Press::new(Key::Character('l'), Mods::default())),
         Route::NotEditor
     );
     let list = rig.settle();
@@ -559,7 +564,8 @@ fn a_pages_editor_is_loaded_by_its_reply_drawn_and_typed_into() {
     );
     // A character types (the host's system says what), and the page reads it back.
     assert_eq!(
-        rig.page.key(Key::Character('x'), Mods::default()),
+        rig.page
+            .key(Press::new(Key::Character('x'), Mods::default())),
         Route::Type
     );
     rig.page.editors().type_text("x");
@@ -572,33 +578,48 @@ fn a_pages_editor_is_loaded_by_its_reply_drawn_and_typed_into() {
         alt: true,
         ..Mods::default()
     };
-    assert_eq!(rig.page.key(Key::Character('@'), alt), Route::Type);
+    assert_eq!(
+        rig.page.key(Press::new(Key::Character('@'), alt)),
+        Route::Type
+    );
     // The editor's own keys; the pasteboard is the host's.
     let command = Mods {
         command: true,
         ..Mods::default()
     };
-    assert_eq!(rig.page.key(Key::Character('a'), command), Route::Done);
     assert_eq!(
-        rig.page.key(Key::Character('c'), command),
+        rig.page.key(Press::new(Key::Character('a'), command)),
+        Route::Done
+    );
+    assert_eq!(
+        rig.page.key(Press::new(Key::Character('c'), command)),
         Route::Copy("xhello\nworld".into())
     );
-    assert_eq!(rig.page.key(Key::Character('v'), command), Route::Paste);
+    assert_eq!(
+        rig.page.key(Press::new(Key::Character('v'), command)),
+        Route::Paste
+    );
     rig.page.editors().paste("pasted");
     rig.settle();
     assert_eq!(rig.editor_text(), "pasted");
-    assert_eq!(rig.page.key(Key::Character('z'), command), Route::Done);
+    assert_eq!(
+        rig.page.key(Press::new(Key::Character('z'), command)),
+        Route::Done
+    );
     rig.settle();
     assert_eq!(rig.editor_text(), "xhello\nworld");
     // The page's command for a key comes before the editor's.
     assert_eq!(
-        rig.page.key(Key::Enter, command),
+        rig.page.key(Press::new(Key::Enter, command)),
         Route::Command(Id::named("run"))
     );
     rig.settle();
     assert!(page_words(&rig.page).join(" ").contains("command run"));
     // Esc with one caret is the page's, told as a key.
-    assert_eq!(rig.page.key(Key::Escape, Mods::default()), Route::Page);
+    assert_eq!(
+        rig.page.key(Press::new(Key::Escape, Mods::default())),
+        Route::Page
+    );
     rig.settle();
     assert!(page_words(&rig.page).join(" ").contains("key escape"));
 }
@@ -613,7 +634,10 @@ fn an_input_method_composes_in_the_editor_and_is_answered_in_units_of_utf16() {
     assert_eq!(editors.selected(), Some((0, 0)));
     editors.compose("k", (1, 0), None);
     assert_eq!(editors.marked(), Some((0, 1)));
-    assert_eq!(editors.key(Key::Down, Mods::default()), Route::Type);
+    assert_eq!(
+        editors.key(Press::new(Key::Down, Mods::default())),
+        Route::Type
+    );
     editors.compose("か", (1, 0), None);
     editors.type_text("か");
     rig.settle();
@@ -697,7 +721,7 @@ fn the_caret_is_kept_in_view_by_the_rooms_scrolling_and_blinks_at_rest() {
         command: true,
         ..Mods::default()
     };
-    assert_eq!(rig.page.key(Key::Down, command), Route::Done);
+    assert_eq!(rig.page.key(Press::new(Key::Down, command)), Route::Done);
     rig.settle();
     let offset = rig
         .page
@@ -1034,7 +1058,8 @@ fn a_letter_typed_into_an_editor_is_one_page_that_shows_what_both_events_said() 
     let (_, before) = shown(&rig);
     let made = rig.page.module().renders();
     assert_eq!(
-        rig.page.key(Key::Character('x'), Mods::default()),
+        rig.page
+            .key(Press::new(Key::Character('x'), Mods::default())),
         Route::Type
     );
     rig.page.editors().type_text("x");
@@ -1105,7 +1130,10 @@ fn a_caret_glides_as_the_options_say_without_asking_the_page_for_a_frame() {
         })
     };
     let right = |rig: &mut Rig| {
-        assert_eq!(rig.page.key(Key::Right, Mods::default()), Route::Done);
+        assert_eq!(
+            rig.page.key(Press::new(Key::Right, Mods::default())),
+            Route::Done
+        );
     };
     // Snap, the default: at its place in the frame after the key.
     let mut rig = loaded(&with(r#""snap""#));
@@ -1173,7 +1201,7 @@ fn a_caret_glides_as_the_options_say_without_asking_the_page_for_a_frame() {
         command: true,
         ..Mods::default()
     };
-    assert_eq!(rig.page.key(Key::Down, command), Route::Done);
+    assert_eq!(rig.page.key(Press::new(Key::Down, command)), Route::Done);
     caret_x(&mut rig, 1.0, false);
     assert!(
         !rig.page.animating(),
@@ -1224,7 +1252,10 @@ fn a_block_caret_that_glides_shows_the_text_it_covers_from_the_first_frame() {
     assert_eq!(on_it[0].1, on_it[0].1.intersect(rest));
     // Four steps right: the box starts where it was and glides across "ello".
     for _ in 0..4 {
-        assert_eq!(rig.page.key(Key::Right, Mods::default()), Route::Done);
+        assert_eq!(
+            rig.page.key(Press::new(Key::Right, Mods::default())),
+            Route::Done
+        );
     }
     let (first, on_it) = frame(&mut rig, 1.0);
     assert_eq!(first.x, rest.x, "the first frame is where it was");
@@ -1258,7 +1289,10 @@ fn a_block_caret_that_glides_shows_the_text_it_covers_from_the_first_frame() {
     assert_eq!(on_it.len(), 1, "{on_it:?}");
     assert_eq!(on_it[0].0, "o");
     // Down a row and back: the box reaches both rows while it goes, each row's text cut at it.
-    assert_eq!(rig.page.key(Key::Down, Mods::default()), Route::Done);
+    assert_eq!(
+        rig.page.key(Press::new(Key::Down, Mods::default())),
+        Route::Done
+    );
     let (_, on_it) = frame(&mut rig, now + 2.0);
     assert!(on_it.iter().any(|(text, _)| text == "o"), "{on_it:?}");
     let (_, on_it) = frame(&mut rig, now + 2.0 + 1.0 / 60.0);

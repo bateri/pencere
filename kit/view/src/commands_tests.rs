@@ -4,8 +4,8 @@
 //! stand-in.
 
 use crate::{
-    AccessibleRole, Command, Font, Id, Key, Laid, Measure, Metrics, Mods, Paint, Point, Rect, Role,
-    Shortcut, Size, Ui, canvas, div, layout, path, text,
+    AccessibleRole, Command, Font, Id, Key, Laid, Measure, Metrics, Mods, Paint, Point, Press,
+    Rect, Role, Shortcut, Size, Ui, canvas, div, layout, path, text,
 };
 
 struct Fixed;
@@ -115,8 +115,14 @@ fn a_command_with_two_sets_of_keys_keeps_those_a_nearer_one_does_not_have() {
         ..Mods::default()
     };
     let ctrl_alt = Mods { alt: true, ..ctrl };
-    assert_eq!(laid.command_for(Key::PageDown, ctrl), Some(other));
-    assert_eq!(laid.command_for(Key::Right, ctrl_alt), Some(next));
+    assert_eq!(
+        laid.command_for(Press::new(Key::PageDown, ctrl)),
+        Some(other)
+    );
+    assert_eq!(
+        laid.command_for(Press::new(Key::Right, ctrl_alt)),
+        Some(next)
+    );
 }
 
 #[test]
@@ -125,27 +131,30 @@ fn a_key_does_the_nearest_command_that_has_it_and_can_be_done() {
         command: true,
         ..Mods::default()
     };
-    assert_eq!(page(None).command_for(Key::Character('f'), cmd), Some(FIND));
     assert_eq!(
-        page(Some(FIELD)).command_for(Key::Character('F'), cmd),
+        page(None).command_for(Press::new(Key::Character('f'), cmd)),
+        Some(FIND)
+    );
+    assert_eq!(
+        page(Some(FIELD)).command_for(Press::new(Key::Character('F'), cmd)),
         Some(FILTER_FIND)
     );
     assert_eq!(
-        page(Some(LIST)).command_for(Key::Backspace, Mods::default()),
+        page(Some(LIST)).command_for(Press::new(Key::Backspace, Mods::default())),
         Some(DELETE)
     );
     // Renaming cannot be done now: enter is a key for the page.
     assert_eq!(
-        page(Some(LIST)).command_for(Key::Enter, Mods::default()),
+        page(Some(LIST)).command_for(Press::new(Key::Enter, Mods::default())),
         None
     );
     // Deleting is the list's: with the keyboard on nothing, backspace is a key.
     assert_eq!(
-        page(None).command_for(Key::Backspace, Mods::default()),
+        page(None).command_for(Press::new(Key::Backspace, Mods::default())),
         None
     );
     assert_eq!(
-        page(None).command_for(Key::Character('q'), Mods::default()),
+        page(None).command_for(Press::new(Key::Character('q'), Mods::default())),
         None
     );
 }

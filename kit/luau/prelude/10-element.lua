@@ -1237,6 +1237,9 @@ local HAS = {
 	-- A way a text is set that came after the first kit, as `text.<option>`: `truncate("fade")`.
 	["text.truncate_fade"] = true,
 	["event.reveal"] = true, ["event.command"] = true, ["command.target"] = true,
+	-- The character a key types alone, told with each key (`event.base`), and the keys that name shift or alt
+	-- read by it, in `keys.matches` as in a command's keys.
+	["event.key_base"] = true,
 	["event.link_dropped"] = true,
 	-- What the library's components took after the first kit, as `ui.<component>.<option>`: the `reveal`
 	-- of a list and of a grid, the round corners of a list's rows, and the `haptic` of an edge that is

@@ -45,9 +45,78 @@ pub struct Mods {
 }
 
 impl Mods {
-    /// Whether control, alt or command is held: the key is a shortcut and not a letter being typed.
+    /// Whether control, alt or command is held. ⌥ alone does not make a key a shortcut: a press with
+    /// neither ⌘ nor ⌃ is text, and what ⌥ typed is its character ([`Press`]).
     pub fn any_command(self) -> bool {
         self.control || self.alt || self.command
+    }
+}
+
+/// A key pressed, as the host tells it: **two characters** for a key that makes one, because which
+/// of them a shortcut means depends on what the shortcut says ([`crate::Shortcut::matches`]).
+///
+/// - `key` is what the key **typed**. A press with ⌘ or ⌃ held is a command: its character is the
+///   key's with shift as it is held and no other modifier applied (`?` for the key that types `?`
+///   with shift, on every keyboard, and `/` for the one that types it alone). A press with neither
+///   held is text: its character is the key's with every modifier held applied (`[` for ⌥8 on a
+///   Turkish keyboard, `÷` for ⌥/ on a US one), as a field or an editor takes it. A key that is no
+///   character is itself.
+/// - `base` is what the same key types with **no modifier** held, shift included: the `/` of the key
+///   that types `?` with shift on a US keyboard, the `7` of the Turkish one. `None` where the host
+///   cannot tell (a terminal does not say which key a character came from): it is the typed one.
+///
+/// A host that reads a keyboard gives both; a character a page types is a press with the one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Press {
+    pub key: Key,
+    pub base: Option<char>,
+    pub mods: Mods,
+}
+
+impl Press {
+    /// A key pressed with `mods`, the host telling no second character.
+    pub const fn new(key: Key, mods: Mods) -> Self {
+        Self {
+            key,
+            base: None,
+            mods,
+        }
+    }
+
+    /// The same press with the character its key types alone.
+    #[must_use]
+    pub const fn with_base(mut self, base: char) -> Self {
+        self.base = Some(base);
+        self
+    }
+
+    /// The character the key types alone: the one the host said, else the typed one. `None` for a
+    /// key that is no character.
+    pub fn base_char(self) -> Option<char> {
+        match self.key {
+            Key::Character(typed) => Some(self.base.unwrap_or(typed)),
+            _ => None,
+        }
+    }
+}
+
+impl Input {
+    /// A key pressed.
+    pub const fn key(press: Press) -> Self {
+        Self::Key {
+            key: press.key,
+            base: press.base,
+            mods: press.mods,
+        }
+    }
+
+    /// A key let go.
+    pub const fn key_up(press: Press) -> Self {
+        Self::KeyUp {
+            key: press.key,
+            base: press.base,
+            mods: press.mods,
+        }
     }
 }
 
@@ -99,10 +168,7 @@ pub enum GesturePhase {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Input {
     /// The pointer moved over the page.
-    Move {
-        at: Point,
-        mods: Mods,
-    },
+    Move { at: Point, mods: Mods },
     /// The pointer left the page.
     Leave,
     Press {
@@ -154,9 +220,7 @@ pub enum Input {
     },
     /// A double tap with two fingers, what a trackpad says is a request for the content to be
     /// shown larger or at its size.
-    SmartMagnify {
-        at: Point,
-    },
+    SmartMagnify { at: Point },
     /// The fingers of a rotation, by `degrees` since the last event of this gesture, positive
     /// counter-clockwise as a person sees the page.
     Rotate {
@@ -168,24 +232,20 @@ pub enum Input {
     /// A swipe of three fingers, one step: `dx` is 1 for one to the right and −1 for one to the
     /// left, `dy` 1 down and −1 up (the other is 0). A system that gives the gesture another meaning
     /// of its own (back and forward in a browser) is the host's to decide.
-    Swipe {
-        dx: i32,
-        dy: i32,
-    },
+    Swipe { dx: i32, dy: i32 },
     /// The force of a press on a trackpad that feels it: `stage` is 0 (no click), 1 (a click) or
     /// 2 (a deep click) and `pressure` how hard it is, from 0 to 1.
-    Pressure {
-        at: Point,
-        stage: u8,
-        pressure: f32,
-    },
+    Pressure { at: Point, stage: u8, pressure: f32 },
+    /// A key went down: the character it typed and the one it types alone ([`Press`]).
     Key {
         key: Key,
+        base: Option<char>,
         mods: Mods,
     },
     /// A key the page was told of went up.
     KeyUp {
         key: Key,
+        base: Option<char>,
         mods: Mods,
     },
     /// The modifiers held changed, with no other key: what a page that shows something else while
@@ -711,6 +771,7 @@ mod tests {
             }),
             Event::Input(Input::Key {
                 key: Key::Enter,
+                base: None,
                 mods,
             }),
             Event::Input(Input::Release {
@@ -863,6 +924,7 @@ mod tests {
             }),
             Event::Input(Input::Key {
                 key: Key::Enter,
+                base: None,
                 mods: Mods::default(),
             }),
             Event::Pointer {

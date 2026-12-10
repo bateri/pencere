@@ -2229,6 +2229,18 @@ const char* gesture_phase_name(pencere_view_types_gesture_phase_t phase) {
 
 void push_character(lua_State* L, uint32_t cp);
 
+// What a key types alone, as the script is told it (`event.base`): the character the host said, else
+// the typed one, and nothing for a key that is no character, so that a script reads it as it reads the key.
+void set_base(lua_State* L, const pencere_view_types_key_press_t& press) {
+    if (press.base.is_some) {
+        push_character(L, press.base.val);
+        lua_setfield(L, -2, "base");
+    } else if (press.key.tag == PENCERE_VIEW_TYPES_KEY_CHARACTER) {
+        push_character(L, press.key.val.character);
+        lua_setfield(L, -2, "base");
+    }
+}
+
 // The name of a key the page reads, as the script is told it.
 void push_key(lua_State* L, const pencere_view_types_key_t& key) {
     if (key.tag == PENCERE_VIEW_TYPES_KEY_CHARACTER) {
@@ -2385,12 +2397,14 @@ void push_event(lua_State* L, const pencere_view_types_event_t& event) {
             set_word(L, "type", "key");
             push_key(L, event.val.key.key);
             lua_setfield(L, -2, "key");
+            set_base(L, event.val.key);
             set_mods(L, event.val.key.mods);
             break;
         case PENCERE_VIEW_TYPES_EVENT_KEY_UP:
             set_word(L, "type", "key_up");
             push_key(L, event.val.key_up.key);
             lua_setfield(L, -2, "key");
+            set_base(L, event.val.key_up);
             set_mods(L, event.val.key_up.mods);
             break;
         case PENCERE_VIEW_TYPES_EVENT_MODS:

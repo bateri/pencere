@@ -35,7 +35,7 @@ mod text;
 mod view;
 
 pub use buffer::{Buffer, Columns, Note, Placement};
-pub use editors::{EditorEvent, Editors, Measured, Route};
+pub use editors::{EditorEvent, Editors, Measured, Route, own_keys};
 pub use find::FIND_MATCHES;
 pub use history::{UNDO_DEPTH, UNDO_PAUSE};
 pub use text::Snapshot;

@@ -382,7 +382,7 @@ impl Containers {
                 self.pointer = Some(at);
                 self.reply(false)
             }
-            Input::Key { key, mods } => self.key(key, mods, laid),
+            Input::Key { key, mods, .. } => self.key(key, mods, laid),
             // The list reads no key that goes up, nor the modifiers alone, nor what a trackpad's
             // fingers or a mouse's side buttons do.
             Input::KeyUp { .. }

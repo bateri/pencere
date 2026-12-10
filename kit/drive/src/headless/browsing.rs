@@ -7,7 +7,7 @@
 //! test to read ([`Headless::browser_asks`]), and what the browser would tell the page is told it by
 //! the test ([`Headless::browser_state`]).
 
-use pencere_view::{BrowserAsk, BrowserState, Id, Key, Mods, Shortcut};
+use pencere_view::{BrowserAsk, BrowserState, Id, Key, Mods, Press, Shortcut};
 
 use super::{Error, Headless, Opening, Peer};
 use crate::Browser;
@@ -76,10 +76,10 @@ impl<P: Peer> Headless<P> {
         self.browser_named(name)?;
         let shortcut = Shortcut::parse_for(keys, self.clock.system.keyboard)
             .ok_or_else(|| Error::NoKey(keys.to_owned()))?;
-        self.page.input(pencere_view::Input::Key {
-            key: shortcut.key,
-            mods: shortcut.mods,
-        });
+        self.page.input(pencere_view::Input::key(Press::new(
+            shortcut.key,
+            shortcut.mods,
+        )));
         self.settle()
     }
 
@@ -94,20 +94,16 @@ impl<P: Peer> Headless<P> {
 
     /// A key typed while the browser `browser` has the keyboard: the page's where the page keeps it,
     /// else the browser's.
-    pub(super) fn browser_key(&mut self, browser: Id, key: Key, mods: Mods) {
+    pub(super) fn browser_key(&mut self, browser: Id, press: Press) {
+        let (key, mods) = (press.key, press.mods);
         let kept = self
             .page
             .browsers()
             .iter()
             .find(|held| held.id == browser)
-            .is_some_and(|held| {
-                held.options
-                    .keys
-                    .iter()
-                    .any(|kept| *kept == Shortcut::new(key, mods))
-            });
+            .is_some_and(|held| held.options.keys.iter().any(|kept| kept.matches(press)));
         if kept {
-            self.page.input(pencere_view::Input::Key { key, mods });
+            self.page.input(pencere_view::Input::key(press));
         } else {
             self.seen.browser_keys.push((browser, key, mods));
         }

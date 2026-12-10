@@ -46,14 +46,15 @@
 ### Keys and fields
 
 - `key`:
-  - `key`: `"up"`, `"down"`, `"left"`, `"right"`, `"page_up"`, `"page_down"`, `"home"`, `"end"`, `"enter"`, `"escape"`, `"tab"`, `"backspace"`, `"delete"`, `"f1"` to `"f20"`, or the character;
+  - `key`: `"up"`, `"down"`, `"left"`, `"right"`, `"page_up"`, `"page_down"`, `"home"`, `"end"`, `"enter"`, `"escape"`, `"tab"`, `"backspace"`, `"delete"`, `"f1"` to `"f20"`, or the character the key typed ([the two characters of a key](host.md#the-two-characters-of-a-key));
+  - `base`: for a key that is a character, the character the same key types alone, with no modifier held (`"/"` for the key that types `"?"` with shift on a US keyboard, `"7"` for the Turkish one's; the typed character where the host cannot tell). A page that binds keys writes them as a command's ([Commands](commands.md#the-keys-of-a-command)) and leaves reading the two characters to `keys.matches`;
   - `mods`.
 - `text`: `field` (its name) and `text`, what a field holds now, after the person changed it (not after the page's own `fill`).
 - `focus`: `field`, the field the person clicked into, or nil when the keyboard went back to the page of itself. It is not said when the keyboard went where the page sent it.
 - `menu`:
   - `index` (from 1) of the entry picked from the menu shown;
   - `entry`: the table the page wrote for that line, as it wrote it.
-- `key_up`: a key the page was told of went up. It has `key` and `mods`, as `key` has.
+- `key_up`: a key the page was told of went up. It has `key`, `base` and `mods`, as `key` has.
 - `mods`: `mods`, the modifiers held, changed with no other key.
 - `command`: `id`, the command asked for, from the host's list or by its keys. The key is not told as well.
 

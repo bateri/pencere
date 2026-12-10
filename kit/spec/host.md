@@ -186,6 +186,17 @@ A host lists the commands that can be done now (`Laid::commands`: those of the e
 
 Before it tells the page a key, a host looks for the command those keys do (`Laid::command_for`) and tells the page that command in place of the key.
 
+### The two characters of a key
+
+A host tells the page **two characters** for a key that types one (`Press`, the interface's `key-press`):
+
+- `key`, what the key **typed**, which depends on the press. With ⌘ or ⌃ held the press is a command, and the character is the key's with shift as it is held and no other modifier applied: `?` for the key that types `?` with shift, on every keyboard it is on, and `/` for the key of 7 on a Turkish keyboard with shift. With neither held the press is text, and the character is the key's with every modifier held applied, as a field or an editor takes it: `[` for ⌥ and the key of 8 on a Turkish keyboard, `÷` for ⌥ and the key of `/` on a US one;
+- `base`, what the same key types **alone**, with no modifier held, shift included: the `/` or the `7` of the key that types `?` or `/` with shift, the `8` of the key that types `[` with ⌥. A host that cannot tell which key a character came from (a terminal) says none, and it is the typed one.
+
+A key that types no character with the modifiers held (⌥E on a US keyboard, which is a dead key, or ⌥ and the comma on a Turkish one) is told with its `base` as the `key` too, so that the keys that name those modifiers (`alt+e`) read it as the key it is.
+
+What a shortcut means of them is [the kit's rule](commands.md#the-keys-of-a-command), the same for the commands, the keys of an editor, `keymap`, `keys.matches` and a test host. Text comes from what the key types with everything held: a field, an editor and a page that reads the character of a key to type it read `key` of a press that is text.
+
 ### A button held
 
 A host keeps telling the page where the pointer is, and the release, wherever the pointer goes while a button pressed on the page is held (it does not tell a `leave` then). A drag that leaves the page and comes back, or ends outside it, is so followed to its end.

@@ -529,6 +529,11 @@ fn finished(session: &Shared, ok: bool, message: Option<String>, trace: Option<S
             session.pages.clone(),
         )
     };
+    // A page that binds keys that are not keys on every keyboard fails the test that opened it.
+    let (ok, message) = match (ok, key_problems(&pages)) {
+        (true, Some(problems)) => (false, Some(problems)),
+        _ => (ok, message),
+    };
     let mut kept = Vec::new();
     let mut said = Vec::new();
     let mut page_words = Vec::new();
@@ -620,6 +625,33 @@ fn finished(session: &Shared, ok: bool, message: Option<String>, trace: Option<S
         "output": said.concat(),
         "deadline": u64::try_from(current.deadline.saturating_duration_since(current.began).as_millis()).unwrap_or(0),
     }));
+}
+
+/// What is wrong with the keys the pages of a test bind on the keyboards `pencere test` holds them
+/// to (`pencere_drive::keyboards`): the keys that cannot be pressed as they are written on one of
+/// them, the signs ⌥ changes and the keys bateri keeps from a page. `None` where they are all fine.
+fn key_problems(pages: &[Rc<RefCell<Open>>]) -> Option<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for page in pages {
+        let Ok(open) = page.try_borrow() else {
+            continue;
+        };
+        let Some(headless) = open.page.as_ref() else {
+            continue;
+        };
+        for (problem, source) in headless.check_keys() {
+            let line = format!("  {problem} (bound by {source})");
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+    }
+    (!lines.is_empty()).then(|| {
+        format!(
+            "the page binds keys that are not keys on every keyboard (a page is held to the layouts US and Turkish-QWERTY-PC):\n{}",
+            lines.join("\n")
+        )
+    })
 }
 
 // ---- opening a page ------------------------------------------------------------------------

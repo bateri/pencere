@@ -55,8 +55,8 @@ use pencere_view::wire::Kind;
 use pencere_view::{
     BrowserAsk, Button, Cursor, DrawList, Drawing, Element, Event, FieldKind, FileEntry,
     FileSource, Fill, Font, GesturePhase, Id, Input, Key, KeyConvention, Keyboard, Laid, Measure,
-    Menu, MenuEntry, Metrics, Mods, Paint, Panel, Phase, Point, Rect, Saving, Shortcut, Size,
-    TerminalLook, WallTime,
+    Menu, MenuEntry, Metrics, Mods, Paint, Panel, Phase, Point, Press, Rect, Saving, Shortcut,
+    Size, TerminalLook, WallTime,
 };
 
 use field::{Done, Held};
@@ -67,6 +67,7 @@ pub use peer::{Calls, Heard, LOG_METHOD, Logged, Peer, Subscription};
 pub use pencere_wire::messages::Error as Failure;
 pub use serde_json::Value;
 
+use crate::keyboards;
 use crate::reading::{Reading, ReadingInput};
 use crate::{
     Browser, CarryOut, Copied, Field, FrameAt, Host, Outline, Page, Route, Setup, Unreachable,
@@ -245,6 +246,8 @@ pub enum Error {
     NoCommand(String),
     /// Not a key a person can press (`cmd+shift+k`, `f5`, `page_down`, `escape`, …).
     NoKey(String),
+    /// Keys no key of the named keyboard layout makes.
+    NoKeyOn(String, &'static str),
     /// The bundle has no file at the entry it was told to start from.
     NoFile(String),
     /// Not a time to move the clock by: a number of seconds, 0 or more.
@@ -285,6 +288,10 @@ impl fmt::Display for Error {
                 write!(f, "the page cannot be told the command {name:?} now")
             }
             Self::NoKey(keys) => write!(f, "{keys:?} is not a key a person can press"),
+            Self::NoKeyOn(keys, layout) => write!(
+                f,
+                "{keys:?} cannot be pressed on {layout}: no key of it makes them (with ⌘ or ⌃ held a character that needs ⌥ is no key's, nor is one that shift makes of a key where the keys name shift)"
+            ),
             Self::NoFile(path) => write!(f, "the bundle has no file at {path:?}"),
             Self::NoTime(seconds) => write!(f, "{seconds} is not a time the clock can move by"),
         }
@@ -1224,7 +1231,8 @@ impl<P: Peer> Headless<P> {
     /// # Errors
     ///
     /// A menu is open ([`Error::MenuOpen`]; escape closes it), or as [`Headless::settle`].
-    pub fn key(&mut self, key: Key, mods: Mods) -> Result<Route, Error> {
+    pub fn key(&mut self, press: Press) -> Result<Route, Error> {
+        let (key, mods) = (press.key, press.mods);
         if self.seen.menu.is_some() {
             if key == Key::Escape {
                 self.seen.menu = None;
@@ -1233,16 +1241,16 @@ impl<P: Peer> Headless<P> {
             return Err(Error::MenuOpen);
         }
         if let Focus::Field(field) = self.focus() {
-            self.field_key(field, key, mods);
+            self.field_key(field, press);
             self.settle()?;
             return Ok(Route::NotEditor);
         }
         if let Focus::Browser(browser) = self.focus() {
-            self.browser_key(browser, key, mods);
+            self.browser_key(browser, press);
             self.settle()?;
             return Ok(Route::NotEditor);
         }
-        let route = self.page.key(key, mods);
+        let route = self.page.key(press);
         match &route {
             Route::Type => {
                 if let Key::Character(typed) = key {
@@ -1271,7 +1279,10 @@ impl<P: Peer> Headless<P> {
 
     /// The person presses the keys `keys` say, as a page writes a command's (`cmd+shift+k`, `f5`,
     /// `page_down`, `escape`, `a`, and `mod+s` with the main modifier of the system the host says
-    /// it is): see [`Headless::key`].
+    /// it is), on a US keyboard: the key of the layout that makes them, as a host tells it
+    /// ([`Headless::key`], [`Press`]). A character no key of the layout types is pressed as written,
+    /// the same character twice; see [`Headless::press_on`] for a layout that holds the keys to what
+    /// its keys type.
     ///
     /// # Errors
     ///
@@ -1279,7 +1290,35 @@ impl<P: Peer> Headless<P> {
     pub fn press(&mut self, keys: &str) -> Result<Route, Error> {
         let shortcut = Shortcut::parse_for(keys, self.clock.system.keyboard)
             .ok_or_else(|| Error::NoKey(keys.to_owned()))?;
-        self.key(shortcut.key, shortcut.mods)
+        let press = keyboards::Layout::us()
+            .press_for(&shortcut)
+            .unwrap_or_else(|| Press::new(shortcut.key, shortcut.mods));
+        self.key(press)
+    }
+
+    /// The person presses the keys `keys` say on the keyboard `layout`: some key of it that makes
+    /// them ([`keyboards::Layout::presses_for`]), as that key is told to the page (`key`, what it
+    /// typed; `base`, what it types alone). Keys no key of the layout makes (`cmd+[` on a Turkish
+    /// keyboard, which types `[` with ⌥ only) cannot be pressed there.
+    ///
+    /// # Errors
+    ///
+    /// Not keys ([`Error::NoKey`]), keys the layout has no key for ([`Error::NoKeyOn`]), or as
+    /// [`Headless::key`].
+    pub fn press_on(&mut self, keys: &str, layout: &keyboards::Layout) -> Result<Route, Error> {
+        let shortcut = Shortcut::parse_for(keys, self.clock.system.keyboard)
+            .ok_or_else(|| Error::NoKey(keys.to_owned()))?;
+        let press = layout
+            .press_for(&shortcut)
+            .ok_or_else(|| Error::NoKeyOn(keys.to_owned(), layout.title()))?;
+        self.key(press)
+    }
+
+    /// What is wrong with the keys the page binds on the layouts there are ([`keyboards::audit`]):
+    /// those that cannot be pressed on one of them as they are written, signs ⌥ changes and keys
+    /// bateri keeps from a page. Each with where it is bound. Empty where the page has none.
+    pub fn check_keys(&self) -> Vec<(keyboards::Problem, keyboards::Source)> {
+        self.page.laid().map(keyboards::audit).unwrap_or_default()
     }
 
     /// The person types `text`, a key at a time ([`Headless::key`]): a line break is the enter key,
@@ -1295,7 +1334,7 @@ impl<P: Peer> Headless<P> {
                 '\t' => Key::Tab,
                 other => Key::Character(other),
             };
-            self.key(key, Mods::default())?;
+            self.key(Press::new(key, Mods::default()))?;
         }
         Ok(())
     }
@@ -1328,13 +1367,13 @@ impl<P: Peer> Headless<P> {
     /// As [`Headless::key`].
     pub fn paste(&mut self, text: &str) -> Result<(), Error> {
         self.seen.pasteboard = Some(text.to_owned());
-        self.key(
+        self.key(Press::new(
             Key::Character('v'),
             Mods {
                 command: true,
                 ..Mods::default()
             },
-        )
+        ))
         .map(drop)
     }
 
@@ -1434,7 +1473,8 @@ impl<P: Peer> Headless<P> {
     /// [`field`]): what the field has a use for where its caret is, it does, the page told what it
     /// holds when that changed; any other key is the page's (its command first), by the kit's rule
     /// ([`pencere_view::FieldState::takes`]).
-    fn field_key(&mut self, field: Id, key: Key, mods: Mods) {
+    fn field_key(&mut self, field: Id, press: Press) {
+        let (key, mods) = (press.key, press.mods);
         let kind = self
             .page
             .fields()
@@ -1443,7 +1483,7 @@ impl<P: Peer> Headless<P> {
             .map_or(FieldKind::Line, |held| held.kind);
         let held = self.seen.fields.entry(field).or_default();
         match held.key(kind, key, mods, &mut self.seen.pasteboard) {
-            Done::Passed => self.page.input(Input::Key { key, mods }),
+            Done::Passed => self.page.input(Input::key(press)),
             Done::Moved => {}
             Done::Changed => {
                 let text = held.text.clone();
