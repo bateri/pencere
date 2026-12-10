@@ -30,6 +30,7 @@ cmd+alt+shift+right swap_split
 cmd+alt+shift+up swap_split
 cmd+alt+t new_local_tab
 cmd+alt+up select_split
+cmd+ctrl+0 select_group
 cmd+ctrl+1 select_group
 cmd+ctrl+2 select_group
 cmd+ctrl+3 select_group

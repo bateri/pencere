@@ -59,7 +59,8 @@ for (const found of body.matchAll(
   /family\(\s*"([a-z_]+)",\s*"[^"]*",\s*&\[((?:\s*"[^"]*"\s*,?)*)\s*\],\s*Family::(\w+)/g,
 )) {
   const [, name, mods, kind] = found;
-  const keys = kind === "Tabs" || kind === "Groups" ? digits : arrows;
+  // The tabs are ⌘1 to ⌘9; the groups take ⌃⌘0 too (bateri's `Family::Groups` is 0 to 9).
+  const keys = kind === "Tabs" ? digits : kind === "Groups" ? ["0", ...digits] : arrows;
   for (const mod of words(mods)) for (const key of keys) kept.set(`${mod}+${key}`, name);
 }
 

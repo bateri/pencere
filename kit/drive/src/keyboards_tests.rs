@@ -544,4 +544,14 @@ fn the_files_of_the_layouts_and_of_the_kept_keys_are_read_to_every_line() {
         keyboards::kept().len(),
         lines(include_str!("keyboards/kept.txt"))
     );
+    // The groups' family starts at 0, the tabs' at 1.
+    let kept = include_str!("keyboards/kept.txt");
+    assert!(
+        kept.lines().any(|line| line.starts_with("cmd+ctrl+0 ")),
+        "{kept}"
+    );
+    assert!(
+        !kept.lines().any(|line| line.starts_with("cmd+0 ")),
+        "{kept}"
+    );
 }
