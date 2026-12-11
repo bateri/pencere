@@ -1491,7 +1491,8 @@ The codes of `made`:
 - `busy`: eight places for files of the folder are open (a place is open from its `made` to its last
   `write`, or to the end of its `fetch`), or sixty-four `make`s of the view have not been answered
   yet, and the program asks again when one has ended or been answered;
-- `space`: the folder has no room. The folder is stopped, as below;
+- `space`: the folder has no room. The folder is stopped, as below. A host may answer `space` while room is left, to keep the disk it
+  writes to usable;
 - `io`: making it failed otherwise.
 
 **Links.** The host never reads a link's target, never resolves it and never follows it: not when it
