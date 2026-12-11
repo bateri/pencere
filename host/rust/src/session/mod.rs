@@ -40,10 +40,10 @@ use std::mem;
 use std::sync::Arc;
 
 pub use files::{
-    ATTACHED_SCHEME, AttachedFiles, Dropped, FileError, FileGrant, MAX_FILE_PIECE, MAX_OPEN_READS,
-    MAX_OPEN_TRANSFERS, ViewId, attached_digest, has_files,
+    ATTACHED_SCHEME, AttachedFiles, Dropped, FileError, FileGrant, FilesHeld, MAX_FILE_PIECE,
+    MAX_OPEN_READS, MAX_OPEN_TRANSFERS, ViewId, attached_digest, has_files,
 };
-pub use folders::{Entry, EntryError, MAX_OPEN_PLACES};
+pub use folders::{Entry, EntryError, MAX_OPEN_PLACES, MAX_PENDING_MAKES};
 pub use probing::MOST_TTL;
 pub use staging::{FetchError, StageDir, StageError};
 
@@ -445,6 +445,16 @@ pub enum Action {
     /// two files of one name have a part each, and the name cut so that the whole is a name a disk
     /// takes), and gives it the person's name only when the write with `end` has been written, and
     /// never in place of a file that is there: the terminal gives it another name or fails the write.
+    ///
+    /// For a place made for **a file of a folder** ([`Action::MakeEntry`]) the terminal does
+    /// otherwise, and must: the part is **never inside the tree the program builds** (the program
+    /// names every path of the tree, links among them, and a part in it is a path it can make a link
+    /// of; its name is guessed from the handle) but where no path of the program reaches, in a
+    /// folder of the terminal's own beside the folder's hidden root; it is created with `O_CREAT |
+    /// O_EXCL | O_NOFOLLOW` and written by the descriptor, never by a path again; and the file is
+    /// given the next free name in its folder (`name 2`) when it lands, by a hard link or an
+    /// exclusive rename that fails where anything is, not by the name that was free when the entry
+    /// was made.
     WriteFile {
         /// Identifies the request in the answer: the id of the program's `write`.
         write: u32,
@@ -518,8 +528,16 @@ pub enum Action {
     /// made no part until its first bytes: the [`Action::WriteFile`]s and [`Action::FetchFile`]s of
     /// its handle are the file's, whose last gives it its name in the folder; and a file or a link
     /// whose name is taken is given the next free one (`name 2`), never put in place of what is
-    /// there. An [`Entry::Link`] is made with the target as it is, which is never read; a terminal
-    /// that cannot answers [`EntryError::Unsupported`].
+    /// there; the file when it lands, a link when it is made, and the answer is
+    /// [`Session::entry_made`] with the name a link landed under where it is not the one asked, for
+    /// the session holds links by it. An [`Entry::Link`] is made with the target as it is, which is
+    /// never read; a terminal that cannot answers [`EntryError::Unsupported`].
+    ///
+    /// The terminal makes every entry **relative to the folder it holds open**, one part at a time
+    /// (`mkdirat`, `openat` with `O_NOFOLLOW`, `symlinkat`), never by a joined absolute path: a path
+    /// of 1024 bytes ([`pencere_wire::tree::MAX_PATH`]) joined to where the folder is can pass the
+    /// system's `PATH_MAX` (1024 on macOS), and a joined path is followed through whatever its parts
+    /// have become. The part of a file is kept out of the tree (see [`Action::WriteFile`]).
     MakeEntry {
         /// Identifies the request in the answer: the id of the program's `make`.
         make: u32,
@@ -532,8 +550,11 @@ pub enum Action {
     },
     /// Give the folder whose place has this handle its name, in one step and never in place of what
     /// is there: the name the terminal gave it when it made the place, or the next free one
-    /// (`name 2`) where that is taken. The writes of its files have been written
-    /// (specification §8.12). Answer with [`Session::folder_finished`] and `finish`.
+    /// (`name 2`) where that is taken **when it is given**, by a rename that fails where anything is
+    /// (`renamex_np` with `RENAME_EXCL` on macOS, `renameat2` with `RENAME_NOREPLACE` on Linux; not
+    /// a look and then a rename, which replaces an empty folder made between the two), trying the
+    /// next name when it fails. The writes of its files have been written (specification §8.12).
+    /// Answer with [`Session::folder_finished`] and `finish`.
     FinishFolder {
         /// Identifies the request in the answer: the id of the program's `finish`.
         finish: u32,
@@ -544,7 +565,10 @@ pub enum Action {
     /// everything in it, and make nothing more of it: the person or the program gave it up, a disk
     /// with no room stopped it, or the view ended before the folder was finished (§8.12, §10.2).
     /// The [`Action::AbortWrite`] of the places under it come first. A terminal that has given the
-    /// folder its name has kept its promise and throws nothing away.
+    /// folder its name has kept its promise and throws nothing away. It may come after an
+    /// [`Action::FinishFolder`] the terminal has not answered: the answer decides what the program
+    /// is told ([`Session::folder_finished`]), so a terminal that had named the folder before it
+    /// heard says so (`Ok`), and one that threw it away says it did not (`Err`).
     AbortFolder {
         /// The handle of the folder's place.
         folder: String,

@@ -8,8 +8,10 @@
 
 use crate::carry;
 
-/// The most bytes a path inside the folder may have, the slashes counted: a path the disks a host
-/// writes to take, with room for the folder it is in.
+/// The most bytes a path inside the folder may have, the slashes counted. It is a limit of the
+/// wire, not a promise that a system takes the path joined to where the folder is (`PATH_MAX` is
+/// 1024 on macOS too): a host makes every entry relative to the folder it holds open, one part at
+/// a time.
 pub const MAX_PATH: usize = 1024;
 
 /// The most bytes one part of a path may have: a name on the disks a host writes to.

@@ -299,10 +299,13 @@ struct State {
     carrier: Carrier,
     /// The system's drag the pointer began that the host has not taken ([`Drained::carry`]).
     carry_out: Option<CarryOut>,
-    /// The files each drag said when it began, newest last, by the element that carried: what
-    /// [`Page::delivering`] gives the page back for the number an application asks by (the page
-    /// may have said other files since). A drag of an element that has one already takes its place.
-    carried: Vec<(Id, Vec<CarryFile>)>,
+    /// The files each drag said when it began, newest last, by the drag ([`CarryOut::drag`]) and
+    /// the element that carried: what [`Page::delivering`] gives the page back for the number an
+    /// application asks by (the page may have said other files since, in this drag's element or
+    /// another drag of it).
+    carried: Vec<(u64, Id, Vec<CarryFile>)>,
+    /// How many drags out of the view have begun: the number of the last ([`CarryOut::drag`]).
+    drags: u64,
 }
 
 /// How many drags' files [`Page::delivering`] remembers: an application asks for the files of a
@@ -535,6 +538,7 @@ impl Page {
                 carrier: Carrier::Idle,
                 carry_out: None,
                 carried: Vec::new(),
+                drags: 0,
             },
         }
     }
@@ -714,8 +718,9 @@ impl Page {
                 let place = state.place;
                 // What the page says it carries now is what it carried when the drag began, for
                 // as long as the application takes to ask.
-                state.carried.retain(|(carrier, _)| *carrier != id);
-                state.carried.push((id, carry.files.clone()));
+                state.drags += 1;
+                let drag = state.drags;
+                state.carried.push((drag, id, carry.files.clone()));
                 if state.carried.len() > CARRIED_KEPT {
                     state.carried.remove(0);
                 }
@@ -724,6 +729,7 @@ impl Page {
                     carry,
                     at: place.point_to_host(at),
                     rect: place.to_host(rect),
+                    drag,
                 });
                 state.carrier = Carrier::Going { id };
                 state.redraw = true;
@@ -1067,25 +1073,25 @@ impl Page {
         self.state.event(Event::Saving(saving));
     }
 
-    /// The application a drag out of the view of the element named `carry` was let go on asks for
-    /// its `index`th (from 0) file ([`pencere_view::Carry::files`]): `place` is the place the host
+    /// The application the drag `drag` ([`CarryOut::drag`]) out of the view of the element named
+    /// `carry` was let go on asks for its `index`th (from 0) file ([`pencere_view::Carry::files`]): `place` is the place the host
     /// made to write it to, which the page passes on to its program; none, where that file will not
     /// be written (it was given up, or the host could not make a place). The page is told whenever
     /// it comes, which is after [`Page::carried`], for each file, in any order: nothing of the
     /// drag the host held back or of the page's own state is waited for.
     ///
-    /// The page is told, with the place, the file as it said it when the drag began
+    /// The page is told, with the place, the file as it said it when that drag began
     /// ([`Event::Delivering::entry`]): the application asks by number, and the page may have said
-    /// other files since. Where the drag carried nothing at that number there is no entry, and no
-    /// place either: nothing is delivered that the drag did not carry.
-    pub fn delivering(&mut self, carry: Id, index: usize, place: Option<Saving>) {
+    /// other files since, in a later drag of the same element too. Where the drag carried nothing at
+    /// that number, or is not one this page began of that element (or is too old to be remembered),
+    /// there is no entry, and no place either: nothing is delivered that the drag did not carry.
+    pub fn delivering(&mut self, carry: Id, drag: u64, index: usize, place: Option<Saving>) {
         let entry = self
             .state
             .carried
             .iter()
-            .rev()
-            .find(|(carrier, _)| *carrier == carry)
-            .and_then(|(_, files)| files.get(index))
+            .find(|(number, carrier, _)| *number == drag && *carrier == carry)
+            .and_then(|(_, _, files)| files.get(index))
             .cloned();
         let place = place.filter(|_| entry.is_some());
         self.state.event(Event::Delivering {

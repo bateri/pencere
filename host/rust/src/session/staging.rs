@@ -203,9 +203,8 @@ impl<S: Store, E: Entropy> Session<S, E> {
         let pipe = hex(&self.entropy.token_bytes());
         let id = message.id;
         if let Some(files) = self.files_mut() {
-            if let Some(h) = files.handles.get_mut(&fetch.handle) {
-                h.saving = Saving::Fetching;
-            }
+            files.transition(&fetch.handle, Saving::Fetching);
+            files.bump(&fetch.handle, true);
             files.transfers.push(Transfer {
                 id,
                 handle: fetch.handle.clone(),
@@ -243,6 +242,9 @@ impl<S: Store, E: Entropy> Session<S, E> {
             transfer: transfer.id,
         });
         if let Way::Fetch { .. } = transfer.way {
+            if let Some(files) = self.files_mut() {
+                files.bump(&transfer.handle, false);
+            }
             // What was written of the file is thrown away, and the place is as it was before the
             // fetch: the program that gave up the pipe may send the file in `write`s, or fetch
             // again, from the start.
@@ -316,6 +318,9 @@ impl<S: Store, E: Entropy> Session<S, E> {
             self.ignored();
             return;
         };
+        if let Some(files) = self.files_mut() {
+            files.bump(&handle, false);
+        }
         // A place the person gave up while the file was on its way is not one any more, whatever
         // came of the fetch: what was written is thrown away, and the program is told it was
         // cancelled.
@@ -324,6 +329,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
                 handle: handle.clone(),
             });
             self.answer_transfer(way, transfer, &message::transfer_failed("cancelled", None));
+            self.settle(&handle);
             return;
         }
         let parent = self
@@ -333,7 +339,6 @@ impl<S: Store, E: Entropy> Session<S, E> {
         let payload = match result {
             Ok(saved) => {
                 self.set_saving(&handle, Saving::Ended);
-                self.forget_place(&handle);
                 message::transfer_saved(saved)
             }
             Err(FetchError::Route { at }) => {
@@ -356,6 +361,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
             }
         };
         self.answer_transfer(way, transfer, &payload);
+        self.settle(&handle);
         if let Some(folder) = &parent {
             self.pump_folder(folder);
         }
@@ -373,6 +379,9 @@ impl<S: Store, E: Entropy> Session<S, E> {
             return;
         };
         let transfer = files.transfers.remove(index);
+        if let Way::Fetch { .. } = transfer.way {
+            files.bump(handle, false);
+        }
         self.actions.push(Action::Unstage {
             transfer: transfer.id,
         });
@@ -390,12 +399,13 @@ impl<S: Store, E: Entropy> Session<S, E> {
 
     /// What a place to save in is, as it was said to be, unless the person gave it up: that stays.
     pub(super) fn set_saving(&mut self, handle: &str, saving: Saving) {
-        if let Some(h) = self
-            .files_mut()
-            .and_then(|f| f.handles.get_mut(handle))
-            .filter(|h| h.saving != Saving::GivenUp)
+        if let Some(files) = self.files_mut()
+            && files
+                .handles
+                .get(handle)
+                .is_some_and(|h| h.saving != Saving::GivenUp)
         {
-            h.saving = saving;
+            files.transition(handle, saving);
         }
     }
 

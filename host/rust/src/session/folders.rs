@@ -17,10 +17,12 @@
 //! own (`finish` with `cancel`) and is missing from the folder; the rest lands.
 
 use std::collections::HashSet;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
 use pencere_wire::tree::{self, Kind};
 
-use super::files::{FileError, Handle, Saving, Use, hex};
+use super::files::{FileError, Handle, Saving, Use, hex, is_open};
 use super::{Action, Dropped, Session, ViewId};
 use crate::bundle::Store;
 use crate::frame::{Message, is_handle};
@@ -31,6 +33,11 @@ use crate::token::Entropy;
 /// is open from the `made` that gives its handle to the last `write` or the end of the `fetch`.
 /// One more is answered `busy`.
 pub const MAX_OPEN_PLACES: usize = 8;
+
+/// The most `make`s of a view that the terminal may have unanswered at once (specification §8.12):
+/// the session holds each until the terminal says what came of it, so the program cannot ask
+/// faster than the terminal answers without end. One more is answered `busy`.
+pub const MAX_PENDING_MAKES: usize = 64;
 
 /// What the terminal is asked to make of one entry of a folder ([`Action::MakeEntry`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,13 +102,61 @@ pub(super) enum FolderState {
     Failed(&'static str),
     /// The person or the program gave the folder up: what was built is thrown away.
     GivenUp,
+    /// The folder was given up after the terminal was asked to give it its name (`finish` is the
+    /// program's, not answered yet): the terminal is told to throw the folder away, but may have
+    /// named it before it heard, so the program is told what the terminal says came of the name.
+    GivingUp { finish: u32 },
 }
 
 /// A folder the program writes a tree into.
 pub(super) struct Folder {
     pub(super) state: FolderState,
-    /// The paths that were made as links, whose parts joined with `/`: nothing is made beneath one.
-    links: HashSet<String>,
+    /// The paths that landed as links, whose parts joined with `/`, each held as eight bytes of
+    /// its hash, not as the path (which may be a kilobyte): nothing is made beneath one. A hash
+    /// that agrees by chance refuses a path as beneath a link, which only the program that
+    /// found it suffers; what the terminal finds on the disk stands whatever is held here.
+    links: HashSet<u64>,
+    /// The places of its files the session holds (those not forgotten, [`Session::settle`]).
+    pub(super) places: HashSet<String>,
+    /// How many of them are open: written to or fetched into still ([`MAX_OPEN_PLACES`]).
+    pub(super) open: usize,
+    /// How many writes of those places the terminal has not answered.
+    pub(super) writing: usize,
+}
+
+impl Folder {
+    fn new() -> Self {
+        Self {
+            state: FolderState::Open,
+            links: HashSet::new(),
+            places: HashSet::new(),
+            open: 0,
+            writing: 0,
+        }
+    }
+
+    /// How many link names are held.
+    pub(super) fn links_held(&self) -> usize {
+        self.links.len()
+    }
+
+    /// What is held of a folder that is over: its state alone, which answers what the program
+    /// still says of it.
+    fn release(&mut self) {
+        self.links = HashSet::new();
+    }
+}
+
+/// Whether a folder was being given up when the terminal answered (see [`FolderState::GivingUp`]).
+fn f_given_up(state: FolderState) -> bool {
+    matches!(state, FolderState::GivingUp { .. })
+}
+
+/// How a path of a link is held.
+fn link_key(path: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    path.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// A `make` the terminal has not answered.
@@ -109,8 +164,8 @@ pub(super) struct Making {
     /// The id of the program's `make`.
     id: u32,
     folder: String,
-    /// The path, as it was said.
-    path: String,
+    /// The parts of the path, as they were said.
+    parts: Vec<String>,
     kind: Kind,
     /// The handle made for a file, which is gone again if the terminal does not make the entry.
     child: Option<String>,
@@ -154,15 +209,10 @@ impl<S: Store, E: Entropy> Session<S, E> {
                     written: false,
                 },
                 parent: None,
+                out: 0,
             },
         );
-        files.folders.insert(
-            handle.clone(),
-            Folder {
-                state: FolderState::Open,
-                links: HashSet::new(),
-            },
-        );
+        files.folders.insert(handle.clone(), Folder::new());
         Some(Dropped { handle, name })
     }
 
@@ -183,7 +233,6 @@ impl<S: Store, E: Entropy> Session<S, E> {
             Err(code) => return self.made(id, Err(code)),
         };
         let (parts, kind, target) = entry;
-        let path = make.path.clone();
         let (child, entry) = match kind {
             Kind::File => {
                 let handle = hex(&self.entropy.token_bytes());
@@ -197,8 +246,13 @@ impl<S: Store, E: Entropy> Session<S, E> {
                                 written: false,
                             },
                             parent: Some(make.handle.clone()),
+                            out: 0,
                         },
                     );
+                    if let Some(folder) = files.folders.get_mut(&make.handle) {
+                        folder.places.insert(handle.clone());
+                        folder.open = folder.open.saturating_add(1);
+                    }
                 }
                 (Some(handle.clone()), Entry::File { handle })
             }
@@ -209,7 +263,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
             files.makes.push(Making {
                 id,
                 folder: make.handle.clone(),
-                path,
+                parts: parts.clone(),
                 kind,
                 child,
             });
@@ -249,20 +303,14 @@ impl<S: Store, E: Entropy> Session<S, E> {
                 prefix.push('/');
             }
             prefix.push_str(part);
-            if folder.links.contains(&prefix) {
+            if folder.links.contains(&link_key(&prefix)) {
                 return Err("link");
             }
         }
-        if kind == Kind::File {
-            let open = files
-                .handles
-                .values()
-                .filter(|h| h.parent.as_deref() == Some(make.handle.as_str()))
-                .filter(|h| matches!(h.saving, Saving::Open { .. } | Saving::Fetching))
-                .count();
-            if open >= MAX_OPEN_PLACES {
-                return Err("busy");
-            }
+        if files.makes.len() >= MAX_PENDING_MAKES
+            || (kind == Kind::File && folder.open >= MAX_OPEN_PLACES)
+        {
+            return Err("busy");
         }
         Ok((parts.into_iter().map(str::to_owned).collect(), kind, target))
     }
@@ -270,7 +318,12 @@ impl<S: Store, E: Entropy> Session<S, E> {
     /// What came of the [`Action::MakeEntry`] whose `make` this is. A result for a make that is not
     /// out (its view has ended) is ignored; one for a folder that is no longer open is answered
     /// `handle`, and what was made of it is thrown away with the folder.
-    pub fn entry_made(&mut self, make: u32, result: Result<(), EntryError>) {
+    ///
+    /// `Ok(Some(name))` says the entry landed under another last part of its path than the program
+    /// said, as the terminal gives a file or a link whose name is taken the next free one
+    /// (`name 2`); `Ok(None)`, that it landed under the name asked. A link is held by the path it
+    /// landed at, and nothing is made beneath it.
+    pub fn entry_made(&mut self, make: u32, result: Result<Option<String>, EntryError>) {
         let Some(files) = self.files_mut() else {
             self.ignored();
             return;
@@ -287,19 +340,23 @@ impl<S: Store, E: Entropy> Session<S, E> {
         if (!open || result.is_err())
             && let Some(child) = &making.child
         {
-            files.handles.remove(child);
+            files.drop_place(&making.folder, child);
         }
         if !open {
             return self.made(make, Err("handle"));
         }
         match result {
-            Ok(()) => {
+            Ok(landed) => {
                 if making.kind == Kind::Link
                     && let Some(folder) = self
                         .files_mut()
                         .and_then(|files| files.folders.get_mut(&making.folder))
                 {
-                    folder.links.insert(making.path);
+                    let mut parts = making.parts;
+                    if let (Some(last), Some(landed)) = (parts.last_mut(), landed) {
+                        *last = landed;
+                    }
+                    folder.links.insert(link_key(&parts.join("/")));
                 }
                 self.made(make, Ok(making.child.as_deref()));
             }
@@ -410,13 +467,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
         else {
             return;
         };
-        let writing = files.writes.iter().any(|(_, handle, _)| {
-            files
-                .handles
-                .get(handle)
-                .is_some_and(|h| h.parent.as_deref() == Some(folder))
-        });
-        if writing {
+        if files.folders.get(folder).is_some_and(|f| f.writing > 0) {
             return;
         }
         if let Some(f) = self
@@ -442,15 +493,25 @@ impl<S: Store, E: Entropy> Session<S, E> {
             files
                 .folders
                 .iter()
-                .find(|(_, f)| matches!(f.state, FolderState::Finishing { finish: id, .. } if id == finish))
-                .map(|(handle, _)| handle.clone())
+                .find(|(_, f)| {
+                    matches!(
+                        f.state,
+                        FolderState::Finishing { finish: id, .. } | FolderState::GivingUp { finish: id }
+                            if id == finish
+                    )
+                })
+                .map(|(handle, f)| (handle.clone(), f_given_up(f.state)))
         }) else {
             self.ignored();
             return;
         };
+        let (folder, given_up) = folder;
         let state = match result {
             Ok(()) => FolderState::Ended,
             Err(FileError::Space) => FolderState::Failed("space"),
+            // The folder was given up and the terminal did not name it: that is what the program
+            // is told, as the person's giving up is not a failure of the disk.
+            Err(_) if given_up => FolderState::GivenUp,
             Err(_) => FolderState::Failed("io"),
         };
         if let Some(f) = self
@@ -458,9 +519,11 @@ impl<S: Store, E: Entropy> Session<S, E> {
             .and_then(|files| files.folders.get_mut(&folder))
         {
             f.state = state;
+            f.release();
         }
         match state {
             FolderState::Failed(code) => self.finished(finish, Some(code)),
+            FolderState::GivenUp => self.finished(finish, Some("cancelled")),
             _ => self.finished(finish, None),
         }
     }
@@ -473,18 +536,29 @@ impl<S: Store, E: Entropy> Session<S, E> {
 
     /// The person (or the terminal, giving up on the folder) gave the folder up: every place under
     /// it is given up, and what was built is thrown away. A folder that has its name, has failed or
-    /// was given up is left as it is. A `finish` that was out is answered `cancelled`.
+    /// was given up is left as it is. A `finish` that was out and has not been passed to the terminal
+    /// is answered `cancelled`; one the terminal was asked to act on is answered by what the
+    /// terminal says of it ([`Session::folder_finished`]), for it may have named the folder before
+    /// it heard.
     pub(super) fn give_up_folder(&mut self, folder: &str) {
         let state = self
             .files()
             .and_then(|files| files.folders.get(folder))
             .map(|f| f.state);
-        let Some(state @ (FolderState::Open | FolderState::Finishing { .. })) = state else {
-            return;
-        };
-        self.end_folder(folder, FolderState::GivenUp);
-        if let FolderState::Finishing { finish, .. } = state {
-            self.finished(finish, Some("cancelled"));
+        match state {
+            Some(FolderState::Open) => self.end_folder(folder, FolderState::GivenUp),
+            Some(FolderState::Finishing {
+                finish,
+                asked: false,
+            }) => {
+                self.end_folder(folder, FolderState::GivenUp);
+                self.finished(finish, Some("cancelled"));
+            }
+            Some(FolderState::Finishing {
+                finish,
+                asked: true,
+            }) => self.end_folder(folder, FolderState::GivingUp { finish }),
+            _ => {}
         }
     }
 
@@ -511,6 +585,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
             .and_then(|files| files.folders.get_mut(folder))
         {
             f.state = state;
+            f.release();
         }
         self.give_up_children(folder);
         self.actions.push(Action::AbortFolder {
@@ -523,14 +598,8 @@ impl<S: Store, E: Entropy> Session<S, E> {
     fn give_up_children(&mut self, folder: &str) {
         let children: Vec<String> = self
             .files()
-            .map(|files| {
-                files
-                    .handles
-                    .iter()
-                    .filter(|(_, h)| h.parent.as_deref() == Some(folder))
-                    .map(|(handle, _)| handle.clone())
-                    .collect()
-            })
+            .and_then(|files| files.folders.get(folder))
+            .map(|f| f.places.iter().cloned().collect())
             .unwrap_or_default();
         for child in children {
             self.give_up_child(&child);
@@ -539,12 +608,9 @@ impl<S: Store, E: Entropy> Session<S, E> {
 
     /// Gives up one place of a folder that is not over: a `write` of it is answered `handle` from
     /// here, a `fetch` that is out is taken back (the program is told `cancelled`), and what was
-    /// written is thrown away.
+    /// written is thrown away. The place is forgotten once nothing of it is out.
     fn give_up_child(&mut self, handle: &str) {
-        let Some(h) = self
-            .files_mut()
-            .and_then(|files| files.handles.get_mut(handle))
-        else {
+        let Some(h) = self.files().and_then(|files| files.handles.get(handle)) else {
             return;
         };
         let written = match h.saving {
@@ -552,17 +618,35 @@ impl<S: Store, E: Entropy> Session<S, E> {
             Saving::Fetching => false,
             Saving::Ended | Saving::Failed | Saving::GivenUp => return,
         };
-        h.saving = Saving::GivenUp;
+        if let Some(files) = self.files_mut() {
+            files.transition(handle, Saving::GivenUp);
+        }
         self.cancel_transfer_of(handle);
         if written {
             self.actions.push(Action::AbortWrite {
                 handle: handle.to_owned(),
             });
         }
+        self.settle(handle);
     }
 }
 
 impl super::files::Files {
+    /// Takes the place of a file that was never made (the terminal did not make it, or the folder
+    /// ended first) out of what is held.
+    pub(super) fn drop_place(&mut self, folder: &str, handle: &str) {
+        let open = self
+            .handles
+            .remove(handle)
+            .is_some_and(|h| is_open(h.saving));
+        if let Some(f) = self.folders.get_mut(folder) {
+            f.places.remove(handle);
+            if open {
+                f.open = f.open.saturating_sub(1);
+            }
+        }
+    }
+
     /// The folders that were left unfinished, whose built tree the terminal is to throw away.
     pub(super) fn unfinished_folders(&self) -> Vec<String> {
         let mut out: Vec<String> = self

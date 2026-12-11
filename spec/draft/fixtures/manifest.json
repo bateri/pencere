@@ -5261,6 +5261,165 @@
       ]
     },
     {
+      "name": "folder-write-given-up-while-named",
+      "note": "the person gives the folder up after the terminal was asked to give it its name, and the terminal had named it before it heard: the program is told what came of the name (no code, the folder is there), not that it was cancelled",
+      "config": {
+        "host": {
+          "name": "pencere-test",
+          "version": "0.0.0"
+        },
+        "tokens": [
+          "q7Vh2sB0xJm9kLw4TzN1cA",
+          "Zk3mP8rD5uYb1Xe6HqS0vg",
+          "Hn5xQ2wTj8Vb0YcLrE4aMg",
+          "Pt6dYe3RcW8nUa2FkJ7oQw",
+          "LuBX5P5O_bQ8vrFCtYrTXQ"
+        ],
+        "store": ["ef637abb8c8f9fe8f2156cb68d0243c868cb75775ea98f8c43de85fcf3fc9c24"],
+        "views": [
+          {
+            "kind": "lua",
+            "versions": ["0.1"]
+          }
+        ],
+        "folder-write": true
+      },
+      "steps": [
+        {
+          "in": "session/folder-write-given-up-while-named/01-in.frame"
+        },
+        {
+          "out": "session/folder-write-given-up-while-named/02-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-given-up-while-named/03-in.frame"
+        },
+        {
+          "out": "session/folder-write-given-up-while-named/04-out.frame",
+          "acted": ["start-view"]
+        },
+        {
+          "event": "grant-dropped-folder",
+          "name": "photos"
+        },
+        {
+          "out": null,
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-given-up-while-named/07-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["finish-folder"]
+        },
+        {
+          "event": "abandon",
+          "handle": "664de63fcac3e6e61bd577ba1ea4b4be"
+        },
+        {
+          "out": null,
+          "acted": ["abort-folder"]
+        },
+        {
+          "event": "folder-finished",
+          "finish": 3
+        },
+        {
+          "out": "session/folder-write-given-up-while-named/12-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-given-up-while-named/13-in.frame"
+        },
+        {
+          "out": "session/folder-write-given-up-while-named/14-out.frame",
+          "acted": []
+        }
+      ]
+    },
+    {
+      "name": "folder-write-given-up-not-named",
+      "note": "the person gives the folder up after the terminal was asked to give it its name, and the terminal did not name it: the program is told cancelled, and nothing of the folder is left",
+      "config": {
+        "host": {
+          "name": "pencere-test",
+          "version": "0.0.0"
+        },
+        "tokens": [
+          "q7Vh2sB0xJm9kLw4TzN1cA",
+          "Zk3mP8rD5uYb1Xe6HqS0vg",
+          "Hn5xQ2wTj8Vb0YcLrE4aMg",
+          "Pt6dYe3RcW8nUa2FkJ7oQw",
+          "LuBX5P5O_bQ8vrFCtYrTXQ"
+        ],
+        "store": ["ef637abb8c8f9fe8f2156cb68d0243c868cb75775ea98f8c43de85fcf3fc9c24"],
+        "views": [
+          {
+            "kind": "lua",
+            "versions": ["0.1"]
+          }
+        ],
+        "folder-write": true
+      },
+      "steps": [
+        {
+          "in": "session/folder-write-given-up-not-named/01-in.frame"
+        },
+        {
+          "out": "session/folder-write-given-up-not-named/02-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-given-up-not-named/03-in.frame"
+        },
+        {
+          "out": "session/folder-write-given-up-not-named/04-out.frame",
+          "acted": ["start-view"]
+        },
+        {
+          "event": "grant-dropped-folder",
+          "name": "photos"
+        },
+        {
+          "out": null,
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-given-up-not-named/07-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["finish-folder"]
+        },
+        {
+          "event": "abandon",
+          "handle": "664de63fcac3e6e61bd577ba1ea4b4be"
+        },
+        {
+          "out": null,
+          "acted": ["abort-folder"]
+        },
+        {
+          "event": "folder-finished",
+          "finish": 3,
+          "error": "io"
+        },
+        {
+          "out": "session/folder-write-given-up-not-named/12-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-write-given-up-not-named/13-in.frame"
+        },
+        {
+          "out": "session/folder-write-given-up-not-named/14-out.frame",
+          "acted": []
+        }
+      ]
+    },
+    {
       "name": "folder-write-file-given-up",
       "note": "the program gives up the place of one file it could not read: what was written is thrown away, the place is over and the file is missing from the folder; the other file lands and the folder is finished",
       "config": {

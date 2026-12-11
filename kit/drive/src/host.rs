@@ -69,6 +69,10 @@ pub struct CarryOut {
     pub at: Point,
     /// The element's room, in the host's points: what the person holds is drawn from it.
     pub rect: Rect,
+    /// Which drag this is: a number the page counts, the same for every ask of the application
+    /// that takes it ([`crate::Page::delivering`] is given it back), so that a page that carries
+    /// other files in a later drag of the same element is not mistaken for this one.
+    pub drag: u64,
 }
 
 /// Text for the host's pasteboard that a page had an editor copy or cut, and whose act it was.
@@ -443,6 +447,7 @@ mod tests {
                 carry: Carry::text("hello"),
                 at: Point::new(3.0, 4.0),
                 rect: Rect::new(0.0, 0.0, 10.0, 10.0),
+                drag: 1,
             }),
         }
         .deliver(&mut log);

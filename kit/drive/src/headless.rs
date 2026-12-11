@@ -399,25 +399,32 @@ fn free_name(directory: &Path, name: &str, taken: &[PathBuf]) -> String {
         let path = directory.join(candidate);
         !taken.contains(&path) && path.symlink_metadata().is_err()
     };
-    if free(name) {
+    for number in 1u32.. {
+        let candidate = numbered_name(name, number);
+        if free(&candidate) {
+            return candidate;
+        }
+    }
+    unreachable!("a number is found")
+}
+
+/// The `number`th name `name` may have: itself for the first, then `name 2.ext`, `name 3.ext`, …,
+/// the number before the extension and the stem cut so that the whole is a name a disk takes (255
+/// bytes).
+fn numbered_name(name: &str, number: u32) -> String {
+    if number <= 1 {
         return name.to_owned();
     }
     let (stem, extension) = match name.rfind('.') {
         Some(at) if at > 0 => name.split_at(at),
         _ => (name, ""),
     };
-    for number in 2u32.. {
-        let tail = format!(" {number}{extension}");
-        let mut end = stem.len().min(255usize.saturating_sub(tail.len()));
-        while !stem.is_char_boundary(end) {
-            end -= 1;
-        }
-        let candidate = format!("{}{tail}", &stem[..end]);
-        if free(&candidate) {
-            return candidate;
-        }
+    let tail = format!(" {number}{extension}");
+    let mut end = stem.len().min(255usize.saturating_sub(tail.len()));
+    while !stem.is_char_boundary(end) {
+        end -= 1;
     }
-    unreachable!("a number is found")
+    format!("{}{tail}", &stem[..end])
 }
 
 /// What the host did of what the page asked, and what it keeps of its own.
@@ -1883,6 +1890,7 @@ impl<P: Peer> Headless<P> {
         directory: &Path,
     ) -> Result<Option<Delivery>, Error> {
         let (id, name, folder) = self.carried_file(carry, index)?;
+        let drag = self.drag_of(carry);
         // Asked for again, the file has the place it is given now: the one before is taken back.
         if let Some((before, _)) = self.seen.deliveries.remove(&(carry, index)) {
             self.peer.displace(&before);
@@ -1918,7 +1926,7 @@ impl<P: Peer> Headless<P> {
             handle: delivery.handle.clone(),
             name: delivery.name.clone(),
         });
-        self.page.delivering(id, index, place);
+        self.page.delivering(id, drag, index, place);
         self.settle()?;
         Ok(delivery)
     }
@@ -1934,11 +1942,17 @@ impl<P: Peer> Headless<P> {
     /// [`Error::NoCarriedFile`] where no such drag or file is, and as [`Headless::settle`].
     pub fn give_up_delivery(&mut self, carry: usize, index: usize) -> Result<(), Error> {
         let (id, _, _) = self.carried_file(carry, index)?;
+        let drag = self.drag_of(carry);
         if let Some((handle, _)) = self.seen.deliveries.remove(&(carry, index)) {
             self.peer.displace(&handle);
         }
-        self.page.delivering(id, index, None);
+        self.page.delivering(id, drag, index, None);
         self.settle()
+    }
+
+    /// The number the page gave the `carry`th drag ([`CarryOut::drag`]).
+    fn drag_of(&self, carry: usize) -> u64 {
+        self.seen.carries.get(carry).map_or(0, |out| out.drag)
     }
 
     /// The element, the name and whether it is a folder, of the `index`th file the `carry`th drag

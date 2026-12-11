@@ -1840,6 +1840,67 @@ fn a_folder_a_page_carries_is_given_the_place_of_a_folder_by_the_name_the_host_c
     Ok(())
 }
 
+/// A page that carries another file each time it has been dragged: the drag it says is the one it
+/// is told of.
+const FILES_THAT_CHANGE: &str = r#"
+local drags, last = 0, "-"
+return {
+    render = function()
+        return pencere.div():row()
+            :child(pencere.div():id("tab"):size(60, 30):carry({ text = "hello", files = {
+                { name = "drag" .. drags .. ".txt", size = drags + 1 },
+            } }))
+            :child(pencere.text(last))
+    end,
+    handle = function(event)
+        if event.type == "delivering" then
+            last = "delivering " .. event.index .. " " .. tostring(event.entry and event.entry.name)
+                .. " " .. tostring(event.entry and event.entry.size)
+        elseif event.type == "carried" then
+            drags = drags + 1
+        end
+        return true
+    end,
+}
+"#;
+
+/// What the page is given back is what the drag the application asks about carried, not what the
+/// element carried in a drag since: an application that asks late about the first of two drags of
+/// one element is told the first drag's file, and the file the page said later is nobody's.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_late_ask_about_an_earlier_drag_of_the_same_element_is_given_that_drags_file()
+-> Result<(), Error> {
+    let mut page = Headless::script(FILES_THAT_CHANGE).open()?;
+    page.drag_out("tab", Point::new(500.0, 300.0))?;
+    page.finish_carry(true)?;
+    page.drag_out("tab", Point::new(500.0, 300.0))?;
+    page.finish_carry(true)?;
+    let [first, second] = page.carries() else {
+        panic!("two drags out of the view: {:?}", page.carries());
+    };
+    assert_eq!(
+        (&first.carry.files[0].name, &second.carry.files[0].name),
+        (&"drag0.txt".to_owned(), &"drag1.txt".to_owned())
+    );
+    let into = Path::new("/somewhere");
+    // The first drag is asked about after the second was let go.
+    let late = page.deliver(0, 0, into)?.expect("a place");
+    assert_eq!(late.name, "drag0.txt");
+    assert_eq!(
+        page.words().last().copied(),
+        Some("delivering 1 drag0.txt 1"),
+        "the first drag's own file"
+    );
+    let latest = page.deliver(1, 0, into)?.expect("a place");
+    assert_eq!(latest.name, "drag1.txt");
+    assert_eq!(
+        page.words().last().copied(),
+        Some("delivering 1 drag1.txt 2")
+    );
+    Ok(())
+}
+
 /// A page whose box carries two files that are cleaned to one name, and one that is not there yet.
 const FILES_OF_ONE_NAME: &str = r#"
 return {

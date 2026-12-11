@@ -218,6 +218,14 @@ pub(super) struct Handle {
     pub(super) saving: Saving,
     /// The folder a place to save in is a file of (§8.12), by its handle; none for the others.
     pub(super) parent: Option<String>,
+    /// How many writes and transfers of this place the terminal has not answered: a place of a
+    /// folder's file that is over is held until none is out ([`Session::settle`]).
+    pub(super) out: u32,
+}
+
+/// Whether a place can still be written to: it is open, or a fetch of its file is out.
+pub(super) fn is_open(saving: Saving) -> bool {
+    matches!(saving, Saving::Open { .. } | Saving::Fetching)
 }
 
 /// An `attach` whose files are on their way.
@@ -256,6 +264,41 @@ pub(super) struct Files {
 }
 
 impl Files {
+    /// Moves a place to `saving`, keeping the count of the open places of the folder it is a file
+    /// of.
+    pub(super) fn transition(&mut self, handle: &str, saving: Saving) {
+        let Some(h) = self.handles.get_mut(handle) else {
+            return;
+        };
+        let (was, now) = (is_open(h.saving), is_open(saving));
+        h.saving = saving;
+        if was == now {
+            return;
+        }
+        if let Some(folder) = h
+            .parent
+            .as_deref()
+            .and_then(|parent| self.folders.get_mut(parent))
+        {
+            folder.open = if now {
+                folder.open.saturating_add(1)
+            } else {
+                folder.open.saturating_sub(1)
+            };
+        }
+    }
+
+    /// A write or a fetch of a place goes out (`up`) or is answered or taken back.
+    pub(super) fn bump(&mut self, handle: &str, up: bool) {
+        if let Some(h) = self.handles.get_mut(handle) {
+            h.out = if up {
+                h.out.saturating_add(1)
+            } else {
+                h.out.saturating_sub(1)
+            };
+        }
+    }
+
     /// The files of a view of `kind`.
     pub(super) fn new(kind: ViewKind, attached: AttachedFiles) -> Self {
         // A table the view before this one left is not this view's.
@@ -314,6 +357,26 @@ impl Files {
     }
 }
 
+/// How much the session holds of a view's files, counted: what a terminal that watches its memory
+/// reads ([`Session::held`]). Every count is bounded by what is open or out, never by how many
+/// files a folder had, except the names of links the folders hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FilesHeld {
+    /// The handles: the files the person gave, the places to save in and the folders, and the
+    /// places of a folder's files that are open or have a write or a fetch out.
+    pub handles: usize,
+    /// The folders, those over included (what is held of one is its state).
+    pub folders: usize,
+    /// The `make`s the terminal has not answered ([`MAX_PENDING_MAKES`](super::MAX_PENDING_MAKES)).
+    pub makes: usize,
+    /// The `write`s the terminal has not answered.
+    pub writes: usize,
+    /// The `stage`s and `fetch`es out.
+    pub transfers: usize,
+    /// The links the open folders hold by name.
+    pub links: usize,
+}
+
 /// Whether a view of `kind` has files beside its bundle: a view the terminal draws itself does, at
 /// the one version it opens, and a page does not (specification §5.5).
 pub fn has_files(kind: ViewKind) -> bool {
@@ -338,6 +401,20 @@ impl Drop for Files {
 }
 
 impl<S: Store, E: Entropy> Session<S, E> {
+    /// How much the session holds of the view's files, for a terminal to watch (nothing for a view
+    /// that has none).
+    pub fn held(&self) -> FilesHeld {
+        self.files()
+            .map_or_else(FilesHeld::default, |files| FilesHeld {
+                handles: files.handles.len(),
+                folders: files.folders.len(),
+                makes: files.makes.len(),
+                writes: files.writes.len(),
+                transfers: files.transfers.len(),
+                links: files.folders.values().map(Folder::links_held).sum(),
+            })
+    }
+
     pub(super) fn files(&self) -> Option<&Files> {
         match &self.phase {
             Phase::Live(live) if live.files.capable => Some(&live.files),
@@ -566,6 +643,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
                     written: false,
                 },
                 parent: None,
+                out: 0,
             },
         );
         Some(handle)
@@ -587,6 +665,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
                     written: false,
                 },
                 parent: None,
+                out: 0,
             },
         );
         Some(handle)
@@ -646,8 +725,8 @@ impl<S: Store, E: Entropy> Session<S, E> {
             return;
         }
         let Some(h) = self
-            .files_mut()
-            .and_then(|files| files.handles.get_mut(handle))
+            .files()
+            .and_then(|files| files.handles.get(handle))
             .filter(|h| h.usage == Use::Save)
         else {
             return;
@@ -657,12 +736,15 @@ impl<S: Store, E: Entropy> Session<S, E> {
             Saving::Fetching => false,
             Saving::Ended | Saving::Failed | Saving::GivenUp => return,
         };
-        h.saving = Saving::GivenUp;
+        if let Some(files) = self.files_mut() {
+            files.transition(handle, Saving::GivenUp);
+        }
         if written {
             self.actions.push(Action::AbortWrite {
                 handle: handle.to_owned(),
             });
         }
+        self.settle(handle);
     }
 
     pub(super) fn is_given_up(&self, handle: &str) -> bool {
@@ -797,8 +879,8 @@ impl<S: Store, E: Entropy> Session<S, E> {
         };
         let end = message.end();
         let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        if let Some(h) = self.files_mut().and_then(|f| f.handles.get_mut(&handle)) {
-            h.saving = if end {
+        if let Some(files) = self.files_mut() {
+            let saving = if end {
                 Saving::Ended
             } else {
                 Saving::Open {
@@ -806,8 +888,12 @@ impl<S: Store, E: Entropy> Session<S, E> {
                     written: true,
                 }
             };
-        }
-        if let Some(files) = self.files_mut() {
+            files.transition(&handle, saving);
+            files.bump(&handle, true);
+            let parent = files.handles.get(&handle).and_then(|h| h.parent.clone());
+            if let Some(folder) = parent.as_ref().and_then(|p| files.folders.get_mut(p)) {
+                folder.writing = folder.writing.saturating_add(1);
+            }
             files.writes.push((id, handle.clone(), end));
         }
         self.actions.push(Action::WriteFile {
@@ -838,6 +924,10 @@ impl<S: Store, E: Entropy> Session<S, E> {
             .get(&handle)
             .is_some_and(|h| matches!(h.saving, Saving::Failed | Saving::GivenUp));
         let parent = files.handles.get(&handle).and_then(|h| h.parent.clone());
+        files.bump(&handle, false);
+        if let Some(folder) = parent.as_ref().and_then(|p| files.folders.get_mut(p)) {
+            folder.writing = folder.writing.saturating_sub(1);
+        }
         match result {
             Err(_) if failed => {}
             Err(error) => {
@@ -850,29 +940,36 @@ impl<S: Store, E: Entropy> Session<S, E> {
                     self.stop_folder(folder, "space");
                 }
             }
-            Ok(()) if end && !failed => {
-                self.wrote(write, None);
-                self.forget_place(&handle);
-            }
+            Ok(()) if end && !failed => self.wrote(write, None),
             Ok(()) => {}
         }
+        self.settle(&handle);
         // A folder the program has finished waits for the writes that are out.
         if let Some(folder) = &parent {
             self.pump_folder(folder);
         }
     }
 
-    /// A place made for a file of a folder that has been written to its end is nothing the session
-    /// holds any more (what is sent for it is answered `handle`, as for any handle it does not
-    /// know): a folder of many files does not keep a handle for each.
-    pub(super) fn forget_place(&mut self, handle: &str) {
-        if let Some(files) = self.files_mut()
-            && files
-                .handles
-                .get(handle)
-                .is_some_and(|h| h.parent.is_some() && h.saving == Saving::Ended)
-        {
-            files.handles.remove(handle);
+    /// A place made for a file of a folder that is over (written to its end, failed or given up)
+    /// and has nothing out is nothing the session holds any more: what is sent for it is answered
+    /// `handle`, as for any handle it does not know, and a folder of many files, or of many that
+    /// were given up, does not keep a handle for each.
+    pub(super) fn settle(&mut self, handle: &str) {
+        let Some(files) = self.files_mut() else {
+            return;
+        };
+        let Some(h) = files.handles.get(handle) else {
+            return;
+        };
+        let Some(parent) = h.parent.clone() else {
+            return;
+        };
+        if h.out > 0 || is_open(h.saving) {
+            return;
+        }
+        files.handles.remove(handle);
+        if let Some(folder) = files.folders.get_mut(&parent) {
+            folder.places.remove(handle);
         }
     }
 
@@ -881,6 +978,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
         self.actions.push(Action::AbortWrite {
             handle: handle.to_owned(),
         });
+        self.settle(handle);
     }
 
     fn wrote(&mut self, re: u32, code: Option<&str>) {

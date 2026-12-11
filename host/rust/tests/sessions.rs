@@ -187,7 +187,7 @@ fn happen<S: Store, E: Entropy>(
             let make = event["make"].as_u64().unwrap() as u32;
             let result = match event["error"].as_str() {
                 Some(code) => Err(entry_error(code)),
-                None => Ok(()),
+                None => Ok(event["landed"].as_str().map(str::to_owned)),
             };
             host.entry_made(make, result);
         }
@@ -378,7 +378,7 @@ fn run(session: &Value, how: impl Fn(usize) -> Feed) {
 fn every_session_gives_the_bytes_the_fixtures_name() {
     let manifest = common::manifest();
     let sessions = manifest["session"].as_array().unwrap();
-    assert_eq!(sessions.len(), 53);
+    assert_eq!(sessions.len(), 55);
     for session in sessions {
         run(session, |_| Feed::Whole);
         run(session, |_| Feed::OneByOne);

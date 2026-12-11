@@ -16,7 +16,8 @@ use common::{Rig, TOKENS, kit_config};
 use pencere_host::bundle::{Digest, Store as _};
 use pencere_host::frame::Message;
 use pencere_host::session::{
-    Action, AttachedFiles, Config, FileGrant, MAX_VIEW_MESSAGE, State, ViewKind, ViewStart,
+    Action, AttachedFiles, Config, FileError, FileGrant, MAX_VIEW_MESSAGE, State, ViewKind,
+    ViewStart,
 };
 use serde_json::{Value, json};
 
@@ -1507,7 +1508,7 @@ fn made_ok(rig: &mut Rig, folder: &str, path: &str, kind: &str, target: Option<&
         matches!(acted.as_slice(), [Action::MakeEntry { make, .. }] if *make == id),
         "{acted:?}"
     );
-    rig.host.entry_made(id, Ok(()));
+    rig.host.entry_made(id, Ok(None));
     made_with(rig, id)
 }
 
@@ -1600,7 +1601,7 @@ fn a_tree_is_made_entry_by_entry_and_the_folder_has_its_name_when_the_program_fi
     assert_eq!((*asked, made_in.as_str()), (id, folder.handle.as_str()));
     assert_eq!(parts, &["2024", ".git", "config"]);
     let file = handle.clone();
-    rig.host.entry_made(id, Ok(()));
+    rig.host.entry_made(id, Ok(None));
     assert_eq!(made_with(&mut rig, id), json!({"handle": file}));
     assert_eq!(
         made_ok(
@@ -1673,7 +1674,7 @@ fn a_path_that_is_not_one_is_refused_and_never_cleaned() {
         matches!(acted.as_slice(), [Action::MakeEntry { .. }]),
         "{acted:?}"
     );
-    rig.host.entry_made(id, Ok(()));
+    rig.host.entry_made(id, Ok(None));
     rig.take();
     let at_the_limit = format!("{}/{}", "a".repeat(255), "b".repeat(255))
         + "/"
@@ -1687,7 +1688,7 @@ fn a_path_that_is_not_one_is_refused_and_never_cleaned() {
         matches!(acted.as_slice(), [Action::MakeEntry { .. }]),
         "{acted:?}"
     );
-    rig.host.entry_made(id, Ok(()));
+    rig.host.entry_made(id, Ok(None));
     rig.take();
     // A kind it does not know, a link without a target, a target that is not one.
     for (kind, target) in [
@@ -1762,7 +1763,7 @@ fn an_entry_the_terminal_does_not_make_is_told_as_its_code_and_leaves_no_place()
         assert_eq!(refused_with(&mut rig, write), r#"{"code":"handle"}"#);
     }
     // A result for a make that is not out goes nowhere.
-    rig.host.entry_made(999, Ok(()));
+    rig.host.entry_made(999, Ok(None));
     let (told, acted) = rig.take();
     assert!(told.is_empty() && acted.is_empty(), "{told:?} {acted:?}");
 }
@@ -1840,15 +1841,16 @@ fn a_folder_the_person_gives_up_leaves_nothing_and_what_the_program_sends_is_ref
 }
 
 #[test]
-fn a_folder_the_person_gives_up_while_it_is_being_finished_tells_the_program_cancelled() {
+fn a_folder_given_up_while_it_waits_for_its_writes_tells_the_program_cancelled_at_once() {
     let mut rig = up_with_folders();
     let folder = folder_in(&mut rig, "photos");
+    let file = file_in(&mut rig, &folder.handle, "a");
+    let write = write_piece(&mut rig, &file, 0, true);
+    rig.take();
+    // The program says the folder is whole while a write is out: the terminal is not asked yet.
     let done = finish(&mut rig, &folder.handle, false);
-    let (_, acted) = rig.take();
-    assert!(
-        matches!(acted.as_slice(), [Action::FinishFolder { .. }]),
-        "{acted:?}"
-    );
+    let (told, acted) = rig.take();
+    assert!(told.is_empty() && acted.is_empty(), "{told:?} {acted:?}");
     rig.host.abandon_save(&folder.handle);
     let (told, acted) = rig.take();
     assert_eq!(
@@ -1857,13 +1859,173 @@ fn a_folder_the_person_gives_up_while_it_is_being_finished_tells_the_program_can
             folder: folder.handle.clone()
         }]
     );
-    assert_eq!(told.len(), 1);
+    assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[0].re(), Some(done));
     assert_eq!(told[0].payload, r#"{"code":"cancelled"}"#);
-    // What the terminal says of the finish afterwards changes nothing.
-    rig.host.folder_finished(done, Ok(()));
+    // Nothing was asked of the terminal that a result could change.
+    rig.host.file_written(write, Ok(()));
     let (told, acted) = rig.take();
-    assert!(told.is_empty() && acted.is_empty(), "{told:?} {acted:?}");
+    assert!(
+        told.iter().all(|message| message.kind == "wrote") && acted.is_empty(),
+        "{told:?} {acted:?}"
+    );
+}
+
+/// The terminal may have named the folder before it heard it was given up: once it was asked to,
+/// the program is told what came of it, not that it was cancelled.
+#[test]
+fn a_folder_given_up_after_the_terminal_was_asked_to_name_it_is_answered_by_what_the_terminal_says()
+{
+    for (result, told) in [
+        (Ok(()), "{}"),
+        (Err(FileError::Io), r#"{"code":"cancelled"}"#),
+        (Err(FileError::Space), r#"{"code":"space"}"#),
+    ] {
+        let mut rig = up_with_folders();
+        let folder = folder_in(&mut rig, "photos");
+        let done = finish(&mut rig, &folder.handle, false);
+        let (_, acted) = rig.take();
+        assert!(
+            matches!(acted.as_slice(), [Action::FinishFolder { .. }]),
+            "{acted:?}"
+        );
+        rig.host.abandon_save(&folder.handle);
+        let (said, acted) = rig.take();
+        assert_eq!(
+            acted,
+            [Action::AbortFolder {
+                folder: folder.handle.clone()
+            }]
+        );
+        assert!(
+            said.is_empty(),
+            "nothing is said before the terminal says: {said:?}"
+        );
+        rig.host.folder_finished(done, result);
+        let (said, acted) = rig.take();
+        assert!(acted.is_empty(), "{acted:?}");
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!((said[0].re(), said[0].payload.as_str()), (Some(done), told));
+        // Said once.
+        rig.host.folder_finished(done, Ok(()));
+        let (said, acted) = rig.take();
+        assert!(said.is_empty() && acted.is_empty(), "{said:?} {acted:?}");
+    }
+}
+
+/// What the session holds of a folder's places is what is open or has something out, however many
+/// files the program made, gave up or failed: a place that is over is forgotten once nothing of it
+/// is out, and what the program sends for it is answered `handle`.
+#[test]
+fn a_folder_of_many_files_given_up_or_failed_leaves_nothing_held_for_each() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let before = rig.host.held();
+    for i in 0..300 {
+        // Given up by the program before anything was written.
+        let a = file_in(&mut rig, &folder.handle, &format!("a{i}"));
+        let cancel = finish(&mut rig, &a, true);
+        assert_eq!(
+            finished_with(&mut rig, cancel),
+            json!({"code": "cancelled"})
+        );
+        // Given up with a write out: held until the terminal has answered it, and not after.
+        let b = file_in(&mut rig, &folder.handle, &format!("b{i}"));
+        let write = write_piece(&mut rig, &b, 0, false);
+        rig.take();
+        let cancel = finish(&mut rig, &b, true);
+        let (told, acted) = rig.take();
+        assert_eq!(
+            acted,
+            [Action::AbortWrite { handle: b.clone() }],
+            "what was written is thrown away"
+        );
+        assert_eq!(
+            (told.len(), told[0].re(), told[0].payload.as_str()),
+            (1, Some(cancel), r#"{"code":"cancelled"}"#)
+        );
+        rig.host.file_written(write, Ok(()));
+        rig.take();
+        // Failed by the terminal: the program is told once.
+        let c = file_in(&mut rig, &folder.handle, &format!("c{i}"));
+        let write = write_piece(&mut rig, &c, 0, false);
+        rig.take();
+        rig.host.file_written(write, Err(FileError::Io));
+        rig.take();
+        // Ended.
+        let d = file_in(&mut rig, &folder.handle, &format!("d{i}"));
+        let write = write_piece(&mut rig, &d, 0, true);
+        rig.take();
+        rig.host.file_written(write, Ok(()));
+        rig.take();
+        // What the program sends for any of them is refused.
+        for handle in [&a, &b, &c, &d] {
+            let write = write_piece(&mut rig, handle, 2, true);
+            assert_eq!(
+                refused_with(&mut rig, write),
+                r#"{"code":"handle"}"#,
+                "{handle}"
+            );
+        }
+    }
+    assert_eq!(
+        rig.host.held(),
+        before,
+        "the places are forgotten as they are over"
+    );
+}
+
+#[test]
+fn makes_the_terminal_has_not_answered_are_held_to_a_number_and_the_one_over_it_is_busy() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let most = pencere_host::session::MAX_PENDING_MAKES;
+    let ids: Vec<u32> = (0..most)
+        .map(|i| make(&mut rig, &folder.handle, &format!("d{i}"), "folder", None))
+        .collect();
+    let (told, acted) = rig.take();
+    assert!(told.is_empty() && acted.len() == most, "{told:?}");
+    assert_eq!(rig.host.held().makes, most);
+    let over = make(&mut rig, &folder.handle, "over", "folder", None);
+    assert_eq!(made_with(&mut rig, over), json!({"code": "busy"}));
+    assert_eq!(rig.host.held().makes, most);
+    // One that is answered makes room.
+    rig.host.entry_made(ids[0], Ok(None));
+    rig.take();
+    made_ok(&mut rig, &folder.handle, "room", "folder", None);
+}
+
+/// A link that landed under another name than the program's (`l 2`) is the link nothing may be made
+/// beneath: the session holds the name it landed under, so it refuses by names too.
+#[test]
+fn a_link_is_held_under_the_name_it_landed_under() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let id = make(&mut rig, &folder.handle, "l", "link", Some("t"));
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::MakeEntry { .. }]),
+        "{acted:?}"
+    );
+    rig.host.entry_made(id, Ok(Some("l 2".to_owned())));
+    assert_eq!(made_with(&mut rig, id), json!({}));
+    for path in ["l 2/x", "l 2/a/b"] {
+        let id = make(&mut rig, &folder.handle, path, "file", None);
+        assert_eq!(made_with(&mut rig, id), json!({"code": "link"}), "{path}");
+    }
+    // A link made in a folder on the way lands by the last part.
+    made_ok(&mut rig, &folder.handle, "d", "folder", None);
+    let id = make(&mut rig, &folder.handle, "d/m", "link", Some("t"));
+    rig.take();
+    rig.host.entry_made(id, Ok(Some("m 2".to_owned())));
+    made_with(&mut rig, id);
+    let id = make(&mut rig, &folder.handle, "d/m 2/x", "file", None);
+    assert_eq!(made_with(&mut rig, id), json!({"code": "link"}));
+    // What the program said is a name nobody holds as a link: the terminal's own check stands.
+    let id = make(&mut rig, &folder.handle, "l/x", "file", None);
+    let (told, acted) = rig.take();
+    assert!(told.is_empty() && acted.len() == 1, "{told:?} {acted:?}");
+    rig.host.entry_made(id, Ok(None));
 }
 
 #[test]
@@ -1951,7 +2113,7 @@ fn a_finish_is_busy_while_a_make_is_out() {
     rig.take();
     let done = finish(&mut rig, &folder.handle, false);
     assert_eq!(finished_with(&mut rig, done), json!({"code": "busy"}));
-    rig.host.entry_made(id, Ok(()));
+    rig.host.entry_made(id, Ok(None));
     made_with(&mut rig, id);
     let done = finish(&mut rig, &folder.handle, false);
     let (_, acted) = rig.take();

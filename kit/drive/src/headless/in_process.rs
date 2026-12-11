@@ -16,6 +16,8 @@ use folders::FolderPlace;
 use pencere_wire::json;
 use pencere_wire::messages::{MAX_BYTES, Message};
 
+use crate::headless::numbered_name;
+
 use super::{Error, Headless, Peer};
 
 /// The most a host takes of what the program said at once, bytes: what a terminal reads at once. A
@@ -89,6 +91,12 @@ struct Place {
     part: PathBuf,
     /// Where the next piece of the file goes.
     next: u64,
+    /// A file of a folder the program builds (`Place::in_folder`): its part is where the program
+    /// cannot name things, it is created exclusively and held open, and the file lands under the
+    /// next free name in the directory of `target` when it is whole.
+    in_folder: bool,
+    /// The part, open, once the first piece is written (a file of a folder only).
+    file: Option<fs::File>,
 }
 
 /// What a name may have of bytes on the disks a host writes to.
@@ -114,6 +122,23 @@ impl Place {
             target,
             part,
             next: 0,
+            in_folder: false,
+            file: None,
+        }
+    }
+
+    /// The place of a file of a folder the program builds: `want` is the name the program said, in
+    /// the folder of the tree it is made in. The part is `part`, in a folder of the host's own that
+    /// no path the program says reaches, and the file is given the next free name there when its
+    /// last piece has been written, so that a name that was free when it was made but is not when
+    /// it lands (another entry, or one a case-insensitive disk takes for it) does not fail it.
+    fn in_folder(part: PathBuf, want: PathBuf) -> Self {
+        Self {
+            target: want,
+            part,
+            next: 0,
+            in_folder: true,
+            file: None,
         }
     }
 
@@ -122,6 +147,9 @@ impl Place {
     fn write(&mut self, piece: &Writing) -> Result<(), &'static str> {
         if piece.offset() != self.next {
             return Err("order");
+        }
+        if self.in_folder {
+            return self.write_to_folder(piece);
         }
         let mut options = fs::OpenOptions::new();
         options.write(true);
@@ -143,11 +171,61 @@ impl Place {
         Ok(())
     }
 
+    /// Writes a piece of a file of a folder. The part is created with `create_new` (`O_CREAT` and
+    /// `O_EXCL`: it fails where anything is, a link included, which it never follows) and held
+    /// open, so no later piece opens a path again.
+    fn write_to_folder(&mut self, piece: &Writing) -> Result<(), &'static str> {
+        if self.file.is_none() {
+            let part = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&self.part)
+                .map_err(|_| "io")?;
+            self.file = Some(part);
+        }
+        let Some(file) = self.file.as_mut() else {
+            return Err("io");
+        };
+        file.write_all(piece.bytes()).map_err(|_| "io")?;
+        file.sync_all().map_err(|_| "io")?;
+        self.next += piece.bytes().len() as u64;
+        if piece.end() {
+            let (Some(directory), Some(name)) = (
+                self.target.parent(),
+                self.target.file_name().and_then(|name| name.to_str()),
+            ) else {
+                return Err("io");
+            };
+            // A link, never a rename, and a name after another where one is taken: `hard_link`
+            // fails where anything is, a link included, and replaces nothing.
+            let mut landed = false;
+            for number in 1..=LANDING_TRIES {
+                let candidate = directory.join(numbered_name(name, number));
+                match fs::hard_link(&self.part, &candidate) {
+                    Ok(()) => {
+                        landed = true;
+                        break;
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(_) => return Err("io"),
+                }
+            }
+            let _ = fs::remove_file(&self.part);
+            if !landed {
+                return Err("io");
+            }
+        }
+        Ok(())
+    }
+
     /// Throws away what was written.
     fn discard(&self) {
         let _ = fs::remove_file(&self.part);
     }
 }
+
+/// How many names a file or a folder of a folder tries before it is given up (`io`).
+const LANDING_TRIES: u32 = 10_000;
 
 /// The call that a message the program said answers, if it is a response. What the program says
 /// comes as the wire carries it, escaped, and its size is counted before the escapes (specification
@@ -990,9 +1068,10 @@ mod tests {
 
     /// A folder given up (by the program, by the person who takes the place back, or by the view that
     /// ends) leaves nothing, a `finish` for one is `cancelled` as the session of a real host says it,
-    /// and a folder whose name was taken meanwhile is not put in place of what is there.
+    /// and a folder whose name was taken meanwhile has the next free one, never put in place of what
+    /// is there (an empty folder included).
     #[test]
-    fn a_folder_given_up_leaves_nothing_and_one_whose_name_was_taken_does_not_replace_it() {
+    fn a_folder_given_up_leaves_nothing_and_one_whose_name_was_taken_has_the_next_free_one() {
         let into = Folder::new("given-up");
         let control = ViewControl::new();
         let mut program = InProcess::new(Options::new().control(control.clone()));
@@ -1033,15 +1112,31 @@ mod tests {
             made(&mut program, &control, "h", "b", pencere::Entry::File),
             Err(pencere::FileError::Refused(code)) if code == "handle"
         ));
-        // The name was taken while the program wrote: what is there stays, the part goes.
+        // The name was taken while the program wrote, by a file and by an empty folder: what is
+        // there stays, the folder has the next free name, and the part goes.
         program.place_folder("h", into.0.join("photos"));
         assert!(made(&mut program, &control, "h", "a", pencere::Entry::Folder).is_ok());
         std::fs::write(into.0.join("photos"), b"mine").expect("a file");
-        is(finish(&mut program, false), "io");
-        assert_eq!(into.names(), ["photos"], "no part is left");
+        std::fs::create_dir(into.0.join("photos 2")).expect("an empty folder");
+        assert!(finish(&mut program, false).is_ok());
+        assert_eq!(
+            into.names(),
+            ["photos", "photos 2", "photos 3"],
+            "no part is left"
+        );
         assert_eq!(std::fs::read(into.0.join("photos")).expect("kept"), b"mine");
+        assert!(
+            std::fs::read_dir(into.0.join("photos 2"))
+                .expect("the empty folder")
+                .next()
+                .is_none(),
+            "an empty folder is not replaced"
+        );
+        assert!(into.0.join("photos 3/a").is_dir());
         // By the view that ends.
         std::fs::remove_file(into.0.join("photos")).expect("removed");
+        std::fs::remove_dir_all(into.0.join("photos 3")).expect("removed");
+        std::fs::remove_dir(into.0.join("photos 2")).expect("removed");
         program.place_folder("h", into.0.join("photos"));
         assert!(made(&mut program, &control, "h", "a", pencere::Entry::Folder).is_ok());
         let reopened = {
@@ -1053,5 +1148,128 @@ mod tests {
         assert!(into.names().is_empty(), "{:?}", into.names());
         program.opened();
         is(finish(&mut program, false), "handle");
+    }
+
+    /// The part of a file of a folder is where the program cannot name things: a link the program
+    /// makes at the name its part would have inside the tree (the handle is the host's, and a
+    /// program that can guess it) reaches nothing, and the file is written where it belongs.
+    #[test]
+    fn a_link_the_program_makes_where_a_part_would_be_writes_nothing_outside_the_folder() {
+        let (into, outside) = (Folder::new("attack"), Folder::new("victim"));
+        let victim = outside.0.join("zshrc");
+        std::fs::write(&victim, b"keep").expect("a file");
+        let control = ViewControl::new();
+        let mut program = InProcess::new(Options::new().control(control.clone()));
+        program.opened();
+        program.place_folder("h", into.0.join("photos"));
+        let file = made(&mut program, &control, "h", "x", pencere::Entry::File)
+            .expect("made")
+            .expect("a handle");
+        // The names a part has had, and might have: the handle is the file's, which the program
+        // has been told.
+        let target: &'static str =
+            Box::leak(victim.to_string_lossy().into_owned().into_boxed_str());
+        for name in [
+            format!(".x.{file}.pencere-part"),
+            format!(".{file}.pencere-part"),
+            file.to_string(),
+            format!(".{file}"),
+            format!("x.{file}.part"),
+        ] {
+            let link = pencere::Entry::Link { target };
+            let result = made(&mut program, &control, "h", &name, link);
+            assert!(result.is_ok(), "{name}: {result:?}");
+        }
+        assert!(written(&mut program, &control, &file, 0, b"pwned", true).is_ok());
+        assert_eq!(
+            std::fs::read(&victim).expect("the file"),
+            b"keep",
+            "nothing is written through a link"
+        );
+        let finished = {
+            let control = control.clone();
+            asked(&mut program, move || control.finish("h", false))
+        };
+        assert!(finished.is_ok(), "{finished:?}");
+        assert_eq!(
+            std::fs::read(into.0.join("photos/x")).expect("the file"),
+            b"pwned"
+        );
+        assert_eq!(std::fs::read(&victim).expect("the file"), b"keep");
+        assert_eq!(outside.names(), ["zshrc"]);
+    }
+
+    /// A file lands under the next free name when it lands, not under the one that was free when it
+    /// was made: a folder or a file that came meanwhile (and on a disk that does not tell `README`
+    /// from `readme`, one of the other case) does not fail it.
+    #[test]
+    fn a_file_of_a_folder_has_the_next_free_name_when_it_lands() {
+        let into = Folder::new("landing");
+        let control = ViewControl::new();
+        let mut program = InProcess::new(Options::new().control(control.clone()));
+        program.opened();
+        program.place_folder("h", into.0.join("photos"));
+        let file = made(&mut program, &control, "h", "x", pencere::Entry::File)
+            .expect("made")
+            .expect("a handle");
+        // A folder of the name comes while the file is open.
+        assert!(made(&mut program, &control, "h", "x", pencere::Entry::Folder).is_ok());
+        assert!(written(&mut program, &control, &file, 0, b"one", true).is_ok());
+        // Two files whose names a case-insensitive disk takes for one.
+        let upper = made(&mut program, &control, "h", "README", pencere::Entry::File)
+            .expect("made")
+            .expect("a handle");
+        let lower = made(&mut program, &control, "h", "readme", pencere::Entry::File)
+            .expect("made")
+            .expect("a handle");
+        assert!(written(&mut program, &control, &upper, 0, b"upper", true).is_ok());
+        assert!(written(&mut program, &control, &lower, 0, b"lower", true).is_ok());
+        let finished = {
+            let control = control.clone();
+            asked(&mut program, move || control.finish("h", false))
+        };
+        assert!(finished.is_ok(), "{finished:?}");
+        let photos = into.0.join("photos");
+        assert!(
+            photos.join("x").is_dir(),
+            "the folder made first keeps the name"
+        );
+        assert_eq!(std::fs::read(photos.join("x 2")).expect("the file"), b"one");
+        // Whether the disk tells the cases apart decides what is there.
+        let folded = std::fs::metadata(photos.join("README")).is_ok()
+            && std::fs::metadata(photos.join("readme")).is_ok()
+            && std::fs::read(photos.join("readme")).ok().as_deref() == Some(b"upper");
+        if folded {
+            assert_eq!(
+                std::fs::read(photos.join("readme 2")).expect("next"),
+                b"lower"
+            );
+        } else {
+            assert_eq!(
+                std::fs::read(photos.join("readme")).expect("lower"),
+                b"lower"
+            );
+        }
+    }
+
+    /// A folder asked for at the path of a link is not one: `exists`; `link` is for a link before the
+    /// last part (§8.12).
+    #[test]
+    fn a_folder_made_at_the_path_of_a_link_is_exists_and_a_link_on_the_way_is_link() {
+        let into = Folder::new("exists");
+        let control = ViewControl::new();
+        let mut program = InProcess::new(Options::new().control(control.clone()));
+        program.opened();
+        program.place_folder("h", into.0.join("photos"));
+        let link = pencere::Entry::Link { target: "/etc" };
+        assert!(made(&mut program, &control, "h", "etc", link).is_ok());
+        let code = |result: Result<Option<String>, pencere::FileError>| match result {
+            Err(pencere::FileError::Refused(code)) => code,
+            other => format!("{other:?}"),
+        };
+        let result = made(&mut program, &control, "h", "etc", pencere::Entry::Folder);
+        assert_eq!(code(result), "exists");
+        let result = made(&mut program, &control, "h", "etc/d", pencere::Entry::Folder);
+        assert_eq!(code(result), "link");
     }
 }

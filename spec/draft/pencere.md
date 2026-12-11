@@ -1453,7 +1453,10 @@ no later message could name it. A path is parts joined with `/`; it neither star
 and has no part that is empty, `.` or `..`; each part is at most 255 bytes and has no `/`, no `\`, no
 control character (a NUL among them), none of the characters of Section 8.10 that make a name look
 other than it is (U+2028, U+2029, U+FEFF, U+202A to U+202E, U+2066 to U+2069); the whole is at most 1024
-bytes. A part that begins with a dot (`.git`, `.gitignore`) is a name like any other here. A `target` is
+bytes, which is no promise that the host's system takes it joined to where the folder is (macOS's
+`PATH_MAX` is 1024 as well): the host makes every entry **relative to the folder it holds open**, one
+part at a time (`mkdirat`, `openat`, `symlinkat`, never a joined absolute path), as it must to not
+follow a link (below). A part that begins with a dot (`.git`, `.gitignore`) is a name like any other here. A `target` is
 at least one byte and at most 4096, with no NUL; it is any other text, a path that is not there or
 one outside the folder included. A `kind` that is not one of the three, a link without a `target`
 and a handle that is not the place of a folder are refused.
@@ -1486,7 +1489,8 @@ The codes of `made`:
 - `exists`: something that is not a folder is at a part of the path that has to be one, or at the
   path of a `folder`;
 - `busy`: eight places for files of the folder are open (a place is open from its `made` to its last
-  `write`, or to the end of its `fetch`), and the program asks again when one has ended;
+  `write`, or to the end of its `fetch`), or sixty-four `make`s of the view have not been answered
+  yet, and the program asks again when one has ended or been answered;
 - `space`: the folder has no room. The folder is stopped, as below;
 - `io`: making it failed otherwise.
 
@@ -1496,18 +1500,30 @@ it is written with them as links, as the person's own file manager copies it. Th
 the link points at: the host makes and opens every part of a path without following a link, and what
 is a link is what it finds on the disk, not only what it has seen the program make (on a disk that does
 not tell `Link` from `link`, the path `link/x` goes through a link made as `Link`, and is refused as
-one). This is a MUST: a program is not trusted with where the host writes
-(Section 12.3).
+one). A link that landed under another name than the program said (`name 2`, below) is the link
+nothing is made beneath, by the name it landed under. This is a MUST: a program is not trusted with
+where the host writes (Section 12.3).
 
 **The bytes of a file.** The place of a file is a place to write like any other (Sections 8.10 and
 8.11) and its handle is the host's alone, with these differences. The file is made no part until its
-first bytes, and has its name in the folder when the write with `end` has been written. Nothing in
-the folder is replaced: a file or a link whose name is taken by another entry (a name that differs
-only in case, on a disk that does not tell them apart, included) is given the next free name by the
-rule of Section 8.10, and a `folder` whose name is a folder's already is that folder. Whatever ends
-the place ends only that file: a file the
-program could not read is given up with a `finish` that has `cancel` (below), and is missing from the
-folder; the rest of it lands. A place that is not ended when the folder is finished is given up.
+first bytes, and has its name in the folder when the write with `end` has been written. The name is
+**chosen then**, not when the entry was made: nothing in the folder is replaced, and a file or a link
+whose name is taken by another entry (one that came meanwhile, a name that differs only in case, on a
+disk that does not tell them apart, included) is given the next free name by the rule of Section
+8.10, and a `folder` whose name is a folder's already is that folder. A link is named when it is
+made, by the same rule. **The part of a file is never inside the tree the program builds**: the
+program says the path of every entry, links among them, and a part in the tree would be a path it
+could make a link of (its name guessed from the handle, which the program has been told) and have the
+host write to anything the person may write to. The host keeps the parts where no path of the program
+reaches, creates each exclusively and without following a link (`O_CREAT`, `O_EXCL` and
+`O_NOFOLLOW`), and writes it by the descriptor it holds. This is a MUST (Section 12.3). Whatever ends
+the place ends only that file: a file the program could not read is given up with a `finish` that has
+`cancel` (below), and is missing from the folder; the rest of it lands. A place that is over (written
+to its end, failed or given up) is forgotten once nothing of it is out, and what the program sends for
+it is answered `handle`, as for any handle the host does not know. A place that is not ended when the
+folder is finished is given up: a `fetch` of it that is still out is taken back, where the last
+`write` of a file that is out is waited for, because the host has the bytes of a `write` and is on
+its way to the disk with them, and a `fetch` goes on as long as the program's bytes do.
 
 **The end: `finish`.** The program sends a `finish` with the `handle` of the folder's place when it has
 said every entry and sent every file. The host waits for the writes that are out, gives up the places
@@ -1515,8 +1531,12 @@ of files that were not ended (their parts are thrown away and the files are not 
 the folder its name, and answers with a `finished` whose `re` is the id of the `finish`, with no `code`
 when the folder has its name, or with one when it did not get it. The folder has its name **in one
 step and never in place of what is there**: the name the host chose when it made the place, or, where
-that is taken, the next free one by the rule of Section 8.10 (`name 2`). Until then it is built where
-the person does not see it, and whatever stops it leaves nothing.
+that is taken (when it is given, not only when the place was made), the next free one by the rule of
+Section 8.10 (`name 2`). The host gives the name by a rename that fails where anything is
+(`renamex_np` with `RENAME_EXCL` on macOS, `renameat2` with `RENAME_NOREPLACE` on Linux), not by
+looking and then renaming, which would replace an empty folder made between the two, and tries the
+next name when it fails. Until then the folder is built where the person does not see it, and
+whatever stops it leaves nothing.
 
 ```frame fixtures/to-host/finish.frame
 <ESC>_pencere;finish;id=10;{"handle":"664de63fcac3e6e61bd577ba1ea4b4be"}<ESC>\
@@ -1556,7 +1576,10 @@ The codes of `finished`:
 host cannot give it its name: the host gives up the places of its files, throws away everything it
 built, and the folder is not there. From then on the program's `make` and `write` for it are answered
 `handle`, and its `finish` is answered with the code of what stopped it (`space`, `io`; `cancelled`
-for the person's giving it up). Nothing of a folder that is not whole stays under the person's
+for the person's giving it up). The person's giving the folder up after the host has begun to give
+it its name does not tell the program it was cancelled before the host knows: the host may have named
+the folder before it heard, so the `finish` is answered by what came of the name (no `code`, the
+folder is there; `cancelled` or the code of what failed, it is not). Nothing of a folder that is not whole stays under the person's
 name: a process that is killed outright may leave the folder it was building, beside the place the
 person let the drag go on and with a name that says what it is (as the part of a file does,
 Section 8.10), and nothing else.
@@ -2653,7 +2676,9 @@ itself and what is in it is under it (Section 8.12): the host shows the person t
 and nothing of what is in it, and everything the program says is inside it is shut in that folder. A
 program says where each entry goes by a path inside the folder, and the host reads it only to refuse
 it: it is never a path of the host's own to read, never one that leaves the folder or goes through a
-link, and the host writes nothing of it that the program did not send. The host reads nothing of the view's or the program's to make it, it
+link, and the host writes nothing of it that the program did not send, nor anywhere a path of the
+program can name: the parts the bytes of its files are written to are kept apart from the tree it
+builds, and made without following a link. The host reads nothing of the view's or the program's to make it, it
 writes the bytes the program sends and no others, and a file the view named stays where it was (a drag
 out is a copy). What the Save panel lets the person see and correct, the host holds instead: the
 name is one part of the view's words (Section 8.10: the part after the last `/` or `\`, the
