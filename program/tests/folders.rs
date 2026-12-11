@@ -443,6 +443,44 @@ fn a_progress_that_says_stop_gives_the_folder_up_between_files() {
 }
 
 #[test]
+fn a_progress_that_says_stop_is_heard_where_only_folders_and_links_are_made() {
+    // A tree of folders and links has no file whose pieces ask: the giving up is heard before each entry
+    // and before the folder is ended, or the folder lands whole after the person gave it up.
+    let from = Scratch::new("stop-entries-from");
+    let to = Scratch::new("stop-entries-to");
+    fs::create_dir_all(from.0.join("a/b")).unwrap();
+    std::os::unix::fs::symlink("a", from.0.join("link")).unwrap();
+    let (sent, terminal) = send(&from.0, &to.0, |_| {}, |_| false);
+    assert!(matches!(sent, Err(FileError::Ended)), "{sent:?}");
+    assert_eq!(
+        terminal.said,
+        vec!["finish folder cancel".to_owned()],
+        "nothing is made for a folder that was given up before it began: {:?}",
+        terminal.said
+    );
+    assert_eq!(terminal.finished, None);
+
+    // Every entry was let be made, and the answer comes at the end: it is asked there too.
+    let to = Scratch::new("stop-end-to");
+    let mut asked = 0;
+    let (sent, terminal) = send(
+        &from.0,
+        &to.0,
+        |_| {},
+        move |_| {
+            asked += 1;
+            asked <= 3
+        },
+    );
+    assert!(matches!(sent, Err(FileError::Ended)), "{sent:?}");
+    assert_eq!(
+        terminal.said.last().map(String::as_str),
+        Some("finish folder cancel")
+    );
+    assert_eq!(terminal.finished, None);
+}
+
+#[test]
 fn what_is_not_a_folder_is_not_sent_as_one_and_nothing_is_asked_of_the_terminal() {
     let from = Scratch::new("notfolder-from");
     let to = Scratch::new("notfolder-to");

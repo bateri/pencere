@@ -1506,7 +1506,7 @@ module.files = {
 		if options ~= nil then
 			check_options("files.send_folder", options)
 		end
-		-- Cancelling gives the folder up at the next file, as a `progress` answering `false` does.
+		-- Cancelling gives the folder up at the next entry, as a `progress` answering `false` does.
 		local told, given_up = options and options.progress, false
 		local function progress(bytes)
 			if given_up then

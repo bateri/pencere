@@ -162,7 +162,9 @@ impl ViewControl {
     ///
     /// `progress` is told how many bytes of files are out so far, and returns `false` to give the
     /// folder up: nothing of it is kept, and the answer is [`FileError::Ended`]. It is asked between
-    /// the pieces of a file only where the file goes by messages, and always between files.
+    /// the pieces of a file only where the file goes by messages, and always before each entry
+    /// (a folder, a link and a file alike) and before the folder is ended, so that a folder of
+    /// nothing but folders and links can be given up too.
     ///
     /// Whatever stops the folder (the terminal refuses its place: the person gave it up, the view
     /// ended, the disk has no room) ends the walk with the terminal's word, and the place is given
@@ -193,7 +195,13 @@ impl ViewControl {
             sent: FolderSent::default(),
             stopped: false,
         };
-        let went = walk.run(from);
+        let went = walk.run(from).and_then(|()| {
+            if walk.asks() {
+                Ok(())
+            } else {
+                Err(FileError::Ended)
+            }
+        });
         let sent = walk.sent;
         match went {
             Ok(()) => {
@@ -225,6 +233,15 @@ fn stops(code: &str) -> bool {
 }
 
 impl Walk<'_> {
+    /// Asks `progress` whether the walk goes on, with the bytes out so far; `false` once it said
+    /// it does not (it is not asked again).
+    fn asks(&mut self) -> bool {
+        if !self.stopped && !(self.progress)(self.sent.bytes) {
+            self.stopped = true;
+        }
+        !self.stopped
+    }
+
     fn leave(&mut self, path: impl Into<String>, reason: LeftOutReason) {
         self.sent.left_out.push(LeftOut {
             path: path.into(),
@@ -275,6 +292,9 @@ impl Walk<'_> {
         name: &OsString,
         folders: &mut Vec<(PathBuf, String)>,
     ) -> Result<(), FileError> {
+        if !self.asks() {
+            return Err(FileError::Ended);
+        }
         let path = dir.join(name);
         let Some(text) = name.to_str() else {
             let lossy = name.to_string_lossy();

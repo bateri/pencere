@@ -717,7 +717,9 @@ end
 --- ended last, when the terminal gives it its name in one step. `from` is a folder, not a link to one.
 --- What cannot be read or sent (a file you may not read, a socket, a name the terminal does not take)
 --- is left out and listed in `left_out`; the rest of the folder lands. A `progress` that answers
---- `false` gives the folder up (it is not left half there), and `ended` is raised.
+--- `false` gives the folder up (it is not left half there), and `ended` is raised; it is asked before
+--- each entry and before the folder is ended, with the bytes of files sent so far (the same number
+--- more than once), and between the pieces of a file that goes by messages.
 --- @yields
 --- @error Failure -- the terminal's own code (`handle`, `space`, `cancelled`, … when the folder is
 --- stopped), `ended`, `io` when `from` is not a folder or cannot be listed, `unsupported` for a terminal
