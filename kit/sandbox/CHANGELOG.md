@@ -18,6 +18,10 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 - **A tree node's `icon_tone`** colours its icon alone, the words keep their colour. `pencere.has("ui.tree.icon_tone")`.
 - **`u:tiles`**: tiles that wrap to the width of the view, with a list's keys, marks, drag and drop, and a `tile` function for what is in each.
 
+### Changed
+
+- **`pencere.layout.keymap` lists the editor's new keys**: fold `ctrl+-`, unfold `ctrl++` or `ctrl+=`, select next `ctrl+g`, a caret above and below `ctrl+shift+up` and `ctrl+shift+down`; indent and outdent are `tab` and `shift+tab` alone.
+
 ## [0.5.0] - 2026-12-08
 
 ### Changed

@@ -484,22 +484,6 @@ impl fmt::Display for Source {
     }
 }
 
-/// The keys of the kit's editor that are known not to be pressable as they are on every layout,
-/// to be chosen again: the editor's `cmd+[` and `cmd+]` (outdent and indent: ⌥ on a Turkish
-/// keyboard, and bateri's own select split), `cmd+alt+[` and `cmd+alt+]` (fold and unfold), `cmd+d`
-/// (select next: bateri's split right) and `cmd+alt+up` and `cmd+alt+down` (add a caret above and
-/// below: bateri's select split). They are not held against a page that has an editor, as the
-/// editor's own keys; a page that binds the same keys itself is held to them.
-pub const EDITOR_KEYS_TO_CHOOSE_AGAIN: &[&str] = &[
-    "cmd+[",
-    "cmd+]",
-    "cmd+alt+[",
-    "cmd+alt+]",
-    "cmd+d",
-    "alt+cmd+up",
-    "alt+cmd+down",
-];
-
 /// Every key a page binds, and where: the keys of its commands (every one, enabled or not, wherever
 /// the keyboard is), the keys of its editors' keymaps, and the editor's own keys where the page has
 /// an editor that keeps them.
@@ -530,20 +514,12 @@ pub fn bound(laid: &Laid) -> Vec<(Shortcut, Source)> {
 }
 
 /// What is wrong with the keys a page binds ([`bound`]), each with where it is bound: the keys the
-/// check holds a page to are the ones no layout fails ([`check`]). The editor's own keys that are to
-/// be chosen again ([`EDITOR_KEYS_TO_CHOOSE_AGAIN`]) are left out.
+/// check holds a page to are the ones no layout fails ([`check`]). The editor's own keys are among
+/// them, as a page that has an editor binds them.
 pub fn audit(laid: &Laid) -> Vec<(Problem, Source)> {
     let mut found: Vec<(Problem, Source)> = Vec::new();
     let mut held_to: Vec<(Shortcut, Source)> = Vec::new();
     for (keys, source) in bound(laid) {
-        if source == Source::EditorOwn
-            && EDITOR_KEYS_TO_CHOOSE_AGAIN
-                .iter()
-                .filter_map(|words| Shortcut::parse(words))
-                .any(|chosen| same_keys(&chosen, &keys))
-        {
-            continue;
-        }
         for problem in check(&keys) {
             if !found.iter().any(|(seen, _)| *seen == problem) {
                 found.push((problem, source.clone()));
@@ -560,8 +536,4 @@ pub fn audit(laid: &Laid) -> Vec<(Problem, Source)> {
         found.push((problem, source));
     }
     found
-}
-
-fn same_keys(a: &Shortcut, b: &Shortcut) -> bool {
-    a.mods == b.mods && a.matches(Press::new(b.key, b.mods))
 }

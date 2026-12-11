@@ -12,6 +12,7 @@ All notable changes to the `pencere-editor` crate are recorded here. The format 
 
 ### Changed
 
+- **The editor's fold, select-next and caret keys are ones every keyboard has**: fold is `ctrl+-`, unfold `ctrl++` or `ctrl+=`, select next `ctrl+g`, a caret above and below `ctrl+shift+up` and `ctrl+shift+down`. `cmd+[`, `cmd+]`, `cmd+alt+[`, `cmd+alt+]`, `cmd+d` and `cmd+alt+up` and `down` are no longer the editor's; indent and outdent are `tab` and `shift+tab`.
 - **The editor reads its own keys by the rule of every shortcut** (`Shortcut::matches`), from tables, and `Editors::key` takes a `Press`.
 
 ## [0.5.0] - 2026-12-08

@@ -345,7 +345,7 @@ function layout.word_at(editor, at)
 	return host.word_at(editor, at)
 end
 
--- What the keys of an editor do: the editor's own keys, `{ keys = "cmd+d", does = "select_next" }`
+-- What the keys of an editor do: the editor's own keys, `{ keys = "ctrl+g", does = "select_next" }`
 -- (what the `keymap` option takes: a command's word, "copy", "cut", "tab", "escape",
 -- "delete_to_line_start", "delete_to_line_end", or a command's table; and "paste" for the person's
 -- own paste key, which only the editor can have: a page reads it, and writes it back as it reads it
@@ -367,15 +367,15 @@ local DEFAULT_KEYS = {
 	{ "cmd+up", go("document_start") }, { "down", go("down") }, { "shift+down", go("down", true) },
 	{ "cmd+down", go("document_end") }, { "alt+up", "move_lines_up" }, { "alt+down", "move_lines_down" },
 	{ "alt+shift+up", "duplicate_lines" }, { "alt+shift+down", "duplicate_lines" },
-	{ "cmd+alt+up", "add_caret_above" }, { "cmd+alt+down", "add_caret_below" },
+	{ "ctrl+shift+up", "add_caret_above" }, { "ctrl+shift+down", "add_caret_below" },
 	{ "page_up", go("page_up") }, { "page_down", go("page_down") }, { "home", go("line_start") },
 	{ "end", go("line_end") }, { "cmd+home", go("document_start") }, { "cmd+end", go("document_end") },
 	{ "backspace", "delete_backward" }, { "alt+backspace", "delete_word_backward" },
 	{ "cmd+backspace", "delete_to_line_start" }, { "delete", "delete_forward" },
 	{ "alt+delete", "delete_word_forward" }, { "enter", "newline" }, { "tab", "tab" },
 	{ "shift+tab", "outdent" }, { "escape", "escape" }, { "cmd+z", "undo" }, { "cmd+shift+z", "redo" },
-	{ "cmd+a", "select_all" }, { "cmd+d", "select_next" }, { "cmd+/", "toggle_comment" },
-	{ "cmd+]", "indent" }, { "cmd+[", "outdent" }, { "cmd+alt+]", "unfold" }, { "cmd+alt+[", "fold" },
+	{ "cmd+a", "select_all" }, { "ctrl+g", "select_next" }, { "cmd+/", "toggle_comment" },
+	{ "ctrl+-", "fold" }, { "ctrl++", "unfold" }, { "ctrl+=", "unfold" },
 	{ "cmd+g", "find_next" }, { "cmd+shift+g", "find_previous" }, { "cmd+c", "copy" },
 	{ "cmd+x", "cut" }, { "cmd+v", "paste" }, { "ctrl+a", go("line_start") },
 	{ "ctrl+e", go("line_end") }, { "ctrl+k", "delete_to_line_end" },

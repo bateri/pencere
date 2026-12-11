@@ -126,10 +126,13 @@ impl Host {
     }
 
     fn key(&mut self, key: Key, mods: Mods) -> Route {
+        self.pressed(Press::new(key, mods))
+    }
+
+    /// A press as a host tells it, with the character its key types alone where it says so.
+    fn pressed(&mut self, press: Press) -> Route {
         let laid = self.laid.clone();
-        let route = self
-            .editors
-            .key(&laid, Press::new(key, mods), &mut Fake, self.now);
+        let route = self.editors.key(&laid, press, &mut Fake, self.now);
         self.settle();
         route
     }
@@ -5373,4 +5376,185 @@ fn an_editor_that_says_no_bars_scrolls_and_has_none() {
         assert_eq!(press, width == ScrollbarWidth::Auto, "{width:?}");
     }
     assert_eq!(drawn, vec![1, 0], "the knob, with and without");
+}
+
+// --- The keys chosen so that every keyboard has them -----------------------------------------------
+
+/// The press of a key that types `typed` with `mods` held and `base` alone, as a host tells it.
+fn typed(typed: char, base: char, mods: Mods) -> Press {
+    Press::new(Key::Character(typed), mods).with_base(base)
+}
+
+#[test]
+fn the_editor_folds_and_unfolds_by_ctrl_with_the_minus_the_plus_and_the_equals_on_every_layout() {
+    let text = "fn a {\n    if b {\n        c\n        d\n    }\n}";
+    for keyboard in [
+        KeyConvention::Mac,
+        KeyConvention::Windows,
+        KeyConvention::Linux,
+    ] {
+        let mut host = Host::new(page_with(EditorOptions {
+            folds: Folds::Indent,
+            ..plain()
+        }));
+        host.editors.set_keyboard(keyboard);
+        host.load(text);
+        host.caret_at(10);
+        let hidden = |host: &Host| {
+            host.editors
+                .buffer(EDITOR)
+                .expect("the editor")
+                .hidden_lines()
+        };
+        // ⌃- is the key of `-` on a Turkish and on a US keyboard.
+        assert_eq!(host.pressed(typed('-', '-', ctrl())), Route::Done);
+        assert_eq!(hidden(&host), [(2, 3)], "{keyboard:?}");
+        // ⌃+ is ⌃⇧4 on a Turkish keyboard and ⌃⇧= on a US one.
+        for press in [
+            typed('+', '4', ctrl_shift()),
+            typed('+', '=', ctrl_shift()),
+            // ⌃= is ⌃⇧0 on a Turkish keyboard and ⌃= on a US one.
+            typed('=', '0', ctrl_shift()),
+            typed('=', '=', ctrl()),
+        ] {
+            host.caret_at(10);
+            host.pressed(typed('-', '-', ctrl()));
+            assert_eq!(hidden(&host), [(2, 3)], "{keyboard:?}");
+            assert_eq!(host.pressed(press), Route::Done, "{keyboard:?} {press:?}");
+            assert!(hidden(&host).is_empty(), "{keyboard:?} {press:?}");
+        }
+        // ⌃+ is not ⌃= and ⌃- is not ⌃⇧-: the keys that type another sign are not these.
+        host.pressed(typed('-', '-', ctrl()));
+        assert_eq!(host.pressed(typed('_', '-', ctrl_shift())), Route::Page);
+        assert_eq!(hidden(&host), [(2, 3)], "{keyboard:?}");
+        // And fold and unfold of a Mac are no keys now.
+        for press in [
+            typed(
+                '[',
+                '[',
+                with(|m| {
+                    m.command = true;
+                    m.alt = true;
+                }),
+            ),
+            typed(
+                ']',
+                ']',
+                with(|m| {
+                    m.command = true;
+                    m.alt = true;
+                }),
+            ),
+        ] {
+            assert_eq!(host.pressed(press), Route::Page, "{keyboard:?} {press:?}");
+        }
+        assert_eq!(hidden(&host), [(2, 3)], "{keyboard:?}");
+    }
+}
+
+#[test]
+fn the_editor_selects_the_next_match_by_ctrl_g_and_adds_a_caret_above_and_below_by_ctrl_shift_with_an_arrow()
+ {
+    for keyboard in [
+        KeyConvention::Mac,
+        KeyConvention::Windows,
+        KeyConvention::Linux,
+    ] {
+        let mut host = Host::new(page_with(plain()));
+        host.editors.set_keyboard(keyboard);
+        host.load("alpha beta alpha");
+        host.caret_at(0);
+        select(&mut host, vec![Range::new(0, 5)]);
+        assert_eq!(
+            host.pressed(typed('g', 'g', ctrl())),
+            Route::Done,
+            "{keyboard:?}"
+        );
+        assert_eq!(
+            host.ranges(),
+            vec![Range::new(0, 5), Range::new(11, 16)],
+            "{keyboard:?}"
+        );
+        // ⌘D is no key of the editor now, and ⌘G is the next find as it was.
+        select(&mut host, vec![Range::new(0, 5)]);
+        assert_eq!(
+            host.pressed(typed('d', 'd', with(|m| m.command = true))),
+            Route::Page,
+            "{keyboard:?}"
+        );
+        assert_eq!(host.ranges(), vec![Range::new(0, 5)], "{keyboard:?}");
+        // A caret above and below, in the column of the caret.
+        let mut host = Host::new(page_with(plain()));
+        host.editors.set_keyboard(keyboard);
+        host.load("abc\ndef\nghi");
+        host.caret_at(5);
+        assert_eq!(host.key(Key::Up, ctrl_shift()), Route::Done, "{keyboard:?}");
+        assert_eq!(
+            host.ranges(),
+            vec![Range::caret(1), Range::caret(5)],
+            "{keyboard:?}"
+        );
+        assert_eq!(host.key(Key::Down, ctrl_shift()), Route::Done);
+        assert_eq!(host.ranges().len(), 3, "{keyboard:?}");
+        // The keys they were are none of the editor's: the lines do not move, the caret does not,
+        // and the page has them.
+        let mut host = Host::new(page_with(plain()));
+        host.editors.set_keyboard(keyboard);
+        host.load("abc\ndef\nghi");
+        host.caret_at(5);
+        for key in [Key::Up, Key::Down] {
+            let both = with(|m| {
+                m.command = true;
+                m.alt = true;
+            });
+            assert_eq!(host.key(key, both), Route::Page, "{keyboard:?} {key:?}");
+        }
+        assert_eq!(host.text(), "abc\ndef\nghi", "{keyboard:?}");
+        assert_eq!(host.ranges(), vec![Range::caret(5)], "{keyboard:?}");
+    }
+}
+
+#[test]
+fn tab_indents_the_lines_of_a_selection_and_shift_tab_takes_a_level_out_and_the_brackets_with_command_are_none_of_the_editors()
+ {
+    for keyboard in [
+        KeyConvention::Mac,
+        KeyConvention::Windows,
+        KeyConvention::Linux,
+    ] {
+        let mut host = Host::new(page_with(plain()));
+        host.editors.set_keyboard(keyboard);
+        host.load("a\nb\nc");
+        host.caret_at(0);
+        select(&mut host, vec![Range::new(1, 5)]);
+        assert_eq!(host.key(Key::Tab, none()), Route::Done, "{keyboard:?}");
+        let indented = host.text();
+        let lines: Vec<&str> = indented.lines().collect();
+        assert_eq!(lines.len(), 3, "{keyboard:?}");
+        assert!(
+            lines
+                .iter()
+                .all(|line| line.starts_with(' ') || line.starts_with('\t')),
+            "{keyboard:?}: {indented:?}"
+        );
+        assert_eq!(
+            lines
+                .iter()
+                .map(|line| line.trim_start())
+                .collect::<Vec<_>>(),
+            ["a", "b", "c"]
+        );
+        assert_eq!(host.key(Key::Tab, with(|m| m.shift = true)), Route::Done);
+        assert_eq!(host.text(), "a\nb\nc", "{keyboard:?}");
+        // ⌘] and ⌘[ were indent and outdent and are the page's now.
+        let before = host.text();
+        for sign in ['[', ']'] {
+            assert_eq!(
+                host.pressed(typed(sign, sign, with(|m| m.command = true))),
+                Route::Page,
+                "{keyboard:?} {sign}"
+            );
+        }
+        assert_eq!(host.text(), before, "{keyboard:?}");
+    }
 }

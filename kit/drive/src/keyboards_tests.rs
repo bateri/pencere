@@ -10,6 +10,9 @@ use crate::keyboards::{self, Layout, Why};
 /// whether a person could press them on a Turkish-QWERTY-PC keyboard and on a US one **before** (when
 /// a host told the page the character with every modifier applied: ⌘ and ⌥ changed what a key said,
 /// which is what its own readings of real key events showed) and **now**, by the layouts' own tables.
+/// The rows of `cmd+[`, `cmd+]`, `cmd+alt+[` and `cmd+alt+]` are the editor's keys that were chosen
+/// again ([`EDITOR_KEYS_GONE`]): they stay as the cases of the rule they showed, and are no key of any
+/// page of the kit now.
 const ROWS: &[(&str, bool, bool, bool, bool)] = &[
     ("+", true, true, true, true),
     ("-", true, true, true, true),
@@ -500,29 +503,118 @@ fn the_kept_list_has_the_keys_of_the_table() {
     );
 }
 
-/// The editor's own keys that fail the check are the ones the allowance names, and no more: the
-/// allowance is taken out when they are chosen again.
+/// The editor's own keys are held to the check as the keys of every page are, with nothing left
+/// out: each is a key on both layouts, none is a key bateri keeps, and no two are one press.
 #[test]
-fn the_editors_own_keys_that_fail_are_the_ones_to_choose_again() {
-    let mut failing: Vec<String> = pencere_editor::own_keys()
-        .iter()
-        .filter(|keys| !keyboards::check(keys).is_empty())
-        .map(keyboards::written)
-        .collect();
-    failing.sort();
-    let mut allowed: Vec<String> = keyboards::EDITOR_KEYS_TO_CHOOSE_AGAIN
-        .iter()
-        .map(|words| keyboards::written(&mac(words)))
-        .collect();
-    allowed.sort();
-    assert_eq!(failing, allowed);
+fn the_editors_own_keys_pass_the_check_with_nothing_left_out() {
+    let own = pencere_editor::own_keys();
+    assert!(own.len() > 30, "{}", own.len());
+    for keys in &own {
+        let found = keyboards::check(keys);
+        assert!(found.is_empty(), "{}: {found:?}", keyboards::written(keys));
+    }
+    let found = keyboards::same_presses(&own);
+    assert!(found.is_empty(), "{found:?}");
     // Toggle comment is checked, and is fine.
     assert!(keyboards::check(&mac("cmd+/")).is_empty());
-    assert!(
-        pencere_editor::own_keys()
-            .iter()
-            .any(|keys| keyboards::written(keys) == "cmd+/")
-    );
+    assert!(own.iter().any(|keys| keyboards::written(keys) == "cmd+/"));
+}
+
+/// The keys the editor had that a person could not press on every keyboard or that bateri keeps,
+/// changed on purpose (the inventory's rows of the editor): `cmd+]` and `cmd+[` are no keys now
+/// (indent and outdent are Tab and ⇧Tab), `cmd+alt+[` and `cmd+alt+]` (fold and unfold) are `ctrl+-`
+/// and `ctrl++` or `ctrl+=`, `cmd+d` (select next) is `ctrl+g`, and `cmd+alt+up` and
+/// `cmd+alt+down` (a caret above and below) are `ctrl+shift+up` and `ctrl+shift+down`.
+const EDITOR_KEYS_GONE: &[&str] = &[
+    "cmd+]",
+    "cmd+[",
+    "cmd+alt+[",
+    "cmd+alt+]",
+    "cmd+d",
+    "cmd+alt+up",
+    "cmd+alt+down",
+];
+
+/// What the editor has instead.
+const EDITOR_KEYS_CHOSEN: &[&str] = &[
+    "ctrl+-",
+    "ctrl++",
+    "ctrl+=",
+    "ctrl+g",
+    "ctrl+shift+up",
+    "ctrl+shift+down",
+];
+
+#[test]
+fn the_editors_old_keys_are_gone_and_the_ones_chosen_for_them_are_keys_on_both_layouts() {
+    let own: Vec<String> = pencere_editor::own_keys()
+        .iter()
+        .map(keyboards::written)
+        .collect();
+    let has = |words: &str| own.contains(&keyboards::written(&mac(words)));
+    for old in EDITOR_KEYS_GONE {
+        assert!(!has(old), "{old} is still a key of the editor");
+    }
+    for new in EDITOR_KEYS_CHOSEN {
+        assert!(has(new), "{new} is no key of the editor");
+        for layout in [turkish(), us()] {
+            assert!(
+                !layout.presses_for(&mac(new)).is_empty(),
+                "{new} on {}",
+                layout.title()
+            );
+        }
+    }
+}
+
+#[test]
+fn the_editors_new_keys_are_the_keys_a_person_presses_on_each_layout() {
+    let fold = mac("ctrl+-");
+    let unfold = mac("ctrl++");
+    let unfold_alone = mac("ctrl+=");
+    // ⌃- is the key of `-` on both: right of the key of `.` on a Turkish keyboard, right of 0 on a US one.
+    assert!(fold.matches(pressed(turkish(), '-', "ctrl")));
+    assert!(fold.matches(pressed(us(), '-', "ctrl")));
+    // ⌃+ is ⌃⇧4 on a Turkish keyboard and ⌃⇧= on a US one.
+    let press = pressed(turkish(), '4', "ctrl+shift");
+    assert_eq!((press.key, press.base), (Key::Character('+'), Some('4')));
+    assert!(unfold.matches(press));
+    let press = pressed(us(), '=', "ctrl+shift");
+    assert_eq!((press.key, press.base), (Key::Character('+'), Some('=')));
+    assert!(unfold.matches(press));
+    // ⌃= is ⌃⇧0 on a Turkish keyboard and ⌃= on a US one.
+    let press = pressed(turkish(), '0', "ctrl+shift");
+    assert_eq!((press.key, press.base), (Key::Character('='), Some('0')));
+    assert!(unfold_alone.matches(press));
+    let press = pressed(us(), '=', "ctrl");
+    assert_eq!((press.key, press.base), (Key::Character('='), Some('=')));
+    assert!(unfold_alone.matches(press));
+    // The two are not one key: ⌃+ is not ⌃= on a layout that types `+` and `=` apart.
+    assert!(!unfold.matches(pressed(us(), '=', "ctrl")));
+    assert!(!unfold_alone.matches(pressed(us(), '=', "ctrl+shift")));
+    assert!(!unfold_alone.matches(pressed(turkish(), '4', "ctrl+shift")));
+    assert!(!unfold.matches(pressed(turkish(), '0', "ctrl+shift")));
+    // Neither is ⌃ with the key of `-`, nor ⌃ without what they type.
+    assert!(!fold.matches(pressed(us(), '=', "ctrl")));
+    // ⌃G is the key of `g` on both.
+    let select = mac("ctrl+g");
+    assert!(select.matches(pressed(turkish(), 'g', "ctrl")));
+    assert!(select.matches(pressed(us(), 'g', "ctrl")));
+    assert!(!select.matches(pressed(us(), 'g', "cmd")));
+    // ⌃⇧ with an arrow is the arrow with both, on every layout.
+    for (words, key) in [("ctrl+shift+up", Key::Up), ("ctrl+shift+down", Key::Down)] {
+        let keys = mac(words);
+        for layout in [turkish(), us()] {
+            let press = layout.press_for(&keys).expect(words);
+            assert_eq!(press.key, key);
+            assert!(
+                press.mods.control && press.mods.shift && !press.mods.alt && !press.mods.command
+            );
+        }
+    }
+    // The old chords of the editor are another press: ⌥⌘ with an arrow is not ⌃⇧ with it.
+    assert!(!mac("ctrl+shift+up").matches(Press::new(Key::Up, held("cmd+alt"))));
+    assert!(!mac("ctrl+shift+up").matches(Press::new(Key::Up, held("ctrl"))));
 }
 
 #[test]

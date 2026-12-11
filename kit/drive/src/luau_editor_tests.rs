@@ -3455,6 +3455,101 @@ fn the_keys_an_editor_lists_are_those_of_the_hosts_keyboard() -> Result<(), Erro
     Ok(())
 }
 
+/// The editor's keys for fold and unfold, the next match and a caret above and below are pressed as
+/// a person presses them on a US and on a Turkish QWERTY PC keyboard (⌃+ is ⌃⇧= and ⌃⇧4, ⌃= is ⌃= and
+/// ⌃⇧0), and the keys they were (⌥⌘ with a bracket or an arrow, ⌘D) are no keys of the editor.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_keys_chosen_for_the_editor_are_pressed_on_both_layouts_and_the_old_ones_are_none_of_its()
+-> Result<(), Error> {
+    use crate::keyboards::Layout;
+    const SCRIPT: &str = r#"
+        return {
+            render = function()
+                return pencere.div():size_full():child(pencere.editor("e", { gutter = false, folds = "indent" }):grow(1))
+            end,
+            handle = function(event)
+                if event.type == "editor_ready" then
+                    return { editor = { e = { load = "fn a {\n    if b {\n        c\n        d\n    }\n}\nfoo foo" } } }
+                end
+            end,
+        }"#;
+    for layout in Layout::all() {
+        let mut page = open(SCRIPT)?;
+        page.focus_editor("e")?;
+        // The check of the keys a page binds holds the editor's own keys to the layouts, with none
+        // left out, and has nothing to say of them.
+        assert_eq!(page.check_keys().len(), 0, "{:?}", page.check_keys());
+        let hidden = |page: &Headless| page.editor("e").expect("the editor").hidden_lines();
+        // Fold the block the caret is on by ⌃-, and unfold it by ⌃+ and by ⌃=, one after the other.
+        for unfold in ["ctrl++", "ctrl+="] {
+            page.select("e", 10, 10)?;
+            assert_eq!(
+                page.press_on("ctrl+-", layout)?,
+                Route::Done,
+                "{}",
+                layout.title()
+            );
+            assert_eq!(hidden(&page), [(2, 3)], "{}", layout.title());
+            assert_eq!(
+                page.press_on(unfold, layout)?,
+                Route::Done,
+                "{unfold} on {}",
+                layout.title()
+            );
+            assert!(hidden(&page).is_empty(), "{unfold} on {}", layout.title());
+        }
+        // The keys they were: the page's now, and nothing is folded.
+        for old in ["cmd+alt+[", "cmd+alt+]"] {
+            page.select("e", 10, 10)?;
+            assert_eq!(page.press(old)?, Route::Page, "{old}");
+            assert!(hidden(&page).is_empty(), "{old}");
+        }
+        // The next match is ⌃G.
+        page.select("e", 46, 49)?;
+        assert_eq!(
+            page.press_on("ctrl+g", layout)?,
+            Route::Done,
+            "{}",
+            layout.title()
+        );
+        let ranges = |page: &Headless| -> Vec<(usize, usize)> {
+            let buffer = page.editor("e").expect("the editor");
+            buffer
+                .ranges()
+                .iter()
+                .map(|range| (range.start(), range.end()))
+                .collect()
+        };
+        assert_eq!(ranges(&page), [(46, 49), (50, 53)], "{}", layout.title());
+        page.select("e", 46, 49)?;
+        assert_eq!(page.press("cmd+d")?, Route::Page);
+        assert_eq!(ranges(&page), [(46, 49)]);
+        // A caret above and below, with ⌃⇧ and an arrow.
+        page.select("e", 13, 13)?;
+        assert_eq!(
+            page.press_on("ctrl+shift+up", layout)?,
+            Route::Done,
+            "{}",
+            layout.title()
+        );
+        assert_eq!(ranges(&page).len(), 2, "{}", layout.title());
+        assert_eq!(
+            page.press_on("ctrl+shift+down", layout)?,
+            Route::Done,
+            "{}",
+            layout.title()
+        );
+        assert_eq!(ranges(&page).len(), 3, "{}", layout.title());
+        page.select("e", 13, 13)?;
+        for old in ["cmd+alt+up", "cmd+alt+down"] {
+            assert_eq!(page.press(old)?, Route::Page, "{old}");
+            assert_eq!(ranges(&page), [(13, 13)], "{old}");
+        }
+    }
+    Ok(())
+}
+
 // --- Zones that are rows, and editors that scroll together -------------------------------------------
 
 /// A side by side diff as a page writes it with the kit's help: the left editor holds a gap of two

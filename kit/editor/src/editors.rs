@@ -1653,21 +1653,23 @@ const CONTROL_KEYS: &[(&str, Own)] = &[
     ("ctrl+shift+y", || None),
 ];
 
-/// The editor's keys of a character, as a Mac's text views and editors for code have them. A key
-/// that is an editor's and has to be pressed where a keyboard has no key for it (`[` on a Turkish
-/// one) is not pressed there: the rule that reads keys is the one of every page.
+/// The editor's keys of a character, as a Mac's text views and editors for code have them, with the
+/// few that are chosen so that a key exists on every keyboard and none is bateri's: a sign with ⌘ or ⌃
+/// is the key that types it with shift at most (the rule that reads keys is the one of every page), so
+/// no key of the editor is a sign that a keyboard types with ⌥ only (`[` on a Turkish one), and none
+/// is a key of bateri's own (⌘D and ⌘[ are its splits'). Folding is ⌃- and unfolding ⌃+ or ⌃=; indent
+/// and outdent are Tab and ⇧Tab.
 static CHARACTERS: CharacterKeys = LazyLock::new(|| character_keys(KEYS));
 
 const KEYS: &[(&str, Own)] = &[
     ("cmd+shift+z", || command(EditCommand::Redo)),
     ("cmd+z", || command(EditCommand::Undo)),
     ("cmd+a", || command(EditCommand::SelectAll)),
-    ("cmd+d", || command(EditCommand::SelectNext)),
+    ("ctrl+g", || command(EditCommand::SelectNext)),
     ("cmd+/", || command(EditCommand::ToggleComment)),
-    ("cmd+alt+]", || command(EditCommand::Unfold)),
-    ("cmd+alt+[", || command(EditCommand::Fold)),
-    ("cmd+]", || command(EditCommand::Indent)),
-    ("cmd+[", || command(EditCommand::Outdent)),
+    ("ctrl+-", || command(EditCommand::Fold)),
+    ("ctrl++", || command(EditCommand::Unfold)),
+    ("ctrl+=", || command(EditCommand::Unfold)),
     ("cmd+shift+g", || command(EditCommand::FindPrevious)),
     ("cmd+g", || command(EditCommand::FindNext)),
     ("cmd+c", || Some(Action::Copy)),
@@ -1705,12 +1707,16 @@ fn builtin(press: Press, keyboard: KeyConvention) -> Option<Action> {
         Key::Right if command => go(Movement::LineEnd),
         Key::Right if alt => go(Movement::WordRight),
         Key::Right => go(Movement::Right),
-        Key::Up if alt && command => does(EditCommand::AddCaretAbove),
+        // ⌃⇧ with ↑ ↓ add a caret; ⌥⌘ with them is nothing of the editor's (it was the caret's once, and
+        // is not the lines' ⌥↑ ↓ for it).
+        Key::Up if control && shift && !alt && !command => does(EditCommand::AddCaretAbove),
+        Key::Up if alt && command => None,
         Key::Up if alt && shift => does(EditCommand::DuplicateLines),
         Key::Up if alt => does(EditCommand::MoveLinesUp),
         Key::Up if command => go(Movement::DocumentStart),
         Key::Up => go(Movement::Up),
-        Key::Down if alt && command => does(EditCommand::AddCaretBelow),
+        Key::Down if control && shift && !alt && !command => does(EditCommand::AddCaretBelow),
+        Key::Down if alt && command => None,
         Key::Down if alt && shift => does(EditCommand::DuplicateLines),
         Key::Down if alt => does(EditCommand::MoveLinesDown),
         Key::Down if command => go(Movement::DocumentEnd),
@@ -1736,7 +1742,7 @@ fn builtin(press: Press, keyboard: KeyConvention) -> Option<Action> {
 }
 
 /// The editor's own keys of a Mac that are named keys and are shortcuts: an arrow, home, end,
-/// backspace or delete with ⌘, ⌥ or both (what `builtin` does for each, besides the plain key).
+/// backspace or delete with ⌘, ⌥ or ⌃⇧ (what `builtin` does for each, besides the plain key).
 const NAMED_OWN: &[&str] = &[
     "cmd+left",
     "cmd+right",
@@ -1753,8 +1759,8 @@ const NAMED_OWN: &[&str] = &[
     "alt+delete",
     "alt+shift+up",
     "alt+shift+down",
-    "cmd+alt+up",
-    "cmd+alt+down",
+    "ctrl+shift+up",
+    "ctrl+shift+down",
 ];
 
 /// The editor's own keys that are shortcuts, as a Mac has them: every key it does something with

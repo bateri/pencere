@@ -167,19 +167,20 @@ The **editor's own keys** are what `keymap` changes. `pencere.layout.keymap(edit
   - `cmd+backspace` to the line's start;
   - `ctrl+k` to its end;
 - `enter` is `newline`;
-- `tab` is `tab` and `shift+tab` is `outdent`;
+- `tab` is `tab` (a level of indent for the lines a selection touches, an indent at each caret where nothing is selected) and `shift+tab` is `outdent`: there is no other key for either;
 - `escape` is `escape` (one selection);
 - `cmd+z`, `cmd+shift+z` are `undo`, `redo`;
 - `cmd+a` is `select_all`;
-- `cmd+d` is `select_next`;
+- `ctrl+g` is `select_next`;
 - `cmd+/` is `toggle_comment`;
-- `cmd+]`, `cmd+[` are `indent`, `outdent`;
-- `cmd+alt+]`, `cmd+alt+[` are `unfold`, `fold`;
+- `ctrl+-` is `fold`, `ctrl++` and `ctrl+=` are `unfold`;
 - `cmd+g`, `cmd+shift+g` are `find_next`, `find_previous`;
 - `cmd+c`, `cmd+x`, `cmd+v` are `copy`, `cut`, `paste` (the person's own paste key: `keymap` has no word that pastes, so a page cannot bind another key to it);
 - `alt+up`, `alt+down` are `move_lines_up`, `move_lines_down`;
 - `alt+shift+up`, `alt+shift+down` are `duplicate_lines`;
-- `cmd+alt+up`, `cmd+alt+down` are `add_caret_above`, `add_caret_below`.
+- `ctrl+shift+up`, `ctrl+shift+down` are `add_caret_above`, `add_caret_below`.
+
+The keys that are signs and letters of ⌘ or ⌃ are ones a person can press on every keyboard and that a terminal does not keep for its own splits and tabs (bateri's ⌘D, ⌘[, ⌘] and ⌥⌘ with ↑ and ↓): a sign with ⌘ or ⌃ is the key that types it with ⇧ at most, so a key that a keyboard types with ⌥ only (`[` on a Turkish one) is none of the editor's. `ctrl++` is ⌃⇧= on a US keyboard and ⌃⇧4 on a Turkish one, `ctrl+=` is ⌃= and ⌃⇧0, and `ctrl+-` the key of `-` on both. Indent and outdent are `tab` and `shift+tab` alone.
 
 A key that is a command of the page (enabled) and the first key of a chord of the editor's `keymap` is a page that fails where it wrote them (a key of the keymap that is one alone is the page's command's, as the editor's own keys are).
 
