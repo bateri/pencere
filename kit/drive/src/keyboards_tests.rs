@@ -289,21 +289,37 @@ fn keys_that_name_option_are_the_key_alone_with_option_on_every_layout() {
 }
 
 #[test]
-fn a_key_that_types_nothing_with_option_is_pressed_as_what_it_types_alone_for_the_keys_that_name_option()
- {
-    // ⌥E is a dead key on a US keyboard, and ⌥, types nothing on a Turkish one: `alt+e` and
-    // `alt+,` are keys there all the same, told as the character the key types alone.
-    let dead = mac("alt+e");
-    let press = us().press_for(&dead).expect("⌥E");
-    assert_eq!((press.key, press.base), (Key::Character('e'), Some('e')));
-    assert!(press.mods.alt);
-    assert!(problems("alt+e").is_empty());
-    let press = turkish().press_for(&mac("alt+,")).expect("⌥,");
-    assert_eq!((press.key, press.base), (Key::Character(','), Some(',')));
-    assert!(press.mods.alt);
-    // A letter is read by no bare key through ⌥, and a key that typed nothing is no collision of a
-    // bare key that is its character.
-    assert!(!mac("e").matches(us().press_for(&dead).expect("⌥E")));
+fn a_key_that_types_nothing_is_a_dead_press_and_no_shortcut_reads_it() {
+    // ⌥E is a dead key on a US keyboard, ⌥, types nothing on a Turkish one, and so does ⇧3 there (the
+    // accent that waits for the next key): the press is the system's to make an accent of, and no
+    // shortcut reads it, bare or naming ⌥ or ⇧. So `alt+e` and `alt+,` are no keys a page can bind there.
+    for (layout, words) in [
+        (us(), "alt+e"),
+        (turkish(), "alt+,"),
+        (turkish(), "shift+3"),
+    ] {
+        let shortcut = mac(words);
+        assert!(layout.press_for(&shortcut).is_none(), "{words}");
+        let found = problems(words);
+        assert!(
+            found
+                .iter()
+                .any(|problem| problem.why == Why::DeadKey && problem.layouts == [layout.title()]),
+            "{words}: {found:?}"
+        );
+    }
+    let dead = pressed(us(), 'e', "alt");
+    assert_eq!((dead.key, dead.base), (Key::Dead('e'), Some('e')));
+    assert!(!mac("e").matches(dead));
+    assert!(!mac("alt+e").matches(dead));
+    let comma = pressed(turkish(), ',', "alt");
+    assert!(!mac(",").matches(comma));
+    assert!(!mac("alt+,").matches(comma));
+    let caret = pressed(turkish(), '3', "shift");
+    assert_eq!(caret.key, Key::Dead('3'));
+    assert!(!mac("3").matches(caret));
+    assert!(!mac("shift+3").matches(caret));
+    // A dead press is no collision of the key that is its character.
     let found = keyboards::same_presses(&[mac(","), mac("alt+,")]);
     assert!(found.is_empty(), "{found:?}");
     // And the plain press of the bare key stays the first.

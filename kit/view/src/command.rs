@@ -93,7 +93,7 @@ impl Shortcut {
             Key::Delete => "delete".into(),
             Key::Function(n) => format!("f{n}"),
             Key::Character(' ') => "space".into(),
-            Key::Character(c) => c.to_string(),
+            Key::Character(c) | Key::Dead(c) => c.to_string(),
         });
         out
     }
@@ -443,6 +443,32 @@ mod tests {
                 ..Mods::default()
             }
         )));
+    }
+
+    #[test]
+    fn a_dead_press_is_read_by_no_keys() {
+        // ⇧3 on a Turkish keyboard, ⌥E on a US one and ⌥ and the comma on a Turkish one type nothing
+        // and make an accent with the next key: no keys read the press, bare or naming ⇧ or ⌥.
+        let shift = Mods {
+            shift: true,
+            ..Mods::default()
+        };
+        let alt = Mods {
+            alt: true,
+            ..Mods::default()
+        };
+        for (words, dead) in [
+            ("3", Press::new(Key::Dead('3'), shift).with_base('3')),
+            ("shift+3", Press::new(Key::Dead('3'), shift).with_base('3')),
+            ("e", Press::new(Key::Dead('e'), alt).with_base('e')),
+            ("alt+e", Press::new(Key::Dead('e'), alt).with_base('e')),
+            (",", Press::new(Key::Dead(','), alt).with_base(',')),
+            ("alt+,", Press::new(Key::Dead(','), alt).with_base(',')),
+        ] {
+            assert!(!keys(words).matches(dead), "{words}");
+        }
+        // The press of the key that does type is read as it was.
+        assert!(keys("alt+8").matches(press('[', '8', "alt")));
     }
 
     #[test]

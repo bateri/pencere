@@ -888,7 +888,7 @@ impl Editors {
             // ⌥ is how a Mac's keyboards type what is not on a key of its own (`@`, `[`, `{`, `|`,
             // `~` on many of them): a character with it types, as one with ⇧ does.
             return match key {
-                Key::Character(_) if !mods.command && !mods.control => Route::Type,
+                Key::Character(_) | Key::Dead(_) if !mods.command && !mods.control => Route::Type,
                 _ => Route::Page,
             };
         };

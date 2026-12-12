@@ -125,6 +125,8 @@ impl Held {
                 self.insert(&typed.to_string());
                 Done::Changed
             }
+            // The stand-in has no input method to make an accent with the next key.
+            Key::Dead(_) => Done::Moved,
             Key::Character(chord) => match chord.to_ascii_lowercase() {
                 'a' => {
                     self.anchor = 0;

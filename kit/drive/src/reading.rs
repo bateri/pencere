@@ -419,7 +419,7 @@ pub fn keys_of(shortcut: Shortcut) -> String {
         Key::Delete => "delete".to_owned(),
         Key::Function(number) => format!("f{number}"),
         Key::Character(' ') => "space".to_owned(),
-        Key::Character(c) => c.to_lowercase().collect(),
+        Key::Character(c) | Key::Dead(c) => c.to_lowercase().collect(),
     });
     parts.join("+")
 }

@@ -34,6 +34,11 @@ pub enum Key {
     /// A function key, F1 to F20.
     Function(u8),
     Character(char),
+    /// A key that types no character with the modifiers held (⌥E on a US keyboard, ⇧3 on a Turkish
+    /// one): the character it types alone, which the system makes an accent of with the next key. No
+    /// shortcut reads it ([`crate::Shortcut::matches`]), and an editor or a field is told it as the
+    /// system's text.
+    Dead(char),
 }
 
 /// The modifiers held with a key or a pointer event.
@@ -68,6 +73,10 @@ impl Mods {
 ///   that types `?` with shift on a US keyboard, the `7` of the Turkish one. `None` where the host
 ///   cannot tell (a terminal does not say which key a character came from): it is the typed one.
 ///
+/// A key that types no character with the modifiers held (⌥E on a US keyboard, ⇧3 on a Turkish one)
+/// is a **dead press**: its `key` is [`Key::Dead`] with the character the key types alone. No
+/// shortcut reads it, and an editor or a field is told it as the system's text, to make an accent of.
+///
 /// A host that reads a keyboard gives both; a character a page types is a press with the one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Press {
@@ -97,7 +106,7 @@ impl Press {
     /// key that is no character.
     pub fn base_char(self) -> Option<char> {
         match self.key {
-            Key::Character(typed) => Some(self.base.unwrap_or(typed)),
+            Key::Character(typed) | Key::Dead(typed) => Some(self.base.unwrap_or(typed)),
             _ => None,
         }
     }

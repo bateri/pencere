@@ -129,9 +129,10 @@ impl Layout {
     /// The key `cap` pressed with `held`, as a host tells it: what it typed and what it types
     /// alone. A press with ⌘ or ⌃ held is a command and typed the character with shift as `held`
     /// has it and no other modifier applied; a press with neither is text and typed the character
-    /// with every modifier held applied (`[` for ⌥8 on a Turkish keyboard). `None` for a key that
-    /// types nothing so (⌥E on a US keyboard is a dead key, and some keys type nothing with ⌥): see
-    /// [`Layout::presses_for`].
+    /// with every modifier held applied (`[` for ⌥8 on a Turkish keyboard). A key that types nothing
+    /// so (⌥E on a US keyboard is a dead key, ⇧3 on a Turkish one, and some keys type nothing with ⌥)
+    /// is a **dead press**, [`Key::Dead`] with the character it types alone, which no shortcut reads.
+    /// `None` for a key that types nothing alone either.
     pub fn press_of(&self, cap: &Cap, held: Mods) -> Option<Press> {
         let typed = if held.command || held.control {
             if held.shift { cap.shift } else { cap.plain }
@@ -142,40 +143,23 @@ impl Layout {
                 (false, true) => cap.alt,
                 (true, true) => cap.alt_shift,
             }
-        }?;
+        };
         let base = cap.plain?;
-        Some(Press::new(Key::Character(typed), held).with_base(base))
-    }
-
-    /// The key `cap` pressed with `held` where it types no character with them (a dead key): the
-    /// press as what it types alone, which is how the keys that name shift or ⌥ read it. No bare
-    /// key reads it, as the key typed nothing.
-    fn press_of_nothing(&self, cap: &Cap, held: Mods) -> Option<Press> {
-        let base = cap.plain?;
-        Some(Press::new(Key::Character(base), held).with_base(base))
+        let key = match typed {
+            Some(typed) => Key::Character(typed),
+            None => Key::Dead(base),
+        };
+        Some(Press::new(key, held).with_base(base))
     }
 
     /// Every way to press `shortcut` on this layout, the ones that hold shift and ⌥ as the keys say
     /// first (the others where the rule lets a modifier that typed the character go unsaid). A key
-    /// that is no character is pressed the same on every one. Keys that name shift or ⌥ are also
-    /// pressed on a key that types no character with them (`alt+e` on a US keyboard, where ⌥E is a
-    /// dead key), told as what it types alone.
+    /// that is no character is pressed the same on every one. A dead press is no way to press
+    /// anything (`alt+e` is none on a US keyboard, where ⌥E is a dead key).
     pub fn presses_for(&self, shortcut: &Shortcut) -> Vec<Press> {
-        self.presses_made(shortcut, true)
-    }
-
-    /// The ways to press `shortcut` that type a character: [`Layout::presses_for`] without the
-    /// presses of keys that type none.
-    fn presses_typed(&self, shortcut: &Shortcut) -> Vec<Press> {
-        self.presses_made(shortcut, false)
-    }
-
-    fn presses_made(&self, shortcut: &Shortcut, nothing_too: bool) -> Vec<Press> {
         if !matches!(shortcut.key, Key::Character(_)) {
             return vec![Press::new(shortcut.key, shortcut.mods)];
         }
-        let named = shortcut.mods.shift || shortcut.mods.alt;
-        let command = shortcut.mods.command || shortcut.mods.control;
         let mut presses = Vec::new();
         for alt in [shortcut.mods.alt, !shortcut.mods.alt] {
             for shift in [shortcut.mods.shift, !shortcut.mods.shift] {
@@ -185,12 +169,7 @@ impl Layout {
                     ..shortcut.mods
                 };
                 for cap in &self.caps {
-                    let press = self.press_of(cap, held).or_else(|| {
-                        (nothing_too && named && !command)
-                            .then(|| self.press_of_nothing(cap, held))
-                            .flatten()
-                    });
-                    if let Some(press) = press
+                    if let Some(press) = self.press_of(cap, held)
                         && shortcut.matches(press)
                         && !presses.contains(&press)
                     {
@@ -234,6 +213,21 @@ impl Layout {
         None
     }
 
+    /// Whether the key `shortcut` names is, on this layout, a dead key with the modifiers it names:
+    /// a key makes it, and only as a press that no shortcut reads.
+    fn only_dead(&self, shortcut: &Shortcut) -> bool {
+        let Key::Character(c) = shortcut.key else {
+            return false;
+        };
+        self.caps.iter().any(|cap| {
+            cap.plain
+                .is_some_and(|alone| alone.to_lowercase().eq(c.to_lowercase()))
+                && self
+                    .press_of(cap, shortcut.mods)
+                    .is_some_and(|press| matches!(press.key, Key::Dead(_)))
+        })
+    }
+
     /// What the key that types `c` alone types with ⌥.
     fn with_alt(&self, c: char) -> Option<char> {
         self.caps
@@ -264,6 +258,10 @@ pub enum Why {
     ShiftMakesIt { typed_with: String },
     /// No key types the character.
     NoKey,
+    /// The key that types the character alone is a dead key with the modifiers the keys name (⌥E on a
+    /// US keyboard, ⇧3 on a Turkish one): the press makes an accent with the next key, and no
+    /// shortcut reads it.
+    DeadKey,
     /// The keys name ⌥ with a sign, and ⌥ makes another character of the key's sign here: which
     /// character ⌥ makes depends on the layout.
     AltChangesSign { made: char },
@@ -301,6 +299,10 @@ impl fmt::Display for Problem {
             Why::NoKey => write!(
                 f,
                 "`{keys}` cannot be pressed on {on}: no key types that character there"
+            ),
+            Why::DeadKey => write!(
+                f,
+                "`{keys}` cannot be pressed on {on}: that key is a dead key there with those modifiers (it makes an accent with the next key), and no shortcut reads a dead press (bind another key)"
             ),
             Why::AltChangesSign { made } => write!(
                 f,
@@ -363,7 +365,9 @@ pub fn check(shortcut: &Shortcut) -> Vec<Problem> {
         let presses = layout.presses_for(shortcut);
         let (Some(first), Key::Character(c)) = (presses.first(), shortcut.key) else {
             if let Key::Character(c) = shortcut.key {
-                add(
+                add(if layout.only_dead(shortcut) {
+                    Why::DeadKey
+                } else {
                     match layout.typed_with(c.to_lowercase().next().unwrap_or(c)) {
                         Some((Level::Shift, typed_with)) if shortcut.mods.shift => {
                             Why::ShiftMakesIt { typed_with }
@@ -372,8 +376,8 @@ pub fn check(shortcut: &Shortcut) -> Vec<Problem> {
                             Why::NeedsAlt { typed_with }
                         }
                         _ => Why::NoKey,
-                    },
-                );
+                    }
+                });
             } else {
                 // A key that is no character is pressed on any layout: only bateri's list is asked.
                 if let Some(command) = kept_by(&presses) {
@@ -424,7 +428,7 @@ pub fn same_presses(keys: &[Shortcut]) -> Vec<Problem> {
     let mut found: Vec<Problem> = Vec::new();
     for layout in Layout::all() {
         for (at, one) in keys.iter().enumerate() {
-            let presses = layout.presses_typed(one);
+            let presses = layout.presses_for(one);
             for other in keys.iter().skip(at + 1) {
                 let (keys_one, keys_other) = (written(one), written(other));
                 if keys_one == keys_other {

@@ -1457,6 +1457,10 @@ interface types {
         /// A function key, F1 to F20.
         function(u8),
         character(char),
+        /// A key that types no character with the modifiers held (⌥E on a US keyboard, ⇧3 on a
+        /// Turkish one): the character it types alone. No shortcut reads it; the system makes an
+        /// accent of it with the next key.
+        dead(char),
     }
 
     record press {

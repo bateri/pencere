@@ -2239,6 +2239,18 @@ void set_base(lua_State* L, const pencere_view_types_key_press_t& press) {
     } else if (press.key.tag == PENCERE_VIEW_TYPES_KEY_CHARACTER) {
         push_character(L, press.key.val.character);
         lua_setfield(L, -2, "base");
+    } else if (press.key.tag == PENCERE_VIEW_TYPES_KEY_DEAD) {
+        push_character(L, press.key.val.dead);
+        lua_setfield(L, -2, "base");
+    }
+}
+
+// A key that types no character with the modifiers held is told with `event.dead`: no shortcut reads it
+// (`keys.matches` says no), and a script that reads `event.key` itself leaves it alone.
+void set_dead(lua_State* L, const pencere_view_types_key_press_t& press) {
+    if (press.key.tag == PENCERE_VIEW_TYPES_KEY_DEAD) {
+        lua_pushboolean(L, 1);
+        lua_setfield(L, -2, "dead");
     }
 }
 
@@ -2246,6 +2258,8 @@ void set_base(lua_State* L, const pencere_view_types_key_press_t& press) {
 void push_key(lua_State* L, const pencere_view_types_key_t& key) {
     if (key.tag == PENCERE_VIEW_TYPES_KEY_CHARACTER) {
         push_character(L, key.val.character);
+    } else if (key.tag == PENCERE_VIEW_TYPES_KEY_DEAD) {
+        push_character(L, key.val.dead);
     } else if (key.tag == PENCERE_VIEW_TYPES_KEY_FUNCTION) {
         char name[8];
         snprintf(name, sizeof name, "f%u", (unsigned)key.val.function);
@@ -2399,6 +2413,7 @@ void push_event(lua_State* L, const pencere_view_types_event_t& event) {
             push_key(L, event.val.key.key);
             lua_setfield(L, -2, "key");
             set_base(L, event.val.key);
+            set_dead(L, event.val.key);
             set_mods(L, event.val.key.mods);
             break;
         case PENCERE_VIEW_TYPES_EVENT_KEY_UP:
@@ -2406,6 +2421,7 @@ void push_event(lua_State* L, const pencere_view_types_event_t& event) {
             push_key(L, event.val.key_up.key);
             lua_setfield(L, -2, "key");
             set_base(L, event.val.key_up);
+            set_dead(L, event.val.key_up);
             set_mods(L, event.val.key_up.mods);
             break;
         case PENCERE_VIEW_TYPES_EVENT_MODS:

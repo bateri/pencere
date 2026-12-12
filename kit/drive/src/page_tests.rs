@@ -533,6 +533,31 @@ fn loaded(source: &str) -> Rig {
     rig
 }
 
+/// A dead press (⌥E on a US keyboard, ⌥ and the comma on a Turkish one) is no command of the page's,
+/// whatever the page binds (the bare comma), and the editor is told it as the system's text, to make an
+/// accent of with the next key: the press of the comma that types one is the page's command.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives it; make check-heavy"]
+fn a_dead_press_is_the_editors_text_and_no_command_of_the_page() {
+    let source = EDITOR_PAGE.replace(
+        ":command(\"run\", \"Run\", \"cmd+enter\")",
+        ":command(\"run\", \"Run\", \"cmd+enter\"):command(\"comma\", \"Comma\", \",\")",
+    );
+    let mut rig = loaded(&source);
+    assert_eq!(rig.page.editors().focused(), Some(Id::named("e")));
+    let alt = Mods {
+        alt: true,
+        ..Mods::default()
+    };
+    let dead = Press::new(Key::Dead(','), alt).with_base(',');
+    assert_eq!(rig.page.key(dead), Route::Type);
+    assert!(matches!(
+        rig.page
+            .key(Press::new(Key::Character(','), Mods::default())),
+        Route::Command(_)
+    ));
+}
+
 /// The page's editor: a reply loads it and gives it the keyboard, the frame draws its lines in its
 /// room; the host's keys and text reach it, the page reads the edit from the text posted before it
 /// is told; the page's command comes first.

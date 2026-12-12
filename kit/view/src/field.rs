@@ -113,7 +113,9 @@ impl FieldState {
             Key::Down | Key::PageDown => !one_line && !at_end,
             Key::Left | Key::Home | Key::Backspace => !at_start,
             Key::Right | Key::End | Key::Delete => !at_end,
-            Key::Character(_) if !chord => true,
+            // A dead press is the system's text: the accent the field makes with the next key.
+            Key::Character(_) | Key::Dead(_) if !chord => true,
+            Key::Dead(_) => false,
             Key::Character(typed) => match typed.to_ascii_lowercase() {
                 'a' | 'v' | 'z' | 'y' => true,
                 'c' | 'x' => !caret && !matches!(self.kind, FieldKind::Secret),

@@ -63,7 +63,7 @@ fn written(key: Key, mods: Mods) -> String {
     }
     match key {
         Key::Character(' ') => out.push_str("space"),
-        Key::Character(character) => out.push(character),
+        Key::Character(character) | Key::Dead(character) => out.push(character),
         Key::Function(number) => out.push_str(&format!("f{number}")),
         Key::Up => out.push_str("up"),
         Key::Down => out.push_str("down"),

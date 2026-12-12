@@ -459,6 +459,7 @@ fn key_in(key: Key) -> wit::Key {
         Key::Delete => wit::Key::Delete,
         Key::Function(n) => wit::Key::Function(n),
         Key::Character(c) => wit::Key::Character(c),
+        Key::Dead(c) => wit::Key::Dead(c),
     }
 }
 
@@ -1705,6 +1706,7 @@ fn key_out(key: wit::Key) -> Key {
         // A function key past the twentieth is no key a keyboard has: the twentieth.
         wit::Key::Function(n) => Key::Function(n.clamp(1, 20)),
         wit::Key::Character(c) => Key::Character(c),
+        wit::Key::Dead(c) => Key::Dead(c),
     }
 }
 

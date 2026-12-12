@@ -53,7 +53,7 @@ pub(crate) fn label(shortcut: &Shortcut) -> String {
             text.push('F');
             text.push_str(&n.to_string());
         }
-        Key::Character(c) => text.extend(c.to_uppercase()),
+        Key::Character(c) | Key::Dead(c) => text.extend(c.to_uppercase()),
     }
     text
 }

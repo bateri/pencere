@@ -16,8 +16,9 @@ A key is read as a person writes it and as the keyboard in front of them types i
 - keys that name neither `shift` nor `alt` are the character the key **typed**. A letter is the same key in either case (shift says which); a character that has no case (`?`, `/`, a digit, a sign) is its key whether a modifier typed it or not, since one keyboard types it with shift or ⌥ and another without (`/` is shift and 7 on a Turkish one, `?` is shift and the key right of 0 there and shift and `/` on a US one, `[` is ⌥ and 8 there): `"cmd+?"` is the key that types `?`, held with ⌘ and shift, and the bare `"["` is the key that types `[` with whatever it takes. In a command ⌥ is not one of those: `"cmd+["` is no key on a keyboard that types `[` with ⌥ only;
 - keys that name `shift` or `alt` are the character the key types **alone**, with exactly the modifiers they name: `"cmd+shift+."` is the key of `.` on every keyboard, whatever shift makes of it, and `"alt+8"` is the key of 8 with ⌥ held, whatever ⌥ makes of it (`[` there, `•` on a US keyboard);
 - keys that are no character are those keys, with shift and ⌥ as they say.
+- a **dead press** (a key that types nothing with the modifiers held: ⌥E on a US keyboard, ⇧3 on a Turkish one) is read by no keys at all, which is why `"alt+e"` is no key a page can bind on a US keyboard.
 
-`pencere test` checks the keys a page binds against the layouts it knows: a character a layout has no key for, keys that name ⌘ or ⌃ and a character only ⌥ types, a sign written with ⌥, and two keys the same press satisfies are failures of the test.
+`pencere test` checks the keys a page binds against the layouts it knows: a character a layout has no key for, keys that name ⌘ or ⌃ and a character only ⌥ types, a sign written with ⌥, a key that is a dead key on a layout, and two keys the same press satisfies are failures of the test.
 
 `mod` is the main modifier of the host's system (CodeMirror's `Mod`, Electron's `CmdOrCtrl`): `"mod+s"` is ⌘S on a Mac and Ctrl+S elsewhere.
 

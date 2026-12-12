@@ -294,7 +294,8 @@ end
 -- shift or alt are the character the key types alone (`event.base`) with exactly the modifiers they
 -- name (`cmd+shift+.` is the key of `.`, whatever shift makes of it, and `alt+8` the key of 8 with
 -- alt held). A key that is no character is those keys, with shift and alt as the words say. An
--- event of another type is not.
+-- event of another type is not, and nor is a dead press (`event.dead`: ⌥E on a US keyboard, ⇧3 on a
+-- Turkish one), which no keys read.
 function keys.matches(event, words)
 	local parsed = keys_of(words, "keys.matches", 2)
 	if type(event) ~= "table" then
@@ -302,6 +303,10 @@ function keys.matches(event, words)
 	end
 	local kind = event.type
 	if kind ~= nil and kind ~= "key" and kind ~= "key_up" then
+		return false
+	end
+	-- A key that types no character with the modifiers held is read by no keys.
+	if event.dead == true then
 		return false
 	end
 	local mods = event.mods

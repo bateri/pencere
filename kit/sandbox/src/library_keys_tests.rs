@@ -320,6 +320,28 @@ fn a_key_is_read_by_what_it_typed_or_by_what_it_types_alone_as_the_keys_ask() {
 
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
+fn a_dead_press_is_no_shortcut_for_any_keys() {
+    let shown = checked(
+        r#"
+        -- A key that types nothing with the modifiers held (⌥E on a US keyboard, ⇧3 and ⌥, on a Turkish
+        -- one) is told with `dead`: the system makes an accent of it with the next key.
+        local function dead_of(base, ...)
+            local event = key_of(base, base, ...)
+            event.dead = true
+            return event
+        end
+        check("a dead key is no bare digit", keys.matches(dead_of("3", "shift"), "3"), false)
+        check("a dead key is no bare comma", keys.matches(dead_of(",", "alt"), ","), false)
+        check("a dead key is no key naming alt", keys.matches(dead_of("e", "alt"), "alt+e"), false)
+        check("a dead key is no key naming shift", keys.matches(dead_of("3", "shift"), "shift+3"), false)
+        check("a key typed is", keys.matches(key_of("3", "3"), "3"), true)
+        "#,
+    );
+    assert_eq!(shown, ["ok"]);
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
 fn keys_given_wrong_are_an_error_at_the_callers_line() {
     let cases = [
         (

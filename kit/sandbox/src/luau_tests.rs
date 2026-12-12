@@ -3182,6 +3182,68 @@ fn a_long_list_in_a_box_that_cannot_hold_one_says_what_is_wrong() {
 
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
+fn a_dead_press_is_told_with_its_character_and_dead_and_no_keys_read_it() {
+    let mut page = open_script(
+        r##"
+        local keys = require("@pencere/keys")
+        local said = "none"
+        return {
+            render = function() return pencere.text(said) end,
+            handle = function(e)
+                if e.type == "key" then
+                    said = tostring(e.key) .. "," .. tostring(e.base) .. "," .. tostring(e.dead) .. ","
+                        .. tostring(keys.matches(e, "3")) .. "," .. tostring(keys.matches(e, "shift+3"))
+                    return true
+                end
+            end,
+        }
+        "##,
+        ModuleLimits::default(),
+    );
+    let frame = |page: &mut Open| {
+        page.seen.frame = None;
+        page.module.render(SIZE, 0.0, false);
+        let update = page.until(Duration::from_secs(20), |u| {
+            u.frame.is_some() || u.closed.is_some()
+        });
+        assert_eq!(update.closed, None, "{}", failed(&update));
+        words(&page.seen.frame.clone().expect("a page").root)
+    };
+    assert_eq!(frame(&mut page), ["none"]);
+    // ⇧3 on a Turkish keyboard is a dead key: the character it types alone, `dead`, and no keys.
+    page.module.event(Event::Input(Input::Key {
+        key: Key::Dead('3'),
+        base: Some('3'),
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    }));
+    let mut said = Vec::new();
+    for _ in 0..100 {
+        said = frame(&mut page);
+        if said != ["none"] {
+            break;
+        }
+    }
+    assert_eq!(said, ["3,3,true,false,false"]);
+    // A key that types is told without it, and read.
+    page.module.event(Event::Input(Input::Key {
+        key: Key::Character('3'),
+        base: Some('3'),
+        mods: Mods::default(),
+    }));
+    for _ in 0..100 {
+        said = frame(&mut page);
+        if said != ["3,3,true,false,false"] {
+            break;
+        }
+    }
+    assert_eq!(said, ["3,3,nil,true,false"]);
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
 fn a_long_list_asked_to_its_end_is_built_at_the_end_it_has_now() {
     // A followed log: asked to its end every frame, and grown by more than the rows made ahead.
     let mut page = open_script(
