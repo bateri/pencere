@@ -12,6 +12,7 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 - **`Press` and `Shortcut::matches`**: a key pressed is two characters, what it typed and what it types alone (`base`), and one rule reads every shortcut: ⌘ and ⌃ are held as the keys say, keys that name neither shift nor alt are what the key typed, keys that name them are what it types alone. A press with neither ⌘ nor ⌃ is text, and what ⌥ typed is its character (`[` for ⌥8 on a Turkish keyboard); with either held it is a command and ⌥ is a modifier.
 - **`Carry::files`, `CarryFile` and `Event::Delivering`**: the files an element says it carries for an application that takes files, and the ask of that application for one.
 - **`Inspected::opacity`** says how much of an element shows: its own opacity times those of the boxes that hold it.
+- **`Shortcut::words`** writes a shortcut as a page writes it (`"cmd+shift+k"`), and **`Laid::every_command`** lists every command of a page, enabled or not, with its keys.
 
 ### Changed
 

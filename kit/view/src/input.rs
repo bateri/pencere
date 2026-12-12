@@ -47,8 +47,9 @@ pub struct Mods {
 }
 
 impl Mods {
-    /// Whether control, alt or command is held. ⌥ alone does not make a key a shortcut: a press with
-    /// neither ⌘ nor ⌃ is text, and what ⌥ typed is its character ([`Press`]).
+    /// Whether control, alt or command is held. This is not whether a press is a command: that is ⌘ or
+    /// ⌃ (a press with neither is text, and what ⌥ typed is its character, [`Press`]); ⌥ alone is held
+    /// here but makes no shortcut of the key.
     pub fn any_command(self) -> bool {
         self.control || self.alt || self.command
     }

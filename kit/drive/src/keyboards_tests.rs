@@ -148,7 +148,7 @@ fn the_layouts_are_what_the_machine_types() {
 }
 
 #[test]
-fn every_chord_of_the_inventory_is_what_it_was_or_needs_option() {
+fn every_chord_of_the_pens_and_the_editor_is_what_it_was_or_needs_option() {
     for (words, was_turkish, was_us, turkish_now, us_now) in ROWS {
         let shortcut = mac(words);
         for (layout, was, now) in [
@@ -521,7 +521,7 @@ fn the_editors_own_keys_pass_the_check_with_nothing_left_out() {
 }
 
 /// The keys the editor had that a person could not press on every keyboard or that bateri keeps,
-/// changed on purpose (the inventory's rows of the editor): `cmd+]` and `cmd+[` are no keys now
+/// changed on purpose (the editor's rows of `ROWS`): `cmd+]` and `cmd+[` are no keys now
 /// (indent and outdent are Tab and ⇧Tab), `cmd+alt+[` and `cmd+alt+]` (fold and unfold) are `ctrl+-`
 /// and `ctrl++` or `ctrl+=`, `cmd+d` (select next) is `ctrl+g`, and `cmd+alt+up` and
 /// `cmd+alt+down` (a caret above and below) are `ctrl+shift+up` and `ctrl+shift+down`.

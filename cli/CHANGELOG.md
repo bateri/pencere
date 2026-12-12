@@ -22,6 +22,10 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 - **`lib/kept.lua` of a new project is surer.** A page that could not read what it was left asks again and leaves nothing over it, a value the program could not take is sent again, and one over a million bytes is not sent. A project made before has its own copy of the file.
 
+### Changed
+
+- **A test presses on a US keyboard**: `page:press("cmd+shift+c")` tells the page `C` (a host does, as ⇧ is held with ⌘) and `page:press("?")` holds ⇧, as the keys do there. A page that read `event.key` with ⌘ and ⇧ held reads it upper case now.
+
 ## [0.5.0] - 2026-12-08
 
 ### Changed

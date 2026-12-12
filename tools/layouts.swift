@@ -6,8 +6,8 @@
 // One line for each key code (macOS's own numbering of the keys of the main block, 0 to 50), the
 // character the key types with nothing held, with shift, with option and with option and shift, as
 // hexadecimal code points (`-` where it types none: a dead key waiting for the next one, a control
-// character). The layout is asked as AppKit asks it (`UCKeyTranslate`), with dead keys off, so a key
-// that makes an accent types the accent. Nothing is pressed, and the layout must be one installed
+// character). The layout is asked as AppKit asks it (`UCKeyTranslate`), with dead keys on, so a key
+// that makes an accent types nothing until the next one (`-`). Nothing is pressed, and the layout must be one installed
 // (System Settings > Keyboard > Input Sources).
 import Carbon
 import Foundation
