@@ -46,7 +46,7 @@
 ### Keys and fields
 
 - `key`:
-  - `key`: `"up"`, `"down"`, `"left"`, `"right"`, `"page_up"`, `"page_down"`, `"home"`, `"end"`, `"enter"`, `"escape"`, `"tab"`, `"backspace"`, `"delete"`, `"f1"` to `"f20"`, or the character the key typed ([the two characters of a key](host.md#the-two-characters-of-a-key));
+  - `key`: `"up"`, `"down"`, `"left"`, `"right"`, `"page_up"`, `"page_down"`, `"home"`, `"end"`, `"enter"`, `"escape"`, `"tab"`, `"backspace"`, `"delete"`, `"f1"` to `"f20"`, `"dead"` (a key that types no character with the modifiers held, ⇧3 on a Turkish keyboard: its character is `base`, and `dead` is true), or the character the key typed ([the two characters of a key](host.md#the-two-characters-of-a-key));
   - `base`: for a key that is a character, the character the same key types alone, with no modifier held (`"/"` for the key that types `"?"` with shift on a US keyboard, `"7"` for the Turkish one's; the typed character where the host cannot tell). A page that binds keys writes them as a command's ([Commands](commands.md#the-keys-of-a-command)) and leaves reading the two characters to `keys.matches`;
   - `mods`.
 - `text`: `field` (its name) and `text`, what a field holds now, after the person changed it (not after the page's own `fill`).

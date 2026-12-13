@@ -5,7 +5,7 @@
 //! and run (`make check-heavy`).
 
 use pencere_sandbox::Fault;
-use pencere_view::{AccessibleRole, Font, Measure, Metrics, Mods, Paint, Rect};
+use pencere_view::{AccessibleRole, Font, Key, Measure, Metrics, Mods, Paint, Press, Rect};
 
 use crate::audit::Flaw;
 use crate::headless::{Error, Focus, Headless};
@@ -5552,6 +5552,33 @@ fn a_heading_is_passed_by_every_key_and_chosen_by_no_press() -> Result<(), Error
         assert_eq!(heading.role, AccessibleRole::Group, "{name}");
         assert!(!heading.state.selected, "{name}");
     }
+    Ok(())
+}
+
+/// A key that makes an accent (⇧3 on a Turkish keyboard, the caret) is no key of a list's: not the list's
+/// `3`, which the page named in its `key_map`, and not the page's, which reads `event.key` itself.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_dead_press_is_no_key_of_a_list_whatever_its_key_map_names() -> Result<(), Error> {
+    let mut page =
+        open(&KEYED_LIST.replace("S.state =", "S.map = { [\"3\"] = \"down\" }\nS.state ="))?;
+    page.press("tab")?;
+    page.press("3")?;
+    assert_eq!(log(&page), ["results select how=key key=a"]);
+    // ⇧3 on a Turkish keyboard: the key the list is told is the key `dead`, and it goes nowhere.
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    page.key(Press::new(Key::Dead('3'), shift).with_base('3'))?;
+    assert_eq!(
+        log(&page),
+        ["results select how=key key=a"],
+        "the cursor stays where it is"
+    );
+    // The key that does type a 3 moves it again.
+    page.press("3")?;
+    assert_eq!(log(&page).len(), 2, "{:?}", log(&page));
     Ok(())
 }
 

@@ -324,9 +324,9 @@ fn a_dead_press_is_no_shortcut_for_any_keys() {
     let shown = checked(
         r#"
         -- A key that types nothing with the modifiers held (⌥E on a US keyboard, ⇧3 and ⌥, on a Turkish
-        -- one) is told with `dead`: the system makes an accent of it with the next key.
+        -- one) is told with `dead`, as the key named `dead`: the system makes an accent of it with the next key.
         local function dead_of(base, ...)
-            local event = key_of(base, base, ...)
+            local event = key_of("dead", base, ...)
             event.dead = true
             return event
         end

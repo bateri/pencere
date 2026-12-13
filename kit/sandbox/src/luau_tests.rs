@@ -3182,7 +3182,8 @@ fn a_long_list_in_a_box_that_cannot_hold_one_says_what_is_wrong() {
 
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
-fn a_dead_press_is_told_with_its_character_and_dead_and_no_keys_read_it() {
+fn a_dead_press_is_the_key_named_dead_with_its_character_as_base_and_no_page_reads_it_as_a_character()
+ {
     let mut page = open_script(
         r##"
         local keys = require("@pencere/keys")
@@ -3190,9 +3191,11 @@ fn a_dead_press_is_told_with_its_character_and_dead_and_no_keys_read_it() {
         return {
             render = function() return pencere.text(said) end,
             handle = function(e)
-                if e.type == "key" then
-                    said = tostring(e.key) .. "," .. tostring(e.base) .. "," .. tostring(e.dead) .. ","
-                        .. tostring(keys.matches(e, "3")) .. "," .. tostring(keys.matches(e, "shift+3"))
+                if e.type == "key" or e.type == "key_up" then
+                    -- A page that reads `event.key` itself, as a page of a Turkish keyboard reads a digit.
+                    said = e.type .. " " .. tostring(e.key) .. "," .. tostring(e.base) .. "," .. tostring(e.dead) .. ","
+                        .. tostring(keys.matches(e, "3")) .. "," .. tostring(keys.matches(e, "shift+3")) .. ","
+                        .. tostring(e.key == "3")
                     return true
                 end
             end,
@@ -3209,37 +3212,46 @@ fn a_dead_press_is_told_with_its_character_and_dead_and_no_keys_read_it() {
         assert_eq!(update.closed, None, "{}", failed(&update));
         words(&page.seen.frame.clone().expect("a page").root)
     };
+    let until_said = |page: &mut Open, was: &str| {
+        let mut said = Vec::new();
+        for _ in 0..100 {
+            said = frame(page);
+            if said != [was] {
+                break;
+            }
+        }
+        said
+    };
     assert_eq!(frame(&mut page), ["none"]);
-    // ⇧3 on a Turkish keyboard is a dead key: the character it types alone, `dead`, and no keys.
+    // ⇧3 on a Turkish keyboard is a dead key: the key is named `dead` (no character, as `up` and `enter` are
+    // none), the character it types alone is `base`, and no keys read it.
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
     page.module.event(Event::Input(Input::Key {
         key: Key::Dead('3'),
         base: Some('3'),
-        mods: Mods {
-            shift: true,
-            ..Mods::default()
-        },
+        mods: shift,
     }));
-    let mut said = Vec::new();
-    for _ in 0..100 {
-        said = frame(&mut page);
-        if said != ["none"] {
-            break;
-        }
-    }
-    assert_eq!(said, ["3,3,true,false,false"]);
-    // A key that types is told without it, and read.
+    let said = until_said(&mut page, "none");
+    assert_eq!(said, ["key dead,3,true,false,false,false"]);
+    // And so is the one that goes up.
+    page.module.event(Event::Input(Input::KeyUp {
+        key: Key::Dead('3'),
+        base: Some('3'),
+        mods: shift,
+    }));
+    let said = until_said(&mut page, "key dead,3,true,false,false,false");
+    assert_eq!(said, ["key_up dead,3,true,false,false,false"]);
+    // A key that types is told as it was, with no `dead`, and read.
     page.module.event(Event::Input(Input::Key {
         key: Key::Character('3'),
         base: Some('3'),
         mods: Mods::default(),
     }));
-    for _ in 0..100 {
-        said = frame(&mut page);
-        if said != ["3,3,true,false,false"] {
-            break;
-        }
-    }
-    assert_eq!(said, ["3,3,nil,true,false"]);
+    let said = until_said(&mut page, "key_up dead,3,true,false,false,false");
+    assert_eq!(said, ["key 3,3,nil,true,false,true"]);
 }
 
 #[test]

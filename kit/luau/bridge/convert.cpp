@@ -2245,8 +2245,9 @@ void set_base(lua_State* L, const pencere_view_types_key_press_t& press) {
     }
 }
 
-// A key that types no character with the modifiers held is told with `event.dead`: no shortcut reads it
-// (`keys.matches` says no), and a script that reads `event.key` itself leaves it alone.
+// A key that types no character with the modifiers held is told with `event.dead`, and as the key named
+// "dead" (`push_key`), whose character is `event.base`: no shortcut reads it (`keys.matches` says no), and
+// a script that reads `event.key` itself finds no character there to take for the key it was.
 void set_dead(lua_State* L, const pencere_view_types_key_press_t& press) {
     if (press.key.tag == PENCERE_VIEW_TYPES_KEY_DEAD) {
         lua_pushboolean(L, 1);
@@ -2254,12 +2255,14 @@ void set_dead(lua_State* L, const pencere_view_types_key_press_t& press) {
     }
 }
 
-// The name of a key the page reads, as the script is told it.
+// The name of a key the page reads, as the script is told it. A dead press is the key named "dead", as an
+// arrow is "up": a name that is no character, so that what a script reads from `event.key` (a digit, a
+// map of keys to what they do) never takes it for the key whose character it types alone (`event.base`).
 void push_key(lua_State* L, const pencere_view_types_key_t& key) {
     if (key.tag == PENCERE_VIEW_TYPES_KEY_CHARACTER) {
         push_character(L, key.val.character);
     } else if (key.tag == PENCERE_VIEW_TYPES_KEY_DEAD) {
-        push_character(L, key.val.dead);
+        lua_pushstring(L, "dead");
     } else if (key.tag == PENCERE_VIEW_TYPES_KEY_FUNCTION) {
         char name[8];
         snprintf(name, sizeof name, "f%u", (unsigned)key.val.function);
