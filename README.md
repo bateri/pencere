@@ -37,6 +37,7 @@ Programs made with pencere. Each is one file, and shows a real interface in the 
     <td width="50%" valign="top"><a href="https://github.com/bateri/linearpen"><img src="https://raw.githubusercontent.com/bateri/linearpen/main/docs/list.png" width="100%" alt="linearpen"></a><br><b><a href="https://github.com/bateri/linearpen">linearpen</a></b><br>Your Linear issues in a pane, an issue open beside them, and Claude, Codex or Cursor started on it in the pane next to it.</td>
   </tr>
   <tr>
+    <td width="50%" valign="top"><b><a href="https://github.com/bateri/lspen">lspen</a></b><br>A file browser for the terminal pane: a list, columns, a tree or icons, with git's word on every name and a preview of the file the cursor is on.</td>
     <td width="50%" valign="top"><b>Your own</b><br><code>pencere new</code> starts one, in Lua, TypeScript or Rust: <a href="#a-first-app-in-three-languages">a first app</a>.</td>
   </tr>
 </table>
@@ -50,6 +51,7 @@ curl -fsSL https://raw.githubusercontent.com/bateri/dockerpen/main/install.sh | 
 curl -fsSL https://raw.githubusercontent.com/bateri/sqlpen/main/install.sh | sh
 curl -fsSL https://raw.githubusercontent.com/bateri/pickpen/main/install.sh | sh
 curl -fsSL https://raw.githubusercontent.com/bateri/linearpen/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/bateri/lspen/main/install.sh | sh
 ```
 
 ## A first app, in three languages

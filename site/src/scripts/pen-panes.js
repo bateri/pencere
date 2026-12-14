@@ -15,16 +15,19 @@ import { sqlpen } from "@bateri/mockup/sqlpen/sqlpen.js";
 import { textpen } from "@bateri/mockup/textpen/textpen.js";
 import { pickpen } from "@bateri/mockup/pickpen/pickpen.js";
 import { linearpen } from "@bateri/mockup/linearpen/linearpen.js";
+import { lspen } from "@bateri/mockup/lspen/lspen.js";
 
-const MAKE = { toppen, dockerpen, sqlpen, textpen, pickpen, linearpen };
+const MAKE = { toppen, dockerpen, sqlpen, textpen, pickpen, linearpen, lspen };
 // The state a pen starts in, one of its MOMENTS, where it has one the card is better for than the
 // default: linearpen's default is an issue open over the whole pane, and its card shows the list.
-const MOMENT = { linearpen: "list" };
+// lspen has no default and its card shows its icons, the pictures of a folder, where a list would look like textpen's tree.
+const MOMENT = { linearpen: "list", lspen: "icons" };
 
 // A pane is laid out 800 wide (900 for toppen, below), a pen's middle layout. On a card 470 of that is seen, after a margin
 // at the left and the top that goes with the card's width. toppen's middle layout runs to 900, and at
-// 800 its Memory card has no room for "In use of 16.0 GiB" on one line: it is laid out 900 wide.
-const WIDTH = { toppen: 900 };
+// 800 its Memory card has no room for "In use of 16.0 GiB" on one line: it is laid out 900 wide. lspen lays itself out
+// for its moment's width (1280), not for its pane's: its pane is that wide, and the card sees the places and the first icons.
+const WIDTH = { toppen: 900, lspen: 1280 };
 const PANE = 800,
   SEEN = 470,
   LEFT = 0.075,

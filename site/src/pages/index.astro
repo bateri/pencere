@@ -24,6 +24,7 @@ import "@bateri/mockup/sqlpen/sqlpen.css";
 import "@bateri/mockup/textpen/textpen.css";
 import "@bateri/mockup/pickpen/pickpen.css";
 import "@bateri/mockup/linearpen/linearpen.css";
+import "@bateri/mockup/lspen/lspen.css";
 
 const how = works();
 // What a view can do (src/lib/gallery.js): the ones with a picture of the kit, then the names of the rest.
@@ -54,6 +55,7 @@ const DRAWN: Record<string, { title: string; place?: string }> = {
   sqlpen: { title: "" },
   pickpen: { title: "Pick" },
   linearpen: { title: "Linear" },
+  lspen: { title: "" },
 };
 const made = pens();
 const shown = made.pens.map((pen) => {
@@ -1100,9 +1102,21 @@ const ICONS = {
   .lp__pens > li:nth-child(4n) {
     border-right: 0;
   }
+  /* "Your own" takes what the programs leave of the last row: its place in the list says how much. In two
+     cells or more its plus is beside its words; in one it is a card like a program's, the plus where the
+     pane would be. */
   .lp__own {
     grid-column: span 2;
     border-right: 0 !important;
+  }
+  .lp__own:nth-child(4n + 1) {
+    grid-column: 1 / -1;
+  }
+  .lp__own:nth-child(4n + 2) {
+    grid-column: span 3;
+  }
+  .lp__own:nth-child(4n) {
+    grid-column: span 1;
   }
   .lp__pen {
     display: flex;
@@ -1170,6 +1184,18 @@ const ICONS = {
     aspect-ratio: auto;
     background: none;
     border-right: 1px solid var(--warm-rule);
+  }
+  .lp__own:nth-child(4n) .lp__pen {
+    display: flex;
+    flex-direction: column;
+  }
+  .lp__own:nth-child(4n) .lp__shot--own {
+    aspect-ratio: 4 / 3;
+    border-right: 0;
+  }
+  .lp__own:nth-child(4n) .lp__pen > b,
+  .lp__own:nth-child(4n) .lp__say {
+    align-self: auto;
   }
   .lp__shot--own > i {
     display: grid;
@@ -1508,6 +1534,28 @@ const ICONS = {
     }
     .lp__pens > li.lp__own {
       border-bottom: 0;
+    }
+    /* Two to a row: "Your own" is a row of its own, or the card beside the last program. */
+    .lp__pens > li:nth-last-child(2):nth-child(odd) {
+      border-bottom: 0;
+    }
+    .lp__own:nth-child(n) {
+      grid-column: 1 / -1;
+    }
+    .lp__own:nth-child(2n) {
+      grid-column: span 1;
+    }
+    .lp__own:nth-child(2n) .lp__pen {
+      display: flex;
+      flex-direction: column;
+    }
+    .lp__own:nth-child(2n) .lp__shot--own {
+      aspect-ratio: 4 / 3;
+      border-right: 0;
+    }
+    .lp__own:nth-child(2n) .lp__pen > b,
+    .lp__own:nth-child(2n) .lp__say {
+      align-self: auto;
     }
     .lp__pen > b {
       margin: 14px 14px 0;

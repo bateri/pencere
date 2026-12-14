@@ -37,6 +37,7 @@ body.home {
   --term-mark-textpen: #f0b25a;
   --term-mark-linearpen: #c586c0;
   --term-mark-sqlpen: #7a9cc6;
+  --term-mark-lspen: #f48f7f;
 }
 .home a {
   color: inherit;
@@ -133,6 +134,7 @@ body.home {
   --bt-dockerpen: var(--term-mark-dockerpen);
   --bt-textpen: var(--term-mark-textpen);
   --pp-linearpen: var(--term-mark-linearpen);
+  --pp-lspen: var(--term-mark-lspen);
   --bt-ansi4: var(--term-mark-sqlpen);
   position: relative;
   display: flex;
