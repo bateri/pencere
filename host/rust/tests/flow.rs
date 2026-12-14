@@ -1376,6 +1376,63 @@ fn a_restart_while_a_view_runs_closes_it_at_once_without_telling_the_program_it_
     assert!(rig.take().0.is_empty());
 }
 
+#[test]
+fn an_open_the_terminal_refuses_is_told_to_the_terminal_as_a_view_that_did_not_start() {
+    // A program offered its view again opens it from a pane that is not on the alternate screen
+    // (the terminal that restored the screen did not know the program had moved to it).
+    let mut rig = Rig::new();
+    rig.hello();
+    rig.take();
+    rig.host.restart();
+    rig.take();
+    rig.host.observe(Observed {
+        alternate_screen: Some(false),
+        ..Observed::default()
+    });
+    rig.json("open", &open_web(TOKENS[1], None, json!({})));
+    let (wrote, acted) = rig.take();
+    assert_eq!(refusal(&wrote), "screen");
+    assert!(acted.is_empty(), "{acted:?}");
+    let refused = Ending {
+        why: Ended::Failed {
+            code: "screen",
+            words: None,
+        },
+        ran: false,
+    };
+    assert_eq!(
+        refused.to_string(),
+        "the view did not start: it failed (screen)"
+    );
+    assert_eq!(rig.take_ended(), vec![refused]);
+    assert_eq!(rig.host.state(), State::Idle);
+    // The offer ended with the open: the wait for it has nothing more to say.
+    rig.host.timed_out();
+    assert!(rig.take_ended().is_empty());
+
+    // An open with another token is anybody's: it is refused, and the terminal is told nothing.
+    let mut rig = Rig::new();
+    rig.hello();
+    rig.take();
+    rig.json("open", &open_web(TOKENS[1], None, json!({})));
+    let (wrote, acted) = rig.take();
+    assert_eq!(refusal(&wrote), "token");
+    assert!(acted.is_empty(), "{acted:?}");
+    assert!(rig.take_ended().is_empty());
+
+    // One that finds a view under way leaves it as it is, and says nothing of an end either.
+    let mut rig = Rig::new();
+    rig.up_web(None);
+    let token = rig.hello();
+    rig.take();
+    rig.json("open", &open_web(&token, None, json!({})));
+    let (wrote, acted) = rig.take();
+    assert_eq!(refusal(&wrote), "busy");
+    assert!(acted.is_empty(), "{acted:?}");
+    assert!(rig.take_ended().is_empty());
+    assert_eq!(rig.host.state(), State::Open);
+}
+
 // ---- what the host writes -----------------------------------------------------------------------
 
 #[test]

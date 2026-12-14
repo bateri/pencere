@@ -7,6 +7,10 @@ under this name) are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **A terminal is told when it refuses an `open`.** An `open` that carries the token the terminal gave and is refused before a view runs (`screen`, `manifest`, `limit`, `unsupported`, `policy`) is an `Action::Ended` too: `Ended::Failed` with the refusal's code and `ran` false, as an open that ends for its files already was. A terminal that offered a restart learns from it that the program will not open its view again. An `open` with another token, and one that finds a view under way, tell the terminal nothing, as before.
+
 ### Added
 
 - **`Session::offer_here`, `here_token`, `here_said`, `offer_lend`, `grant_lend`, `forget_lend`, `grant_carried` and `Action::Lent`**: the terminal tells the programs of its views apart by machine (the proof is the programs', §4.11), asks a program for the path of what the person carried (`lend` and `lent`, §8.13) and reads a file carried from another view by its handle (`Action::ReadFile::carried` and `Action::StageFile::carried`).

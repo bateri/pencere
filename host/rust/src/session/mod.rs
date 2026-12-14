@@ -684,8 +684,9 @@ pub enum Ended {
     Dismissed,
     /// The terminal starts the view again (§10.7): the program is offered it.
     Restarted,
-    /// The view failed, or its open did, with this code (`view`, `timeout`, `refused`…) and the
-    /// words of the failure, where it has them (§10.6). This is what the program is told.
+    /// The view failed, or its open did, with this code (`view`, `timeout`, or the code an open
+    /// was refused with: `screen`, `manifest`…) and the words of the failure, where it has them
+    /// (§10.6). This is what the program is told.
     Failed {
         /// The code of the `closed`.
         code: &'static str,
@@ -1363,6 +1364,22 @@ impl<S: Store, E: Entropy> Session<S, E> {
         );
     }
 
+    /// Refuses an `open` that carried the outstanding token while no view was opening or open:
+    /// the program is told `closed`, as for any refusal, and so is the terminal, as the end of a
+    /// view that did not start ([`Ended::Failed`] with the refusal's code). The token is spent,
+    /// so this is the last the terminal hears of that open, and of a restart it offered: without
+    /// the word it would go on believing the program has, or may yet open, its view.
+    ///
+    /// Not for an `open` with a wrong token, which anyone who can write the stream can send, nor
+    /// for one that finds a view under way, which goes on.
+    fn turn_down(&mut self, open: u32, code: &'static str) {
+        self.refuse(open, code);
+        self.actions.push(Action::Ended(Ending {
+            why: Ended::Failed { code, words: None },
+            ran: false,
+        }));
+    }
+
     fn on_open(&mut self, message: &Message) {
         if self.ended {
             self.ignored();
@@ -1403,11 +1420,11 @@ impl<S: Store, E: Entropy> Session<S, E> {
             return;
         }
         if self.observed.alternate_screen == Some(false) {
-            self.refuse(message.id, "screen");
+            self.turn_down(message.id, "screen");
             return;
         }
         let Some(body) = crate::json::from_object::<OpenBody>(&message.payload) else {
-            self.refuse(message.id, "manifest");
+            self.turn_down(message.id, "manifest");
             return;
         };
         let takes = body.takes();
@@ -1416,13 +1433,13 @@ impl<S: Store, E: Entropy> Session<S, E> {
         let (Some(view), Some(version), Some(raw)) =
             (body.view.as_deref(), body.version.as_deref(), body.bundle)
         else {
-            self.refuse(message.id, "manifest");
+            self.turn_down(message.id, "manifest");
             return;
         };
         // What is malformed comes first, all of it, and then what is too big (§6.4 puts
         // `manifest` before `limit`): an `open` that is both is refused as malformed.
         let Ok(bundle) = Manifest::shape(raw) else {
-            self.refuse(message.id, "manifest");
+            self.turn_down(message.id, "manifest");
             return;
         };
         // A name that is not in the table of kinds is not one the `welcome` offered: it is
@@ -1433,7 +1450,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
             // The bundle has to be of the kind the program says: the entry of a page is an HTML
             // document, and that of a view the terminal draws itself is its script.
             if entry.is_none_or(|entry| entry.media_type != kind.entry_type()) {
-                self.refuse(message.id, "manifest");
+                self.turn_down(message.id, "manifest");
                 return;
             }
         }
@@ -1448,7 +1465,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
                     None
                 }
                 Err(AccessError::Malformed) => {
-                    self.refuse(message.id, "manifest");
+                    self.turn_down(message.id, "manifest");
                     return;
                 }
             },
@@ -1459,7 +1476,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
             || (kind.is_some_and(ViewKind::is_native)
                 && entry.is_some_and(|entry| entry.size > self.config.native_entry_limit))
         {
-            self.refuse(message.id, "limit");
+            self.turn_down(message.id, "limit");
             return;
         }
         let kind = match kind {
@@ -1471,12 +1488,12 @@ impl<S: Store, E: Entropy> Session<S, E> {
                 kind
             }
             _ => {
-                self.refuse(message.id, "unsupported");
+                self.turn_down(message.id, "unsupported");
                 return;
             }
         };
         if !self.allow_opens {
-            self.refuse(message.id, "policy");
+            self.turn_down(message.id, "policy");
             return;
         }
         let missing = bundle.missing(|digest| self.store.contains(digest));
