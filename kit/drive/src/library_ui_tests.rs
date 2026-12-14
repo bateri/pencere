@@ -1151,6 +1151,7 @@ fn a_dialog_is_answered_by_a_button_by_enter_and_by_giving_up() -> Result<(), Er
     page.click("open")?;
     page.step()?;
     assert_eq!(keys_at(&page), "keys at unsaved/action/save in page");
+    page.advance(0.5)?;
     page.press("enter")?;
     page.step()?;
     assert_eq!(log(&page), ["open press", "unsaved answer key=save"]);
@@ -1278,6 +1279,7 @@ fn a_dialog_with_an_input_answers_with_what_is_typed() -> Result<(), Error> {
     );
     assert_eq!(page.field("unsaved/input/field"), Some("a.lua"));
     page.type_text("x")?;
+    page.advance(0.5)?;
     page.press("enter")?;
     assert_eq!(
         log(&page).last().map(String::as_str),
@@ -6816,16 +6818,30 @@ fn a_list_whose_rows_are_read_as_they_are_shown_counts_its_places_as_they_are() 
 
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
-fn enter_in_a_dialog_does_the_button_that_has_the_keyboard_and_the_primary_one_from_anywhere_else()
+fn enter_in_a_dialog_is_the_primary_actions_whatever_button_has_the_keyboard_and_space_does_the_button()
 -> Result<(), Error> {
     let mut page = open(DIALOG)?;
     page.click("open")?;
     page.step()?;
+    page.advance(0.5)?;
     assert_eq!(keys_at(&page), "keys at unsaved/action/save in page");
-    // Tab goes to the other button, and enter does that one, as a button does anywhere.
+    // Tab goes to the other button (a `danger` one), and enter still does the primary action: a
+    // danger action is not done by enter.
     page.press("tab")?;
     assert_eq!(keys_at(&page), "keys at unsaved/action/drop in page");
     page.press("enter")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("unsaved answer key=save"),
+        "{:?}",
+        log(&page)
+    );
+    // The space bar does the button that has the keyboard, the `danger` one too.
+    page.click("open")?;
+    page.step()?;
+    page.advance(0.5)?;
+    page.press("tab")?;
+    page.press("space")?;
     assert_eq!(
         log(&page).last().map(String::as_str),
         Some("unsaved answer key=drop"),
@@ -6835,6 +6851,7 @@ fn enter_in_a_dialog_does_the_button_that_has_the_keyboard_and_the_primary_one_f
     // In the card, off every button, enter is the primary action's.
     page.click("open")?;
     page.step()?;
+    page.advance(0.5)?;
     page.click("unsaved/card")?;
     page.press("enter")?;
     assert_eq!(
@@ -6842,6 +6859,111 @@ fn enter_in_a_dialog_does_the_button_that_has_the_keyboard_and_the_primary_one_f
         Some("unsaved answer key=save"),
         "{:?}",
         log(&page)
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_danger_primary_action_is_not_done_by_enter_and_is_by_a_click_or_the_space_bar()
+-> Result<(), Error> {
+    let danger = DIALOG.replace(
+        r#"{ key = "save", title = "Save", primary = true }"#,
+        r#"{ key = "save", title = "Delete", primary = true, danger = true }"#,
+    );
+    let mut page = open(&danger)?;
+    page.click("open")?;
+    page.step()?;
+    page.advance(0.5)?;
+    page.press("enter")?;
+    assert_eq!(
+        log(&page),
+        ["open press"],
+        "enter does not do a danger action"
+    );
+    assert!(page.says("Delete"), "the dialog is still there");
+    page.press("space")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("unsaved answer key=save"),
+        "the button that has the keyboard, by the space bar: {:?}",
+        log(&page)
+    );
+    page.click("open")?;
+    page.step()?;
+    page.click("unsaved/action/save")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("unsaved answer key=save")
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn no_key_answers_a_dialog_in_its_guard_and_a_click_does_and_the_guard_is_the_pages_to_set()
+-> Result<(), Error> {
+    let mut page = open(DIALOG)?;
+    page.click("open")?;
+    page.step()?;
+    // The question has just come: what the person pressed for what was there before it is no answer.
+    page.press("enter")?;
+    page.press("space")?;
+    assert_eq!(log(&page), ["open press"], "{:?}", log(&page));
+    assert!(page.says("Don't Save"), "the dialog stays");
+    page.advance(0.3)?;
+    page.press("enter")?;
+    assert_eq!(log(&page), ["open press"], "still within the guard");
+    page.advance(0.2)?;
+    page.press("enter")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("unsaved answer key=save"),
+        "{:?}",
+        log(&page)
+    );
+    // A click is the person's own aim at a button, and is no part of the guard.
+    page.click("open")?;
+    page.step()?;
+    page.click("unsaved/action/drop")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("unsaved answer key=drop")
+    );
+    // The page says another guard: none, and a longer one.
+    let none = DIALOG.replace(
+        "title = \"Save changes to a.lua?\",",
+        "title = \"Save changes to a.lua?\", guard = 0,",
+    );
+    let mut page = open(&none)?;
+    page.click("open")?;
+    page.step()?;
+    page.press("enter")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("unsaved answer key=save"),
+        "no guard: {:?}",
+        log(&page)
+    );
+    let long = DIALOG.replace(
+        "title = \"Save changes to a.lua?\",",
+        "title = \"Save changes to a.lua?\", guard = 2,",
+    );
+    let mut page = open(&long)?;
+    page.click("open")?;
+    page.step()?;
+    page.advance(1.0)?;
+    page.press("enter")?;
+    assert_eq!(
+        log(&page),
+        ["open press"],
+        "a guard of two seconds is not over at one"
+    );
+    page.advance(1.5)?;
+    page.press("enter")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("unsaved answer key=save")
     );
     Ok(())
 }
@@ -7582,7 +7704,7 @@ end
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
 fn an_action_of_a_dialog_is_done_by_its_keys_and_says_them_in_its_tip() -> Result<(), Error> {
     let mut page = open(DIALOG_KEYS)?;
-    page.advance(0.3)?;
+    page.advance(0.5)?;
     page.press("d")?;
     page.press("cmd+s")?;
     assert_eq!(log(&page), ["ask answer key=drop", "ask answer key=save"]);
@@ -7602,7 +7724,7 @@ fn an_action_of_a_dialog_is_done_by_its_keys_and_says_them_in_its_tip() -> Resul
 fn a_letter_that_is_the_keys_of_an_action_is_typing_where_a_field_of_the_dialog_has_the_keyboard()
 -> Result<(), Error> {
     let mut page = open(&DIALOG_KEYS.replace("S.named = false", "S.named = true"))?;
-    page.advance(0.3)?;
+    page.advance(0.5)?;
     assert_eq!(
         page.focus(),
         Focus::Field(pencere_view::Id::named("ask/input/field"))

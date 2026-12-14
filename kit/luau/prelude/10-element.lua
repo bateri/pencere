@@ -1231,6 +1231,12 @@ local HAS = {
 	["element.carry_files"] = true,
 	-- A folder among them: `{ name =, folder = true }`, which the application takes as a folder.
 	["element.carry_folders"] = true,
+	-- A pane of the application may ask where the carried files are, to move them by their paths when
+	-- its program is on the same machine: `carry({ lends = true })`, and the `lending` event.
+	["element.carry_lends"] = true,
+	-- The pasteboard takes files by name (`copy = { id =, files =, cut = }`) and a page asks for the paste
+	-- (`paste = true`, `{ move = true }`), which comes back as `files` (`source` "paste" or "pane").
+	["reply.copy_files"] = true,
 	-- What an editor took after the first kit, as `editor.<option>`: a zone that is as tall as `rows`
 	-- of the editor's rows (`{ zone = name, rows = 3 }`), and the row's height in `scroll_extent`.
 	["editor.zone_rows"] = true,
@@ -1276,7 +1282,7 @@ local HAS = {
 	-- and `options`, the `keys` of a dialog's action, an input's `description`, the `inset` of toasts and a
 	-- split's `drawer_width`.
 	["ui.status.shrink"] = true, ["ui.status.group"] = true, ["ui.find_bar.source"] = true,
-	["ui.find_bar.options"] = true, ["ui.dialog.keys"] = true, ["ui.input.description"] = true,
+	["ui.find_bar.options"] = true, ["ui.dialog.keys"] = true, ["ui.dialog.guard"] = true, ["ui.input.description"] = true,
 	["ui.toasts.inset"] = true, ["ui.split.drawer_width"] = true,
 	-- The components that came after the first kit, as a page asks for them before it draws one: a spinner
 	-- and a bar of progress.
@@ -1703,7 +1709,10 @@ end
 -- it is also files for the applications that take files: by name and never by path, which the host
 -- never reads; the text or the path still goes to a terminal pane. An entry that is
 -- `{ name =, folder = true }` (`pencere.has("element.carry_folders")`) is a folder: the application
--- takes it as one, and what is in it is whatever the program writes when it is asked. Such an
+-- takes it as one, and what is in it is whatever the program writes when it is asked. With
+-- `lends = true` (`pencere.has("element.carry_lends")`) a pane of this application the files are let go
+-- on may also ask where they are (`lending`, with the handle the program answers `files.lend` with), to
+-- move them by their paths when its program is on the same machine. Such an
 -- application asks for each file when the person lets go, and the page is told `delivering` for it
 -- (below `carried`), with the handle of a place to write it to, which it passes on to its program,
 -- and with `entry`, the file as the page said it when the drag began. The
@@ -1716,9 +1725,12 @@ function Element:carry(spec)
 		refuse("carry takes { text = | path =, url =, files = }, not a " .. type(spec))
 	end
 	for key in pairs(spec) do
-		if key ~= "text" and key ~= "path" and key ~= "url" and key ~= "files" then
-			refuse("carry has no " .. tostring(key) .. " (text, path, url, files)")
+		if key ~= "text" and key ~= "path" and key ~= "url" and key ~= "files" and key ~= "lends" then
+			refuse("carry has no " .. tostring(key) .. " (text, path, url, files, lends)")
 		end
+	end
+	if spec.lends ~= nil and type(spec.lends) ~= "boolean" then
+		refuse("the lends of a carry is true or false, not a " .. type(spec.lends))
 	end
 	if (spec.text ~= nil) == (spec.path ~= nil) then
 		refuse("carry says its text or its path, one of them")
@@ -1736,7 +1748,7 @@ function Element:carry(spec)
 	if spec.files ~= nil then
 		files = carriable_files(spec.files)
 	end
-	self.meta.carry = { text = spec.text, path = spec.path, url = spec.url, files = files }
+	self.meta.carry = { text = spec.text, path = spec.path, url = spec.url, files = files, lends = spec.lends == true }
 	return self
 end
 

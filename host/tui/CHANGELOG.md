@@ -51,6 +51,7 @@ All notable changes to the `pencere-tui` crate are recorded here. The format fol
 
 ### Changed
 
+- **A paste is not asked of it**: a terminal host has no pasteboard of files and no other pane, so a `paste` panel is passed over.
 - **Keys are told to the page as a `Press`** with no `base`: a terminal does not say which key a character came from.
 - **A text field is a row of cells high** whatever size its text says, as the terminal draws it, and its words stand on that row's baseline.
 - **A paint's clip is the rectangle of its `Clip`.** Cells have no round corners, so the corners of a cut are not drawn.

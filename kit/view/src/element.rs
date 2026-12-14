@@ -248,6 +248,10 @@ pub struct Carry {
     /// never reads a path), at most 64. A drag that says none
     /// carries its payload alone.
     pub files: Vec<CarryFile>,
+    /// A pane of the application that takes the files may ask where they are
+    /// ([`crate::Event::Lending`]), to move them by their paths when it knows its program is on the
+    /// same machine.
+    pub lends: bool,
 }
 
 /// A file or a folder a drag out of the view says it is ([`Carry::files`]). The rule of its name
@@ -274,6 +278,7 @@ impl Carry {
             payload: Payload::Text(words.into()),
             url: None,
             files: Vec::new(),
+            lends: false,
         }
     }
 
@@ -283,6 +288,7 @@ impl Carry {
             payload: Payload::Path(path.into()),
             url: None,
             files: Vec::new(),
+            lends: false,
         }
     }
 
@@ -297,6 +303,13 @@ impl Carry {
     #[must_use]
     pub fn files(mut self, files: Vec<CarryFile>) -> Self {
         self.files = files;
+        self
+    }
+
+    /// With a pane of the application allowed to ask where the files are ([`Carry::lends`]).
+    #[must_use]
+    pub fn lends(mut self, lends: bool) -> Self {
+        self.lends = lends;
         self
     }
 

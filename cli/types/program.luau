@@ -728,6 +728,26 @@ function files.send_folder(handle: any, from: string, options: FilesSendFolderOp
 	return nothing
 end
 
+--- Says where, on this machine, the file or folder of a `handle` is, when the terminal asked for it
+--- (its page was told `lending`, `pencere.has("element.carry_lends")`): `path` is absolute. The
+--- terminal hands it, with the mark this makes of what is at the path now, to the view the person
+--- carried it to, if the two programs are on one machine (`files.is_lent` says it for the one that
+--- receives). Nothing is sent when the terminal does not list `lend`.
+--- @yields
+--- @error Failure -- the terminal's own code (`handle`, `invalid`), `ended`, `io` when nothing is at
+--- the path, `unsupported` for a terminal that does not ask for paths
+function files.lend(handle: any, path: string): boolean
+	return false
+end
+
+--- Whether `path` is what the program whose `here` token is `token` lent, with the `mark` it lent
+--- it with: that program reads its pipe on this machine, by this account, and what is at the path
+--- now has the mark. Anything else is a `false`, and the file comes by its bytes (`files.receive`
+--- with the `handle`). It does not wait, and never raises for a path that is not there.
+function files.is_lent(path: string, mark: string, token: string): boolean
+	return false
+end
+
 --- Writes the bytes to the place the person chose in the Save panel, and returns their count once the
 --- terminal has saved them.
 --- @yields

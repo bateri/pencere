@@ -939,6 +939,9 @@ impl UserData for Handle {
                     }
                     item.set("files", files)?;
                 }
+                if carry.carry.lends {
+                    item.set("lends", true)?;
+                }
                 item.set("x", carry.at.x)?;
                 item.set("y", carry.at.y)?;
                 item.set("rect", rect_table(lua, carry.rect)?)?;
@@ -1132,6 +1135,47 @@ impl UserData for Handle {
                 this.act(|page| page.give_files(&name, source, &files))
             },
         );
+        // Files another pane of the application lent (specification §8.13): `{ { name =, size =, path =,
+        // mark =, token =, handle = }, ... }` given on the element named `name`, `move` as the person
+        // moves them (the way the pane that received them was told). A file with no `path` has only the
+        // handle. Nothing is read: the handles are for a program to read, if one is played.
+        methods.add_method(
+            "give_pane_files",
+            |_, this, (name, given, moving): (String, mlua::Table, Option<bool>)| {
+                let mut entries = Vec::new();
+                for (at, item) in given.sequence_values::<mlua::Table>().enumerate() {
+                    let item = item?;
+                    let text = |key: &str| item.get::<Option<String>>(key);
+                    let file_name =
+                        text("name")?.ok_or_else(|| words("give_pane_files: a file has a name"))?;
+                    entries.push(pencere_view::FileEntry {
+                        handle: Some(text("handle")?.unwrap_or_else(|| format!("{:032x}", at + 1))),
+                        size: item.get::<Option<u64>>("size")?.unwrap_or(0),
+                        media_type: "application/octet-stream".to_owned(),
+                        name: file_name,
+                        path: text("path")?,
+                        folder: item.get::<Option<bool>>("folder")?.unwrap_or(false),
+                        mark: text("mark")?,
+                        token: text("token")?,
+                    });
+                }
+                this.act(|page| {
+                    page.give_entries(
+                        &name,
+                        pencere_view::FileSource::Pane,
+                        entries,
+                        moving.unwrap_or(false),
+                    )
+                })
+            },
+        );
+        // A pane of the application asks where the `index`th (from 1) of the files the `carry`th drag
+        // out of the view said (the last by default) is: the page is told `lending`, and the handle is
+        // given.
+        methods.add_method("lend", |_, this, (index, carry): (f64, Option<f64>)| {
+            let (carry, index) = carried_place(this, carry, index, "lend")?;
+            this.act(|page| page.lend(carry, index))
+        });
         methods.add_method(
             "drag_files_over",
             |_, this, (name, count): (String, f64)| {
@@ -1158,6 +1202,10 @@ impl UserData for Handle {
                     table.set("kind", "save")?;
                     table.set("name", name)?;
                     table.set("type", media_type)?;
+                }
+                pencere_view::Panel::Paste { moving } => {
+                    table.set("kind", "paste")?;
+                    table.set("move", moving)?;
                 }
             }
             Ok(Value::Table(table))

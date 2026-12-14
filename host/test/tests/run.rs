@@ -1839,6 +1839,70 @@ end)
 
 #[test]
 #[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_test_plays_a_pane_that_asks_where_a_carried_file_is_and_one_that_is_given_what_another_lent() {
+    let app = App::template("deliver");
+    app.write(
+        "src/view/page.lua",
+        r#"local heard = {}
+local function say(words)
+	table.insert(heard, words)
+end
+return {
+	render = function()
+		local page = pencere.div():size_full():col()
+			:child(pencere.div():id("card"):size(100, 50):carry({
+				text = "a.txt",
+				lends = true,
+				files = { { name = "a.txt", size = 5, type = "text/plain" } },
+			}))
+			:child(pencere.div():id("here"):drop_target("here"):size(100, 50))
+		for _, words in ipairs(heard) do
+			page:child(pencere.text(words))
+		end
+		return page
+	end,
+	handle = function(e)
+		if e.type == "lending" then
+			say("lending " .. e.index .. " " .. e.handle .. " " .. tostring(e.entry and e.entry.name))
+		elseif e.type == "files" then
+			local file = e.files[1]
+			say("files " .. e.source .. " " .. tostring(e.move) .. " " .. file.name .. " " .. tostring(file.path) .. " " .. tostring(file.mark))
+		elseif e.type == "key" and e.mods.command and e.key == "v" then
+			return { paste = { move = true } }
+		end
+		return true
+	end,
+}
+"#,
+    );
+    app.write(
+        "test/page_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("a pane asks where a file is, and another is given what was lent", function()
+	local page = test.open()
+	page:get_by_id("card"):drag_out(300, 200)
+	expect(page:carries()[1].lends):to_be(true)
+	page:finish_carry(true)
+	local handle = page:lend(1)
+	expect(#handle):to_equal(32)
+	expect(page):to_say("lending 1 " .. handle .. " a.txt")
+	page:get_by_id("here"):give_pane_files({ { name = "a.txt", path = "/tmp/a.txt", mark = "1:2:f", token = string.rep("a", 32) } }, { move = true })
+	expect(page):to_say("files pane true a.txt /tmp/a.txt 1:2:f")
+	page:get_by_id("here"):give_pane_files({ { name = "a.txt" } })
+	expect(page):to_say("files pane false a.txt nil nil")
+	page:press("cmd+v")
+	expect(page:panel()):to_equal({ kind = "paste", move = true })
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
 fn a_test_lets_a_folder_the_page_carries_be_written_by_the_program_as_a_tree_in_the_place_the_host_made()
  {
     let app = App::template("deliver");

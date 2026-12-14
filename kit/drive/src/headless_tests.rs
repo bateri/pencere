@@ -11,8 +11,8 @@ use pencere_editor::UNDO_PAUSE;
 use pencere_sandbox::Fault;
 use pencere_view::edit::EditCommand;
 use pencere_view::{
-    Button, Carry, Cursor, Event, Font, Id, Input, Key, Measure, MenuEntry, Metrics, Mods, Paint,
-    Point, Rect, Reply, Size, div,
+    Button, Carry, Cursor, Event, FileSource, Font, Id, Input, Key, Measure, MenuEntry, Metrics,
+    Mods, Paint, Panel, Point, Rect, Reply, Size, div,
 };
 use serde_json::json;
 
@@ -1750,6 +1750,162 @@ fn an_application_that_takes_the_files_of_a_drag_out_is_given_a_place_for_each_b
             "{carry} {index}"
         );
     }
+    Ok(())
+}
+
+/// A page that carries files a pane may ask for, copies files and asks for a paste, and says what it
+/// was told.
+const LENDERS: &str = r#"
+local last = "-"
+local round = 1
+return {
+    render = function()
+        local files = round == 1 and { { name = "first.txt", size = 1 } } or { { name = "second.txt", size = 2 } }
+        return pencere.div():row()
+            :child(pencere.div():id("tab"):size(60, 30):carry({ text = "hello", files = files, lends = true }))
+            :child(pencere.div():id("target"):drop_target("target"):size(60, 30))
+            :child(pencere.text(last))
+    end,
+    handle = function(event)
+        if event.type == "lending" then
+            last = "lending " .. event.index .. " " .. event.drag .. " " .. event.handle .. " | " .. tostring(event.entry and event.entry.name)
+        elseif event.type == "delivering" then
+            last = "delivering " .. event.drag .. " " .. tostring(event.pane) .. " | " .. tostring(event.entry and event.entry.name)
+        elseif event.type == "files" then
+            local file = event.files[1]
+            last = "files " .. event.source .. " " .. tostring(event.move) .. " " .. file.name .. " " .. tostring(file.path)
+                .. " " .. tostring(file.mark) .. " " .. tostring(file.token) .. " " .. tostring(file.handle)
+        elseif event.type == "carried" then
+            round = 2
+
+        elseif event.type == "key" and (event.key == "c" or event.key == "x") and event.mods.command then
+            return { copy = { id = "list", cut = event.key == "x", files = { { name = "copied.txt", size = 4 } } } }
+        elseif event.type == "key" and string.lower(event.key) == "v" and event.mods.command then
+            return { paste = { move = event.mods.shift } }
+        end
+        return true
+    end,
+}
+"#;
+
+/// A pane of the application asks where a carried file is (`lending`), the page is told which drag
+/// and which file, even when it carried other files in a later drag of the same element, and the
+/// host gives the page of the other pane what the program lent, or the handle alone.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_pane_asks_where_a_carried_file_is_by_the_drag_and_what_it_is_given_has_a_path_and_a_mark()
+-> Result<(), Error> {
+    let mut source = Headless::script(LENDERS).open()?;
+    source.drag_out("tab", Point::new(500.0, 300.0))?;
+    assert!(source.carries()[0].carry.lends, "the page said it lends");
+    source.finish_carry(true)?;
+    // The element says other files in a later drag; the first drag's asks are still of the first.
+    source.drag_out("tab", Point::new(520.0, 320.0))?;
+    source.finish_carry(true)?;
+    let (first, second) = (source.carries()[0].drag, source.carries()[1].drag);
+    assert_ne!(first, second);
+    let handle = source.lend(0, 0)?;
+    assert_eq!(handle.len(), 32);
+    assert_eq!(
+        source.words().last().map(ToString::to_string),
+        Some(format!("lending 1 {first} {handle} | first.txt"))
+    );
+    let handle = source.lend(1, 0)?;
+    assert_eq!(
+        source.words().last().map(ToString::to_string),
+        Some(format!("lending 1 {second} {handle} | second.txt"))
+    );
+    // A pane that asks to be given the file: a delivery to a pane is not told as another application's.
+    source.deliver(0, 0, &std::env::temp_dir())?;
+    assert!(
+        source
+            .words()
+            .last()
+            .is_some_and(|words| words.starts_with(&format!("delivering {first} false"))),
+        "{:?}",
+        source.words()
+    );
+
+    // The pane the files are let go on: on this machine it is given the path, the mark and whose they
+    // are, and the person's way (`moving`); on another, the handle only.
+    let mut target = Headless::script(LENDERS).open()?;
+    let entry = |path: Option<&str>, mark: Option<&str>| pencere_view::FileEntry {
+        handle: Some("ab".repeat(16)),
+        name: "first.txt".to_owned(),
+        size: 1,
+        media_type: "text/plain".to_owned(),
+        path: path.map(str::to_owned),
+        folder: false,
+        mark: mark.map(str::to_owned),
+        token: mark.map(|_| "cd".repeat(16)),
+    };
+    target.give_entries(
+        "target",
+        FileSource::Pane,
+        vec![entry(Some("/tmp/first.txt"), Some("1:2:f"))],
+        true,
+    )?;
+    assert_eq!(
+        target.words().last().map(ToString::to_string),
+        Some(format!(
+            "files pane true first.txt /tmp/first.txt 1:2:f {} {}",
+            "cd".repeat(16),
+            "ab".repeat(16)
+        ))
+    );
+    target.give_entries("target", FileSource::Pane, vec![entry(None, None)], false)?;
+    assert_eq!(
+        target.words().last().map(ToString::to_string),
+        Some(format!(
+            "files pane false first.txt nil nil nil {}",
+            "ab".repeat(16)
+        ))
+    );
+    Ok(())
+}
+
+/// What a page copies is asked for as a drag's files are (by the drag's number, and by its name),
+/// and a paste is a panel the page asks for on the person's key.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn files_a_page_copies_are_asked_for_by_their_copy_and_a_paste_is_a_panel_on_a_key()
+-> Result<(), Error> {
+    let mut page = Headless::script(LENDERS).open()?;
+    page.press("cmd+x")?;
+    let [copy] = page.copied_files() else {
+        panic!("one copy: {:?}", page.copied_files());
+    };
+    assert!(copy.cut);
+    assert_eq!(copy.files[0].name, "copied.txt");
+    assert_ne!(copy.drag, 0);
+    let drag = copy.drag;
+    // A copy is not a cut, and a key that is not the system's copy or cut is not the person's word for
+    // the pasteboard.
+    page.press("cmd+shift+c")?;
+    assert_eq!(page.copied_files().len(), 1);
+    page.press("cmd+c")?;
+    assert!(!page.copied_files()[1].cut);
+    assert_ne!(page.copied_files()[1].drag, drag);
+    let handle = page.lend_copied(0, 0)?;
+    assert_eq!(
+        page.words().last().map(ToString::to_string),
+        Some(format!("lending 1 {drag} {handle} | copied.txt"))
+    );
+    page.give_up_copied(1, 0)?;
+    assert!(
+        page.words()
+            .last()
+            .is_some_and(|words| words.starts_with("delivering")),
+        "{:?}",
+        page.words()
+    );
+    assert!(matches!(
+        page.lend_copied(5, 0),
+        Err(Error::NoCarriedFile { .. })
+    ));
+    // The paste is a panel, as the Open panel is, asked for in the reply to the person's key.
+    page.press("cmd+v")?;
+    assert_eq!(page.panel(), Some(&Panel::Paste { moving: false }));
     Ok(())
 }
 

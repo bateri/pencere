@@ -185,6 +185,26 @@ function core.component(name, spec)
 	end
 end
 
+-- The time (on the clock of `render`) a thing named `key` was first drawn in the run of renders it
+-- has been drawn in without a gap: what a component that waits before it answers (a dialog's guard)
+-- counts from. A render that does not draw it forgets it, so the next time it is drawn is a new first.
+function Ctx:first_drawn(key)
+	local name = "\0drawn\0" .. key
+	local kept = self.memory[name]
+	if kept == nil then
+		kept = { name = "drawn", at = self.now }
+		self.memory[name] = kept
+	end
+	kept.seen = true
+	return kept.at
+end
+
+-- When `first_drawn` said the thing named `key` was first drawn, or nil where it is not on the page.
+function Ctx:drawn_at(key)
+	local kept = self.memory["\0drawn\0" .. key]
+	return kept and kept.at
+end
+
 function Ctx:_mount(name, spec, id, props)
 	local state = props.state
 	if spec.state then

@@ -1930,6 +1930,8 @@ void flatten(lua_State* L, int element, Flat& flat, int depth) {
                 lua_pop(L, 1);
             }
             if (!said) luaL_error(L, "a carry says its text or its path");
+            // A pane of the application may ask where the files are (`lending`).
+            out.val.lends = flag(L, carry, "lends");
             get(L, carry, "url");
             if (lua_type(L, -1) == LUA_TSTRING) {
                 size_t length = 0;
@@ -2453,8 +2455,9 @@ void push_event(lua_State* L, const pencere_view_types_event_t& event) {
             if (event.val.reveal.index.is_some) set_number(L, "index", event.val.reveal.index.val);
             break;
         case PENCERE_VIEW_TYPES_EVENT_FILES: {
-            // { type = "files", x =, y =, source = "drop" | "paste" | "pick", files = { { handle =,
-            // name =, size =, type =, path =, kind = "file" | "folder" }, ... }, paths = { ... } }
+            // { type = "files", x =, y =, source = "drop" | "paste" | "pick" | "pane", move =, files =
+            // { { handle =, name =, size =, type =, path =, mark =, token =, kind = "file" | "folder" },
+            // ... }, paths = { ... } }
             const auto& given = event.val.files;
             set_word(L, "type", "files");
             set_number(L, "x", given.at.x);
@@ -2462,7 +2465,10 @@ void push_event(lua_State* L, const pencere_view_types_event_t& event) {
             set_word(L, "source",
                      given.source == PENCERE_VIEW_TYPES_FILE_SOURCE_PASTE  ? "paste"
                      : given.source == PENCERE_VIEW_TYPES_FILE_SOURCE_PICK ? "pick"
+                     : given.source == PENCERE_VIEW_TYPES_FILE_SOURCE_PANE ? "pane"
                                                                            : "drop");
+            lua_pushboolean(L, given.moving ? 1 : 0);
+            lua_setfield(L, -2, "move");
             lua_createtable(L, (int)given.entries.len, 0);
             for (size_t at = 0; at < given.entries.len; at++) {
                 const auto& entry = given.entries.ptr[at];
@@ -2479,6 +2485,14 @@ void push_event(lua_State* L, const pencere_view_types_event_t& event) {
                 if (entry.path.is_some) {
                     lua_pushlstring(L, (const char*)entry.path.val.ptr, entry.path.val.len);
                     lua_setfield(L, -2, "path");
+                }
+                if (entry.mark.is_some) {
+                    lua_pushlstring(L, (const char*)entry.mark.val.ptr, entry.mark.val.len);
+                    lua_setfield(L, -2, "mark");
+                }
+                if (entry.token.is_some) {
+                    lua_pushlstring(L, (const char*)entry.token.val.ptr, entry.token.val.len);
+                    lua_setfield(L, -2, "token");
                 }
                 set_word(L, "kind", entry.folder ? "folder" : "file");
                 lua_rawseti(L, -2, (int)at + 1);
@@ -2561,7 +2575,40 @@ void push_event(lua_State* L, const pencere_view_types_event_t& event) {
                 lua_pushlstring(L, (const char*)place.name.ptr, place.name.len);
                 lua_setfield(L, -2, "name");
             }
+            // Which drag of the element it is, and whether the asker is a pane of this application.
+            set_number(L, "drag", (double)event.val.delivering.drag);
+            lua_pushboolean(L, event.val.delivering.pane ? 1 : 0);
+            lua_setfield(L, -2, "pane");
             break;
+        case PENCERE_VIEW_TYPES_EVENT_LENDING: {
+            // { type = "lending", carry =, index =, entry =, drag =, handle = }: a pane of the
+            // application asks where the `index`th (from 1) of the files the element named `carry`
+            // carried is: the page passes `handle` on to its program, which says the path.
+            const auto& lending = event.val.lending;
+            set_word(L, "type", "lending");
+            push_id(L, lending.carry);
+            lua_setfield(L, -2, "carry");
+            set_number(L, "index", (double)lending.index + 1);
+            set_number(L, "drag", (double)lending.drag);
+            if (lending.entry.is_some) {
+                const auto& entry = lending.entry.val;
+                lua_createtable(L, 0, 4);
+                lua_pushlstring(L, (const char*)entry.name.ptr, entry.name.len);
+                lua_setfield(L, -2, "name");
+                lua_pushnumber(L, (double)entry.size);
+                lua_setfield(L, -2, "size");
+                if (entry.type.is_some) {
+                    lua_pushlstring(L, (const char*)entry.type.val.ptr, entry.type.val.len);
+                    lua_setfield(L, -2, "type");
+                }
+                lua_pushboolean(L, entry.folder ? 1 : 0);
+                lua_setfield(L, -2, "folder");
+                lua_setfield(L, -2, "entry");
+            }
+            lua_pushlstring(L, (const char*)lending.handle.ptr, lending.handle.len);
+            lua_setfield(L, -2, "handle");
+            break;
+        }
         case PENCERE_VIEW_TYPES_EVENT_TEXT:
             set_word(L, "type", "text");
             push_id(L, event.val.text.field);
@@ -4114,12 +4161,78 @@ int reply_call(lua_State* L) {
         luaL_error(L, "browser is a table of the browsers' names and what is asked of each");
     }
     lua_pop(L, 1);
+    // The pasteboard: words (`copy = "text"`), or `copy = { text =, files = { { name =, size =, type =,
+    // folder = }, ... }, id =, cut = }`: the files by name (the page's `id` names them when they are
+    // asked for), a cut or a copy.
     get(L, 1, "copy");
     if (lua_type(L, -1) == LUA_TSTRING) {
         size_t length = 0;
         const char* bytes = lua_tolstring(L, -1, &length);
         out.copy.is_some = true;
         out.copy.val = host_string(bytes, length);
+    } else if (lua_type(L, -1) == LUA_TTABLE) {
+        int copy = lua_gettop(L);
+        get(L, copy, "text");
+        if (lua_type(L, -1) == LUA_TSTRING) {
+            size_t length = 0;
+            const char* bytes = lua_tolstring(L, -1, &length);
+            out.copy.is_some = true;
+            out.copy.val = host_string(bytes, length);
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "copy is words, or { text =, files =, id =, cut = }: the text is a string");
+        }
+        lua_pop(L, 1);
+        get(L, copy, "files");
+        if (lua_type(L, -1) == LUA_TTABLE) {
+            int list = lua_gettop(L);
+            size_t count = (size_t)lua_objlen(L, list);
+            if (count > 64) luaL_error(L, "a copy has more files than it may");
+            get(L, copy, "id");
+            if (lua_isnil(L, -1)) luaL_error(L, "copy of files says the name of them: { id = ..., files = ... }");
+            out.copy_files.is_some = true;
+            out.copy_files.val.id = id_of(L, lua_gettop(L));
+            lua_pop(L, 1);
+            out.copy_files.val.cut = flag(L, copy, "cut");
+            out.copy_files.val.files.len = count;
+            out.copy_files.val.files.ptr = nullptr;
+            if (count > 0) {
+                out.copy_files.val.files.ptr = (pencere_view_types_carried_entry_t*)xmalloc(
+                    count * sizeof(pencere_view_types_carried_entry_t));
+            }
+            for (size_t item = 0; item < count; item++) {
+                lua_rawgeti(L, list, (int)item + 1);
+                if (lua_type(L, -1) != LUA_TTABLE) luaL_error(L, "a file of a copy is { name =, size =, type =, folder = }");
+                int file = lua_gettop(L);
+                pencere_view_types_carried_entry_t made = {};
+                get(L, file, "name");
+                if (lua_type(L, -1) != LUA_TSTRING) luaL_error(L, "a file of a copy has a name");
+                size_t length = 0;
+                const char* bytes = lua_tolstring(L, -1, &length);
+                made.name = host_string(bytes, length);
+                lua_pop(L, 1);
+                get(L, file, "size");
+                if (lua_type(L, -1) == LUA_TNUMBER) {
+                    double size = lua_tonumber(L, -1);
+                    if (size >= 0 && size <= 9007199254740992.0) made.size = (uint64_t)size;
+                }
+                lua_pop(L, 1);
+                get(L, file, "type");
+                if (lua_type(L, -1) == LUA_TSTRING) {
+                    const char* type = lua_tolstring(L, -1, &length);
+                    made.type.is_some = true;
+                    made.type.val = host_string(type, length);
+                }
+                lua_pop(L, 1);
+                made.folder = flag(L, file, "folder");
+                out.copy_files.val.files.ptr[item] = made;
+                lua_pop(L, 1);
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "the files of a copy are a list: { { name =, size =, type =, folder = }, ... }");
+        }
+        lua_pop(L, 1);
+    } else if (!lua_isnil(L, -1)) {
+        luaL_error(L, "copy is words, or { text =, files =, id =, cut = }");
     }
     lua_pop(L, 1);
     // A link to open in the person's browser: the host holds it to the rule of a web page's
@@ -4168,6 +4281,23 @@ int reply_call(lua_State* L) {
         luaL_error(L, "save is the name to propose, or { name =, type = }");
     }
     lua_pop(L, 1);
+    // Paste: what the person last copied comes as `files` (`paste = true`, or `{ move = true }` for a
+    // cut's paste), for the reply to a key or a command the person gave.
+    if (!out.panel.is_some) {
+        get(L, 1, "paste");
+        if (lua_type(L, -1) == LUA_TBOOLEAN || lua_type(L, -1) == LUA_TTABLE) {
+            bool asked = lua_type(L, -1) == LUA_TTABLE || lua_toboolean(L, -1);
+            if (asked) {
+                out.panel.is_some = true;
+                out.panel.val.tag = PENCERE_VIEW_TYPES_PANEL_PASTE;
+                out.panel.val.val.paste.moving =
+                    lua_type(L, -1) == LUA_TTABLE && optional_flag(L, lua_gettop(L), "move").val;
+            }
+        } else if (!lua_isnil(L, -1)) {
+            luaL_error(L, "paste is true, or { move = true }");
+        }
+        lua_pop(L, 1);
+    }
     if (!out.panel.is_some) {
         get(L, 1, "pick");
         if (lua_type(L, -1) == LUA_TBOOLEAN || lua_type(L, -1) == LUA_TTABLE) {

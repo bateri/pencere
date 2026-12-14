@@ -66,7 +66,9 @@
     - `"drop"` on the page at `x`, `y`;
     - `"paste"` at the caret;
     - `"pick"` in the Open panel the page asked for, with none when the person turned it away;
-  - `files`: each `{ handle =, name =, size =, type =, path =, kind = }` ([Replies](replies.md));
+    - `"pane"` from another pane of the application, dragged or pasted (`pencere.has("element.carry_lends")`): `move` says whether the person moves them, and a file that was lent has `path`, `mark` and `token`;
+  - `move`: of `"pane"` and of a paste that follows a cut, true when the person moves the files, not copies them. Whether it can be done is the program's to say, by its proof ([§8.13](../../spec/draft/pencere.md)): the page passes it on;
+  - `files`: each `{ handle =, name =, size =, type =, path =, mark =, token =, kind = }` ([Replies](replies.md)); `mark` and `token` only of a file another pane lent, which the page passes on to its program with the `path`;
   - `paths`: those the files have.
 - `files_over`: `x`, `y`, `count`. Files dragged from outside the page are over it, for showing where they would go.
 - `files_left` (no field): they went from it without being dropped.
@@ -78,10 +80,18 @@
   The pointer's moves and its release did not reach the page while it went, so neither a `release` nor a drop follows.
 
 - `saving`: `handle` and `name`, the place the person chose in the Save panel the page asked for (neither: turned away).
+- `lending`: a pane of the application the person let a drag out of the view go on asks where one of the files the element carried is (`carry({ lends = true })`, [Commands and dragging](commands.md#carrying-files)). The page passes the `handle` to its program, which answers `files.lend(handle, path)`.
+  - `carry`: the element whose `carry` it is;
+  - `index`: which of its `files`, from 1;
+  - `entry`: the file the drag carried at that `index`, as for `delivering`;
+  - `drag`: which drag of the element it is, as for `delivering`;
+  - `handle`: 32 lowercase hex digits.
 - `delivering`: an application the person let a drag out of the view go on (Finder, Mail) asks for one of the files the element said it carries ([Commands and dragging](commands.md#carrying-files)).
   - `carry`: the element whose `carry` it is;
   - `index`: which of its `files`, from 1;
   - `entry`: `{ name =, size =, type =, folder = }`, the file the drag carried at that `index` as the page said it when the drag began (a folder: `folder = true`, size 0 and no type); the page takes it and not the number for the file that is delivered, which the host never has to know, and none where the drag carried nothing at that number (and then no place either);
+  - `drag`: which drag of the element it is, the host's count: the page keeps what it carried by it and not by the element, so that a later drag of the same element with other files is never taken for the one the application asked of;
+  - `pane`: the asker is a pane of this terminal, which shows the transfer itself: the page shows none of its own;
   - `handle` and `name`: the place the host made to write the file to, which the page passes on to its program as it does for `saving`'s, and the name the host gives the file (the page's, cut to one part of a path); neither: that file will not be written (the person gave it up, or the host could not make a place), which the page tells its program if it is writing it.
 
   It comes after `carried`, once for each file asked for and in any order; the page may be told of a file again with no handle after it was told one.
@@ -242,6 +252,8 @@ Both are read as truth: any value but `false` and `nil` is `true`.
 ### Copy
 
 `copy`: text for the pasteboard.
+
+`copy` may also be a table, `{ text =, files =, id =, cut = }` (`pencere.has("reply.copy_files")`): `files` are what the page copies, by name and never by path (`{ { name =, size =, type =, folder = } }`, as `carry` says them, at most 64), `id` is what it calls them (the `carry` of the `delivering` and `lending` that ask for a file of them) and `cut` says they are cut: pasted where the application moves them, they are moved. The host keeps what the page said, as it keeps a drag's, until the person copies something else or the view ends. Files are put on the pasteboard only in the answers below that are the person's.
 
 A host that keeps programs from its pasteboard (a terminal's `osc52 = "off"`) is told whether the person asked for it. It writes it only if they did.
 

@@ -358,6 +358,10 @@ impl Host for Effects {
     }
 
     fn panel(&mut self, panel: Panel) {
+        // A terminal host has no pasteboard of files and no other pane: a paste is not asked of it.
+        if matches!(panel, Panel::Paste { .. }) {
+            return;
+        }
         self.panel.get_or_insert(panel);
     }
 
@@ -1580,6 +1584,8 @@ impl Live<'_> {
                         .give(Point::default(), FileSource::Pick, Vec::new())
                 }
                 Panel::Save { .. } => self.page.saving(None),
+                // Never shown (see `Host::panel`), so never turned away.
+                Panel::Paste { .. } => {}
             },
         }
         self.pump()

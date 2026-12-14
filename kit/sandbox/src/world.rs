@@ -22,12 +22,12 @@ use pencere_view::wire::{
 };
 use pencere_view::{
     AccessibleRole, Align, Anchor, Blend, Border, BrowserAsk, BrowserOptions, BrowserRefusal,
-    BrowserWindows, Brush, Button, Cap, Carry, CarryFile, Color, Command, Cursor, Cycle, Ease,
-    Element, Event, Extent, Family, FileSource, Fill, GesturePhase, Gradient, Id, Input, Join, Key,
-    KeyConvention, Keyboard, Laid, LinkAxis, MOST_KEYS, Matrix, Menu, MenuEntry, Mix, Mods, Motion,
-    PROFILE_CHARS, Panel, Path, Payload, Phase, Point, Rect, Reply, Rgba, Ring, Role, ScrollLink,
-    ScrollTo, ScrollbarWidth, Segment, Shadow, Shift, Shortcut, Side, Size, Sort, Source, Span,
-    State, Stop, Stroke, Tip, Track, Truncate, Zoom, profile_allowed,
+    BrowserWindows, Brush, Button, Cap, Carry, CarryFile, Color, Command, CopyFiles, Cursor, Cycle,
+    Ease, Element, Event, Extent, Family, FileSource, Fill, GesturePhase, Gradient, Id, Input,
+    Join, Key, KeyConvention, Keyboard, Laid, LinkAxis, MOST_KEYS, Matrix, Menu, MenuEntry, Mix,
+    Mods, Motion, PROFILE_CHARS, Panel, Path, Payload, Phase, Point, Rect, Reply, Rgba, Ring, Role,
+    ScrollLink, ScrollTo, ScrollbarWidth, Segment, Shadow, Shift, Shortcut, Side, Size, Sort,
+    Source, Span, State, Stop, Stroke, Tip, Track, Truncate, Zoom, profile_allowed,
 };
 use pencere_wire::bundle::{LUA_MEDIA_TYPE, is_path};
 use pencere_wire::json::unescaped_len;
@@ -463,6 +463,66 @@ fn key_in(key: Key) -> wit::Key {
     }
 }
 
+/// A file the drag carried, as the page is told it.
+fn carried_entry_in(entry: CarryFile) -> wit::CarriedEntry {
+    wit::CarriedEntry {
+        name: entry.name,
+        size: entry.size,
+        type_: entry.media_type,
+        folder: entry.folder,
+    }
+}
+
+/// What a reply says it copies, held to the rule of a drag's files (`pencere_wire::carry`): a name of
+/// one line, a type of one line, a folder with neither a size nor a type, at most 64 of them.
+fn copy_files_out(copy: wit::CopyFiles) -> Result<CopyFiles, Fault> {
+    if copy.files.len() > pencere_wire::carry::MAX_FILES {
+        return Err(Fault::Malformed(format!(
+            "a copy of {} files (at most {})",
+            copy.files.len(),
+            pencere_wire::carry::MAX_FILES
+        )));
+    }
+    let files = copy
+        .files
+        .into_iter()
+        .map(|file| {
+            if !pencere_wire::carry::is_carriable_name(&file.name) {
+                return Err(Fault::Malformed(format!(
+                    "the name of a copied file of {} bytes that is not one line of at most {} bytes with no control character",
+                    file.name.len(),
+                    pencere_wire::carry::MAX_NAME
+                )));
+            }
+            if let Some(media_type) = &file.type_
+                && !pencere_wire::carry::is_carriable_type(media_type)
+            {
+                return Err(Fault::Malformed(
+                    "the type of a copied file is one line of at most 255 bytes with no control character"
+                        .to_owned(),
+                ));
+            }
+            if file.folder && (file.size != 0 || file.type_.is_some()) {
+                return Err(Fault::Malformed(
+                    "a copied folder has no size and no type".to_owned(),
+                ));
+            }
+            Ok(CarryFile {
+                name: file.name,
+                size: file.size,
+                media_type: file.type_,
+                folder: file.folder,
+            })
+        })
+        .collect::<Result<Vec<_>, Fault>>()?;
+    Ok(CopyFiles {
+        id: Id::new(copy.id),
+        files,
+        cut: copy.cut,
+        drag: 0,
+    })
+}
+
 fn event_in(event: Event) -> wit::Event {
     match event {
         Event::Input(Input::Move { at, mods }) => wit::Event::PointerMove(wit::PointerMove {
@@ -591,12 +651,14 @@ fn event_in(event: Event) -> wit::Event {
             source,
             entries,
             paths,
+            moving,
         } => wit::Event::Files(wit::DroppedFiles {
             at: point_in(at),
             source: match source {
                 FileSource::Drop => wit::FileSource::Drop,
                 FileSource::Paste => wit::FileSource::Paste,
                 FileSource::Pick => wit::FileSource::Pick,
+                FileSource::Pane => wit::FileSource::Pane,
             },
             entries: entries
                 .into_iter()
@@ -607,9 +669,12 @@ fn event_in(event: Event) -> wit::Event {
                     type_: entry.media_type,
                     path: entry.path,
                     folder: entry.folder,
+                    mark: entry.mark,
+                    token: entry.token,
                 })
                 .collect(),
             paths,
+            moving,
         }),
         Event::FilesOver { at, count } => wit::Event::FilesOver(wit::FilesOver {
             at: point_in(at),
@@ -633,19 +698,31 @@ fn event_in(event: Event) -> wit::Event {
             index,
             entry,
             place,
+            drag,
+            pane,
         } => wit::Event::Delivering(wit::Delivering {
             carry: id_out(carry),
             index: u32::try_from(index).unwrap_or(u32::MAX),
-            entry: entry.map(|entry| wit::CarriedEntry {
-                name: entry.name,
-                size: entry.size,
-                type_: entry.media_type,
-                folder: entry.folder,
-            }),
+            entry: entry.map(carried_entry_in),
             place: place.map(|place| wit::Saving {
                 handle: place.handle,
                 name: place.name,
             }),
+            drag,
+            pane,
+        }),
+        Event::Lending {
+            carry,
+            index,
+            entry,
+            drag,
+            handle,
+        } => wit::Event::Lending(wit::Lending {
+            carry: id_out(carry),
+            index: u32::try_from(index).unwrap_or(u32::MAX),
+            entry: entry.map(carried_entry_in),
+            drag,
+            handle,
         }),
         Event::Scrolled(boxes) => wit::Event::Scrolled(
             boxes
@@ -2078,6 +2155,7 @@ fn carry_out(
         },
         url,
         files,
+        lends: carry.lends,
     })
 }
 
@@ -2255,6 +2333,7 @@ fn reply_out(reply: wit::Reply, limits: &ModuleLimits) -> Result<Reply, Fault> {
         }),
         fill,
         copy: reply.copy.map(text).transpose()?,
+        copy_files: reply.copy_files.map(copy_files_out).transpose()?,
         editor: editor_asks_out(reply.editor, limits)?,
         browser: browser_asks_out(reply.browser)?,
         // The rule of a web page's `link` (the protocol, §9.7): a link the host may not open is
@@ -2279,6 +2358,9 @@ fn reply_out(reply: wit::Reply, limits: &ModuleLimits) -> Result<Reply, Fault> {
                     wit::Panel::Save(save) => Panel::Save {
                         name: text(save.name)?,
                         media_type: save.type_.map(text).transpose()?,
+                    },
+                    wit::Panel::Paste(paste) => Panel::Paste {
+                        moving: paste.moving,
                     },
                 })
             })
@@ -4063,6 +4145,7 @@ mod tests {
             },
             url,
             files: wit::Slice { start: 0, len: 0 },
+            lends: false,
         });
         lists.frame(vec![node])
     }
@@ -4099,6 +4182,7 @@ mod tests {
             payload: wit::CarryPayload::Text(words),
             url: None,
             files: wit::Slice { start, len },
+            lends: false,
         });
         lists.frame(vec![node])
     }
@@ -4324,6 +4408,8 @@ mod tests {
                     handle: "h".to_owned(),
                     name: "a.txt".to_owned(),
                 }),
+                drag: 4,
+                pane: false,
             }),
             wit::Event::Delivering(wit::Delivering {
                 carry: 7,
@@ -4334,6 +4420,8 @@ mod tests {
                     ..
                 }),
                 place: Some(wit::Saving { .. }),
+                drag: 4,
+                pane: false,
             })
         ));
         assert!(matches!(
@@ -4342,12 +4430,16 @@ mod tests {
                 index: 0,
                 entry: None,
                 place: None,
+                drag: 0,
+                pane: true,
             }),
             wit::Event::Delivering(wit::Delivering {
                 carry: 7,
                 index: 0,
                 entry: None,
                 place: None,
+                drag: 0,
+                pane: true,
             })
         ));
     }
@@ -4763,6 +4855,7 @@ mod tests {
             keyboard: None,
             fill: Vec::new(),
             copy: None,
+            copy_files: None,
             cursor: wit::Cursor::Arrow,
             editor,
             browser: Vec::new(),
@@ -4900,6 +4993,7 @@ mod tests {
                 },
             ],
             copy,
+            copy_files: None,
             cursor: wit::Cursor::Pointer,
             editor: Vec::new(),
             browser: Vec::new(),
@@ -5005,6 +5099,7 @@ mod tests {
             keyboard: None,
             fill: Vec::new(),
             copy: None,
+            copy_files: None,
             cursor: wit::Cursor::Arrow,
             editor: Vec::new(),
             browser: Vec::new(),
@@ -5072,6 +5167,7 @@ mod tests {
             keyboard: None,
             fill: Vec::new(),
             copy: None,
+            copy_files: None,
             cursor: wit::Cursor::Arrow,
             editor: Vec::new(),
             browser: Vec::new(),
@@ -5123,6 +5219,7 @@ mod tests {
             keyboard: None,
             fill: Vec::new(),
             copy: Some("kept".into()),
+            copy_files: None,
             cursor: wit::Cursor::Arrow,
             editor: Vec::new(),
             browser: Vec::new(),
@@ -5422,6 +5519,7 @@ mod tests {
                 source: FileSource::Drop,
                 entries: Vec::new(),
                 paths: vec!["/tmp/a b.png".into()],
+                moving: false,
             }),
             wit::Event::Files(wit::DroppedFiles { paths, .. }) if paths == ["/tmp/a b.png"]
         ));
@@ -5436,8 +5534,11 @@ mod tests {
                 media_type: "image/png".into(),
                 path: None,
                 folder: false,
+                mark: None,
+                token: None,
             }],
             paths: Vec::new(),
+            moving: false,
         });
         let wit::Event::Files(given) = given else {
             panic!("not files");

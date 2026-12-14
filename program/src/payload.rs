@@ -27,6 +27,14 @@ pub(crate) const FEATURE_STAGE: &str = "stage";
 /// program to write a tree into (§8.12).
 pub(crate) const FEATURE_FOLDER_WRITE: &str = "folder-write";
 
+/// A feature a terminal lists: it tells programs of one machine apart by a token in the `welcome`
+/// and the `here` the program answers with (§4.11).
+pub(crate) const FEATURE_HERE: &str = "here";
+
+/// A feature a terminal lists: it asks a program for the path of what the person carried from its
+/// view to another, with a `lend` the program answers (§8.13).
+pub(crate) const FEATURE_LEND: &str = "lend";
+
 /// Why a program ends (`bye.reason`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ByeReason {
@@ -246,6 +254,29 @@ pub(crate) fn make(handle: &str, path: &str, kind: &str, target: Option<&str>) -
     })
 }
 
+/// The payload of a `here` (§4.11): the tokens of the programs whose pipe this program found in the
+/// folder its machine shares, and whether the folder the terminal offered held up.
+pub(crate) fn here(seen: &[String], stage: bool) -> String {
+    #[derive(Serialize)]
+    struct Here<'a> {
+        seen: &'a [String],
+        stage: bool,
+    }
+    wire(&Here { seen, stage })
+}
+
+/// The payload of a `lend` (§8.13): where a handle's file or folder is, on this machine, and the
+/// mark that says what is there.
+pub(crate) fn lend(handle: &str, path: &str, mark: &str) -> String {
+    #[derive(Serialize)]
+    struct Lend<'a> {
+        handle: &'a str,
+        path: &'a str,
+        mark: &'a str,
+    }
+    wire(&Lend { handle, path, mark })
+}
+
 /// The payload of a `finish` (§8.12): the folder is whole, or (`cancel`) a place is given up.
 pub(crate) fn finish(handle: &str, cancel: bool) -> String {
     #[derive(Serialize)]
@@ -376,6 +407,9 @@ pub(crate) struct Offer {
     /// The folder the terminal keeps on the program's machine, when it lists `stage` and says
     /// where (§5.2, §8.11). Whether it is the terminal's is for the program to prove.
     pub(crate) stage: Option<StageOffer>,
+    /// The token of `here` the terminal gave this `welcome`, when it lists `here` and says it well
+    /// (§4.11): 32 lowercase hex digits.
+    pub(crate) here: Option<String>,
     /// What the terminal will open. For an answer to a `hello` the program's list cut down to what
     /// both speak, in the program's order; for an unsolicited `welcome`, every kind the terminal
     /// opens, in its own order. Empty when nothing is shared.
@@ -474,11 +508,24 @@ pub(crate) fn welcome(payload: &str) -> Option<Welcome> {
             .any(|feature| feature == FEATURE_STAGE)
             .then(|| stage_offer(body.get("stage")))
             .flatten();
+        let here = features
+            .iter()
+            .any(|feature| feature == FEATURE_HERE)
+            .then(|| {
+                body.get("here")?
+                    .as_object()?
+                    .get("token")?
+                    .as_str()
+                    .filter(|t| is_pipe_name(t))
+                    .map(str::to_owned)
+            })
+            .flatten();
         return Some(Welcome::Offer(Offer {
             token: token.to_owned(),
             host: host::read(body.get("host")),
             features,
             stage,
+            here,
             views: listed(body.get("views")),
             opens: listed(body.get("opens")),
             restart: body.get("restart") == Some(&Value::Bool(true)),
@@ -666,6 +713,13 @@ pub(crate) fn made(payload: &str) -> Option<Result<Option<String>, String>> {
             .filter(|handle| pencere_wire::frame::is_handle(handle))
             .map(|handle| Ok(Some(handle.to_owned()))),
     }
+}
+
+/// What a terminal says of a `lend` (§8.13): none for a path it has, or the code it was refused with.
+pub(crate) fn lent(payload: &str) -> Option<Option<String>> {
+    let body: Value = parsed(payload)?;
+    let body = body.as_object()?;
+    Some(body.get("code").and_then(Value::as_str).map(str::to_owned))
 }
 
 /// What a terminal says of a `finish` (§8.12): none for a folder that has its name, or the code.
@@ -1001,6 +1055,46 @@ mod tests {
             open(&takes, &script()),
             payload_of("to-host/open-takes.frame")
         );
+    }
+
+    #[test]
+    fn the_token_of_here_is_read_only_when_the_terminal_lists_here_and_says_it_well() {
+        let with = |features: &str, here: &str| {
+            format!(
+                r#"{{"version":1,"token":"q7Vh2sB0xJm9kLw4TzN1cA","host":{{"name":"t","version":"0"}},"features":[{features}],{here}"views":[]}}"#
+            )
+        };
+        let read = |text: &str| match welcome(text) {
+            Some(Welcome::Offer(offer)) => offer.here,
+            other => panic!("an offer, not {other:?}"),
+        };
+        let good = r#""here":{"token":"0b5d7c1e9a3f4682d0e1c7a95b3f8d24"},"#;
+        assert_eq!(
+            read(&with(r#""dismiss","here""#, good)).as_deref(),
+            Some("0b5d7c1e9a3f4682d0e1c7a95b3f8d24")
+        );
+        // Not listed, listed and not said, or said badly: none.
+        assert_eq!(read(&with(r#""dismiss""#, good)), None);
+        assert_eq!(read(&with(r#""here""#, "")), None);
+        for bad in [
+            r#""here":{"token":"0B5D7C1E9A3F4682D0E1C7A95B3F8D24"},"#,
+            r#""here":{"token":"0b5d"},"#,
+            r#""here":{},"#,
+            r#""here":"0b5d7c1e9a3f4682d0e1c7a95b3f8d24","#,
+        ] {
+            assert_eq!(read(&with(r#""here""#, bad)), None, "{bad}");
+        }
+        assert_eq!(
+            here(&["0b5d7c1e9a3f4682d0e1c7a95b3f8d24".to_owned()], true),
+            r#"{"seen":["0b5d7c1e9a3f4682d0e1c7a95b3f8d24"],"stage":true}"#
+        );
+        assert_eq!(
+            lend("0b5d7c1e9a3f4682d0e1c7a95b3f8d24", "/a/b", "1:2:f"),
+            r#"{"handle":"0b5d7c1e9a3f4682d0e1c7a95b3f8d24","path":"/a/b","mark":"1:2:f"}"#
+        );
+        assert_eq!(lent("{}"), Some(None));
+        assert_eq!(lent(r#"{"code":"handle"}"#), Some(Some("handle".into())));
+        assert_eq!(lent("[]"), None);
     }
 
     #[test]

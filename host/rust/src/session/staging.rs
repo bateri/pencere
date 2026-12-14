@@ -121,7 +121,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
             None => Some("handle"),
             Some(files) => match files.handles.get(&stage.handle) {
                 Some(Handle {
-                    usage: Use::Read { size },
+                    usage: Use::Read { size, .. },
                     ..
                 }) if is_handle(&stage.handle) => {
                     if stage.offset > *size {
@@ -154,11 +154,13 @@ impl<S: Store, E: Entropy> Session<S, E> {
                 announced: false,
             });
         }
+        let carried = self.carried(&stage.handle);
         self.actions.push(Action::StageFile {
             stage: id,
             handle: stage.handle,
             offset: stage.offset,
             pipe,
+            carried,
         });
     }
 

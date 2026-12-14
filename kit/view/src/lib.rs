@@ -86,8 +86,8 @@ pub use figure::{Blend, Brush, Cap, Join, Matrix, Path, Segment, Stop, Stroke, p
 pub use geometry::{Clip, FadeEdge, Point, Rect, Round, Size};
 pub use id::Id;
 pub use input::{
-    Button, Cursor, Event, FileEntry, FileSource, GesturePhase, Input, Key, Keyboard, Menu,
-    MenuEntry, Mods, Panel, Place, Press, Reply, Saving, Scrolled, copy_key,
+    Button, CopyFiles, Cursor, Event, FileEntry, FileSource, GesturePhase, Input, Key, Keyboard,
+    Menu, MenuEntry, Mods, Panel, Place, Press, Reply, Saving, Scrolled, copy_key,
 };
 pub use inspect::{Inspected, Placing, Shape};
 pub use layout::{

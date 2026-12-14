@@ -413,6 +413,7 @@ impl Host {
                 handle,
                 offset,
                 length,
+                ..
             } => {
                 self.reads += 1;
                 if self.gestures.interrupt_at_read == Some(self.reads) {
@@ -438,6 +439,7 @@ impl Host {
                 handle,
                 offset,
                 pipe,
+                ..
             } => self.stage_file(stage, &handle, offset, &pipe),
             Action::FetchFile {
                 fetch,

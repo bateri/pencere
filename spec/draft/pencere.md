@@ -258,6 +258,9 @@ the frame as written: `ESC _ pencere;`, kind, `;`, control, `;`, payload,
 | `finished` | `to-program` | JSON `Finished`                                 | `re`: the finish answered                         | 8.12     |
 | `probe`    | `to-program` | JSON `Probe`                                    | none (answered by a `probed`)                     | 4.10     |
 | `probed`   | `to-host`    | JSON `Probed`                                   | `re`: the probe answered                          | 4.10     |
+| `here`     | `to-host`    | JSON `Here`                                     | none                                              | 4.11     |
+| `lend`     | `to-host`    | JSON `Lend`                                     | none (answered by a `lent`)                       | 8.13     |
+| `lent`     | `to-program` | JSON `Lent`                                     | `re`: the lend answered                           | 8.13     |
 | `msg`      | both         | one JSON object: a view message (9.2)           | none                                              | 9        |
 | `closed`   | `to-program` | JSON `Closed`                                   | `re`: the open, dismiss or bye it answers, if any | 6.4, 10  |
 | `bye`      | `to-host`    | JSON `Bye`                                      | none (answered by a `closed`, 10.3)               | 10.3     |
@@ -484,6 +487,54 @@ either changes.
 <ESC>_pencere;probed;id=7,re=3;{"code":"busy"}<ESC>\
 ```
 
+### 4.11 Telling which programs share a machine
+
+A terminal that hosts many views runs their programs wherever the person put them: on the person's
+machine, in a remote shell, in a container, in a remote shell inside one. Whether two programs run on the
+**same machine** (and so read the same files, and one can name a file to the other by its path) is
+not for the host to guess from what it knows of the panes, as Section 4.10 says of its own route: a
+shell inside a shell, a container with its own file system and a home directory two machines share all
+make the guess wrong. The programs show it, to each other, and tell the host what they found.
+
+A host that does this lists `here` in the `features` of its `welcome` and puts a `token` of its own in the
+member `here` of it (Section 5.2): 32 lowercase hex digits, from the host's randomness, and new for every
+`welcome` it writes, a restart (Section 5.4) included. The token is what the program is known by to the
+other programs of the machine for as long as the program runs on that `welcome`.
+
+**The folder.** A program that was offered a `here` makes, in the folder `/tmp/pencere-here-<euid>` of the machine it
+runs on (`<euid>` the number of the user it runs as), a named pipe (FIFO) that is called by the token, and
+keeps it open for reading, reading nothing, until it ends; then it removes it. The folder is made by the first program
+that needs it, with the mode `0700` and for its owner alone; a program that finds the folder is not a
+directory it owns, or is a link, or has a mode that lets another user in, proves nothing, and says nothing
+of what it did not find. A program never follows a link in the folder (it opens each name with
+`O_NOFOLLOW`) and never writes into a pipe.
+
+**Looking.** The program then lists the folder and tries to open each other pipe in it for writing without
+blocking (`O_WRONLY|O_NONBLOCK`) when the pipe is a pipe that its owner made. An open that succeeds shows
+that a program of the **same user on the same kernel** is reading that pipe; an open that fails with `ENXIO`
+shows that none is (the pipe is left by a program that is gone, or by a program in another machine
+that shares the folder). The program closes it at once and writes nothing. A pipe that nobody reads and that
+is more than a minute old is removed by the program that finds it.
+
+**Saying: `here`.** The program says what it found in a `here`: the `seen` tokens, a list of at most 64 of them
+(each 32 lowercase hex digits), and `stage`, whether the proof of Section 8.11 held for the `stage` of the
+`welcome` (`false` where the `welcome` had none). It sends one `here` for each `welcome`
+that offered the feature, as soon as it has looked, and never writes to the pipes of the others. The host
+ignores a `here` that is not well formed and one that comes when it offered none.
+
+```frame fixtures/to-host/here.frame
+<ESC>_pencere;here;id=4;{"seen":["3f9c2a7be1d84056a9c4e7b1d2f80a65","0b5d7c1e9a3f4682d0e1c7a95b3f8d24"],"stage":true}<ESC>\
+```
+
+**What the host makes of it.** Two views are **on the same machine** when the `seen` of one holds the token of
+the other's current `welcome`. (The one that started later sees the one before; programs that started at
+the same time, each having written its pipe before it looked, are seen by at least one of the two.) The
+host gives no weight to what a program says it saw of a token it never issued, and takes the token of a
+`welcome` that is over, or of a program that has ended, for nobody's. What the host decides on it is a **hint** for what it shows the
+person (the pointer of a drag that moves rather than copies) and for whom it asks for a path
+(Section 8.13): the program that acts on a path checks it again itself (Section 8.13), and a program
+that did not say `here` is on no machine but its own.
+
 ## 5. Capability query and versions
 
 ### 5.1 The query
@@ -533,14 +584,23 @@ there is something to say in it, `opens`, and `re` set to the hello's id. If the
 and `host` only.
 
 `features` lists the optional parts of this document the host supports: `dismiss`
-(Section 10.8), `stage` (Section 8.11), `probe` (Section 4.10) and `folder-write` (Section 8.12). A program uses only what is
+(Section 10.8), `stage` (Section 8.11), `probe` (Section 4.10), `folder-write` (Section 8.12), `here`
+(Section 4.11) and `lend` (Section 8.13). A program uses only what is
 listed and ignores a name it does not know. (Every view arrives as a bundle, Section 8, so that is no feature.) A host
 that lists `stage` says where its folder on the program's machine is in `stage`, a member next to
 `features` with the `dir` of the folder and the `token` its `marker` file holds; a `stage` without
-the feature, or the feature without a `stage` that is well formed, is no offer.
+the feature, or the feature without a `stage` that is well formed, is no offer. A host that lists
+`here` says its `token` in `here`, a member next to `features`: 32 lowercase hex digits, new for each
+`welcome` (Section 4.11); a `here` without the feature, or the feature without a `here` that is well formed,
+is no offer either. The feature `lend` is a host that asks programs for the paths of what the person carried
+from a view to another (Section 8.13), and has no member of its own.
 
 ```frame fixtures/to-program/welcome-folder-write.frame
 <ESC>_pencere;welcome;id=1,re=1;{"version":1,"token":"q7Vh2sB0xJm9kLw4TzN1cA","host":{"name":"pencere-test","version":"0.0.0"},"features":["dismiss","folder-write"],"views":[{"kind":"lua","versions":["0.1"]}]}<ESC>\
+```
+
+```frame fixtures/to-program/welcome-here.frame
+<ESC>_pencere;welcome;id=1,re=1;{"version":1,"token":"q7Vh2sB0xJm9kLw4TzN1cA","host":{"name":"pencere-test","version":"0.0.0"},"features":["dismiss","here","lend"],"here":{"token":"8c1e4f7a29b05d36e1a8c4f09b2d7e53"},"views":[{"kind":"lua","versions":["0.1"]}]}<ESC>\
 ```
 
 ```frame fixtures/to-program/welcome-stage.frame
@@ -1144,7 +1204,9 @@ words, and never joins a name to a path of its own as it came. A host MAY also h
 file's path, and only when it knows that the program reads the same file system as the person (a
 program on the person's machine, with no remote shell between). A program that was offered a
 folder (Section 8.11) and finds that the folder is not where it runs does not read the path
-either: the host was wrong about where the program is.
+either: the host was wrong about where the program is. A file that came from another view of the
+terminal, which the first view's program lent (Section 8.13), has a path in the same way and a `mark`
+and a token with it, and the program that takes it acts on the path only by the proof of that section.
 
 The program reads the file by its handle, a piece at a time: it sends a `read` with the handle, an
 `offset` and a `length` of at most 1 MiB (1 048 576 bytes). The host answers each `read` with one
@@ -1593,6 +1655,61 @@ know it was ever there. The rest of the folder is made and lands.
 **Quiet.** A host that gives up on a place that stays silent (Section 8.10) counts the time of a
 folder from the last byte that came for any place of it, or the last `make`: a folder whose program
 is busy making entries is not a silent one. When it gives up, it gives up the folder.
+
+### 8.13 The path of what was carried to another view
+
+The person may drag a file or a folder out of one view of the terminal and let it go on another view of
+the same terminal (Section 9.8: a view says what an element carries, and a view that takes files is given
+them as it is given what the person drops on it, Section 8.9). Both views are the terminal's, and the
+bytes of the file are, as ever, for the program that wants them to read by a handle (Sections 8.9 and
+8.11): the host makes the file a handle for the view the person let it go on, and reads it from the
+**program of the first view**, as the person's act, where the first view carried it. That is what a
+program on another machine gets.
+
+A program that runs on the machine of the first, and the person moves the file, has no use for the bytes:
+it takes the file where it is. A host that asks the first program for the path of the file lists `lend` in
+the `features` of its `welcome` (Section 5.2), with `here` (Section 4.11), and the program sends a `lend`.
+
+**Asking.** The host asks for the path of one of the files an element carried by a handle of its own,
+which it hands the view that carried it (the view's event `lending`, with the handle, the file's place in
+what the element said and the number of the drag, [`kit/spec`](../../kit/spec/events.md)); the view
+passes the handle to its program, which answers with a `lend`: the `handle`, the `path` of the file or
+folder on the program's machine (absolute, at most 4095 bytes, with no control character) and a `mark`,
+words of at most 128 printable ASCII characters that say what is at the path now and that only the
+program reads again. The host does not read the `mark` or the path; it hands them, with the token of
+the program's current `welcome` (Section 4.11), to the view that takes the file. A handle may be lent once, and is
+nothing after that, or after the host stopped waiting (the drag is over, the other view has ended).
+
+```frame fixtures/to-host/lend.frame
+<ESC>_pencere;lend;id=8;{"handle":"664de63fcac3e6e61bd577ba1ea4b4be","path":"/Users/alice/Documents/report.pdf","mark":"16777232:8123456:f"}<ESC>\
+```
+
+**Answering: `lent`.** The host answers a `lend` with a `lent` (`re` the lend), and an empty object when
+it took the path. A `lend` it does not take is answered with a `code`: `invalid` where the words are not the
+ones a `lend` has, and `handle` where the handle is not one the host asked a path of (it has been lent, was
+forgotten, or never was). A `lend` of a host that did not list `lend` is ignored.
+
+```frame fixtures/to-program/lent.frame
+<ESC>_pencere;lent;id=9,re=8;{}<ESC>\
+```
+
+```frame fixtures/to-program/lent-refused.frame
+<ESC>_pencere;lent;id=10,re=8;{"code":"handle"}<ESC>\
+```
+
+**What the program that takes the file checks.** The path is the first program's words and the move deletes
+what is at it, so the program that is to act on it proves what the host cannot. It acts on a path only
+when (1) it was given the token of the program that lent it (the view's event carries it with the path),
+(2) **it opens that program's pipe itself** (Section 4.11: the same user, on the same kernel, where the pipe
+is read), and (3) what is at the path now has the mark it was lent with (the `mark` the first program made
+by the rule it chose; the program that made it reads it again from the same words, so that a file
+put in its place, or the path seen from another mount namespace, differs). A program that finds any of these
+false reads the file by its handle (Section 8.9), as a program on another machine does. The `mark` is
+only as good as the program that wrote it: a lent path is a path of the same user's own machine, and
+moves nothing the user could not move.
+
+**What the host reads.** Nothing: it takes the program's words and gives them on. It never reads a path
+a program or a view wrote (Section 12.3), and a program that does not list `lend` is asked for none.
 
 ## 9. Messages and the bridge of a page
 
@@ -2668,7 +2785,8 @@ terminal takes it as a dropped file would be), and a terminal pane takes only a 
 own, never text another application drops on it.
 
 What a view says of the files an element carries is names, sizes and media types and never a path
-(a path of the program's machine is words the host cannot know the meaning of: Section 8.9), at most
+(a path of the program's machine is words the host cannot know the meaning of: Section 8.9; the
+one thing that carries a path is the program's own `lend`, Section 8.13, which the host hands on without reading it), at most
 64, each name one line of at most 255 bytes by the rule above, and of a folder its name alone. An
 application that takes files asks the host for each of them when the person lets the drag go on it,
 and the host makes it a place to write to (Section 8.10), which is where the person let it go as the
@@ -2964,8 +3082,9 @@ interface Welcome {
   version?: number; // present with token, absent with supported
   token?: string;
   host: { name: string; version: string }; // the terminal's own product and version text (Section 5.2)
-  features?: string[]; // "dismiss" (Section 10.8), "stage" (Section 8.11), "probe" (Section 4.10), "folder-write" (Section 8.12)
+  features?: string[]; // "dismiss" (Section 10.8), "stage" (Section 8.11), "probe" (Section 4.10), "folder-write" (Section 8.12), "here" (Section 4.11), "lend" (Section 8.13)
   stage?: { dir: string; token: string }; // with "stage" in features: the host's folder and what its marker file holds (Section 8.11)
+  here?: { token: string }; // with "here" in features: 32 lowercase hex digits, new for every welcome (Section 4.11)
   views?: ViewOffer[]; // with token (always present then): the program's list cut down to what the host opens, in the program's order; may be empty (Section 5.2)
   opens?: ViewOffer[]; // the kinds of the program's list that the host opens at none of its versions, with the versions it does open (Section 5.2); left out when none
   restart?: boolean; // true on an unsolicited welcome
@@ -3076,6 +3195,22 @@ interface Finished {
 interface Probe {
   token: string; // 32 lowercase hex digits: what the listener writes to its one connection (Section 4.10)
   ttl: number; // 1 to 30: the seconds the listener stays up
+}
+
+interface Here {
+  seen: string[]; // at most 64 tokens, each 32 lowercase hex digits: the pipes of other programs found open (Section 4.11)
+  stage: boolean; // the proof of Section 8.11 held for the welcome's stage
+}
+
+interface Lend {
+  handle: string; // 32 lowercase hex digits: the handle the host asked a path of (Section 8.13)
+  path: string; // absolute, at most 4095 bytes, no control character
+  mark: string; // 1 to 128 printable ASCII characters, read only by the program
+}
+
+// A lent has a code only when the host took no path: "invalid" or "handle" (Section 8.13).
+interface Lent {
+  code?: string;
 }
 
 // A probed has one of port and code (Section 4.10).

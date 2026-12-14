@@ -20,6 +20,8 @@ local layers = {}
 
 -- The room around a card from the edge of the page, points.
 local EDGE = 16
+-- Seconds a dialog is on the page before a key answers it (`guard` of the dialog says another).
+local DIALOG_GUARD = 0.4
 
 -- --- The shell of a modal ------------------------------------------------------------------------------
 
@@ -135,13 +137,36 @@ end
 
 -- --- A dialog ---------------------------------------------------------------------------------------------
 
+-- The action Enter does: the one the page says is `primary`, the first where none is.
+local function primary_of(props)
+	for _, act in props.actions do
+		if act.primary then
+			return act
+		end
+	end
+	return props.actions[1]
+end
+
+-- Whether a key may not answer the dialog yet: it has not been on the page for its guard, by the
+-- time the page was last given (a render, or the wake the dialog asked for at the end of its guard).
+local function guarded(u, id, props)
+	local at = u:drawn_at(id)
+	return at ~= nil and pencere.time.now() < at + (props.guard or DIALOG_GUARD)
+end
+
 -- A question the page asks and the person answers: `title`, `message`, an `input` (`{ value, hint,
 -- label, description }`: the answer is typed; `description` is said under the field, and read as its
 -- description only (the words under it are for the eye, a screen reader does not come to them again); `lead`, `trail` and `text_size` are the field's own, as `u:input` says them) and `actions`
--- (`{ key, title, primary, danger, tip, keys }`, the last drawn last). Enter does the button that has the keyboard, and the `primary` one (the first, where none is) from the card
--- or the field; escape and a click on the scrim give up. The `keys` of an action (`"d"`, `"cmd+d"`) do
+-- (`{ key, title, primary, danger, tip, keys }`, the last drawn last). Enter does the `primary` action (the
+-- first, where none is) from wherever the keyboard is in the dialog, whatever button has it, and the space
+-- bar does the button that has it (as the system's dialogs do: return is the default button). A
+-- `danger` action is never done by enter: where it is the primary one, enter does nothing. Escape and a
+-- click on the scrim give up. The `keys` of an action (`"d"`, `"cmd+d"`) do
 -- it from wherever the keyboard is in the dialog, and are said in its tip (a letter alone is typed, and
--- not an answer, where a field has the keyboard). The answer is `{ kind = "answer", key = <the action's>, value = <the text> }`, with no `key` for
+-- not an answer, where a field has the keyboard). No key answers in the first `guard` seconds the dialog
+-- is on the page (0.4 unless the page says: `guard = 0` for none): a key the person pressed for what
+-- was there before, or the typing that was on its way when the question came, is not their answer;
+-- a click is. The answer is `{ kind = "answer", key = <the action's>, value = <the text> }`, with no `key` for
 -- giving up: the page that keeps what it asks of the person stops drawing the dialog on any answer.
 local Dialog = core.component("dialog", {
 	state = function(props)
@@ -159,18 +184,22 @@ local Dialog = core.component("dialog", {
 				return "the keys of an action of a dialog are written as words (\"d\", \"cmd+d\"), not " .. type(act.keys)
 			end
 		end
+		if props.guard ~= nil and (type(props.guard) ~= "number" or not (props.guard >= 0 and props.guard < math.huge)) then
+			return "the guard of a dialog is a number of seconds, none or more, not " .. tostring(props.guard)
+		end
 		return nil
 	end,
 	view = function(u, id, props, state)
 		local t = u.theme
-		local primary = nil
-		for _, act in props.actions do
-			if act.primary then
-				primary = act
-				break
-			end
+		local primary = primary_of(props)
+		-- What a key may not answer yet: the dialog has not been on the page for its guard.
+		local ends = u:first_drawn(id) + (props.guard or DIALOG_GUARD)
+		if u.now < ends then
+			u:wake_at(ends)
 		end
-		primary = primary or props.actions[1]
+		local function quiet()
+			return pencere.time.now() < ends
+		end
 		local body = pencere.div():p(20):gap(12)
 		body:child(pencere.text(props.title):text_size(14):weight(600):wrap())
 		if props.message ~= nil then
@@ -200,6 +229,8 @@ local Dialog = core.component("dialog", {
 				tip = act.tip,
 				keys = act.keys,
 				tone = act.danger and "danger" or act == primary and "primary" or nil,
+				enter = false,
+				quiet = quiet,
 			}))
 		end
 		body:child(row)
@@ -223,9 +254,13 @@ local Dialog = core.component("dialog", {
 	key = function(u, id, props, state, event)
 		local mods = event.mods or {}
 		-- The keys an action says answer from anywhere in the dialog (a letter alone does not come here
-		-- from a field that has the keyboard: the host types it there).
+		-- from a field that has the keyboard: the host types it there). None answers while the dialog
+		-- is guarded: it is taken, and nothing is answered.
 		for _, act in props.actions do
 			if act.keys ~= nil and keys.matches(event, act.keys) then
+				if guarded(u, id, props) then
+					return true
+				end
 				return true, { kind = "answer", key = act.key, value = props.input and state.value or nil }
 			end
 		end
@@ -235,14 +270,11 @@ local Dialog = core.component("dialog", {
 		if mods.command or mods.control or mods.alt or mods.shift then
 			return nil
 		end
-		local primary = nil
-		for _, act in props.actions do
-			if act.primary then
-				primary = act
-				break
-			end
+		-- Enter is the primary action's from wherever the keyboard is, and a `danger` one is not done by it.
+		local primary = primary_of(props)
+		if primary.danger or guarded(u, id, props) then
+			return true
 		end
-		primary = primary or props.actions[1]
 		return true, { kind = "answer", key = primary.key, value = props.input and state.value or nil }
 	end,
 	action = function(u, id, props, state, act)
@@ -256,14 +288,12 @@ local Dialog = core.component("dialog", {
 			-- The text typed in the dialog's field is its own: the page is told of the answer.
 			return true
 		elseif act.kind == "submit" then
-			local primary = nil
-			for _, candidate in props.actions do
-				if candidate.primary then
-					primary = candidate
-					break
-				end
+			-- Enter in the field is Enter of the dialog: the primary action's, unless it is a `danger` one, and
+			-- not while the dialog is guarded.
+			local primary = primary_of(props)
+			if primary.danger or guarded(u, id, props) then
+				return true
 			end
-			primary = primary or props.actions[1]
 			return true, { kind = "answer", key = primary.key, value = state.value }
 		end
 		return nil

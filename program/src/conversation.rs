@@ -829,6 +829,9 @@ impl Conversation {
             Request::Finish { reply, .. } => {
                 let _ = reply.send(Err(FileError::Unsupported));
             }
+            Request::Lend { reply, .. } => {
+                let _ = reply.send(Err(FileError::Unsupported));
+            }
             Request::Read { reply, .. } => {
                 let _ = reply.send(Err(FileError::Unsupported));
             }

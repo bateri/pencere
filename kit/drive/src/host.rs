@@ -12,7 +12,9 @@
 use pencere_sandbox::{Answer, Fault};
 use pencere_view::haptic::Haptic;
 use pencere_view::sound::Ask as SoundAsk;
-use pencere_view::{BrowserAsk, Carry, Cursor, Fill, Id, Keyboard, Menu, Panel, Point, Rect};
+use pencere_view::{
+    BrowserAsk, Carry, CopyFiles, Cursor, Fill, Id, Keyboard, Menu, Panel, Point, Rect,
+};
 
 /// What a page had besides its replies, since the host last looked ([`crate::Page::drain`]).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -180,6 +182,12 @@ pub trait Host {
     /// pasteboard, and a key the page chose for it (`keymap = { f6 = "copy" }`) is the person's
     /// word only where [`pencere_view::copy_key`] says so.
     fn copy(&mut self, _text: String, _by_person: bool) {}
+    /// Files a page put on the pasteboard by a person's act ([`pencere_view::Reply::copy_files`]): the
+    /// host keeps them as it keeps a drag's ([`Host::carry`]) and asks for a file with
+    /// [`crate::Page::delivering`] or [`crate::Page::lending`] by the `drag` and the `id` of it, when
+    /// the person pastes them in another application or another pane. A host with no pasteboard of
+    /// files does nothing.
+    fn copy_files(&mut self, _files: CopyFiles) {}
     /// The text on the host's pasteboard, for the entry of a menu the host performs itself
     /// ([`pencere_view::MenuEntry::Paste`]) that the person picked ([`crate::Page::pick`]); `None`
     /// where there is none. It is pasted in the editor and told to no one: a page never reads the
@@ -265,6 +273,9 @@ impl Drained {
             }
             if let Some(text) = reply.copy {
                 host.copy(text, person);
+            }
+            if let Some(files) = reply.copy_files {
+                host.copy_files(files);
             }
             if let Some(url) = reply.link {
                 host.link(url);

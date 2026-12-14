@@ -111,6 +111,7 @@ fn name_of(action: &Action) -> Option<&'static str> {
         Action::ForgetFiles(_) => Some("forget-files"),
         Action::Pick { .. } => Some("pick"),
         Action::Save { .. } => Some("save"),
+        Action::Lent { .. } => Some("lent"),
         other => panic!("an action the fixtures do not name: {other:?}"),
     }
 }
@@ -172,6 +173,12 @@ fn happen<S: Store, E: Entropy>(
         }
         "grant-save" => {
             let _ = host.grant_save();
+        }
+        // A file of the view was carried to another, and the host asks the program for its path
+        // (§8.13): the handle is the next value of the host's randomness.
+        "grant-lend" => {
+            let view = host.view_id().expect("a view that has files");
+            let _ = host.grant_lend(view);
         }
         // The person let a folder go on an application that took it, and the application asked
         // for it (§8.12): the handle is the next value of the host's randomness.
@@ -475,6 +482,7 @@ fn a_stage_and_a_fetch_ask_the_terminal_for_a_pipe_the_host_named() {
             handle: hex_of(&tokens[1]),
             offset: 0,
             pipe: hex_of(&tokens[2]),
+            carried: false,
         }
     );
     let fetch = named("fetch-files");

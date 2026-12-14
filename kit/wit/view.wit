@@ -1265,6 +1265,9 @@ interface types {
         payload: carry-payload,
         url: option<slice>,
         files: slice,
+        /// A pane of the application that takes the files may ask where they are (`lending`), to
+        /// move them by their paths when it knows its program is on the same machine.
+        lends: bool,
     }
 
     /// A file or a folder a drag out of the view says it is, for an application that takes files:
@@ -1615,6 +1618,9 @@ interface types {
         paste,
         /// Chose them in the Open panel the page asked for (none: the person turned it away).
         pick,
+        /// Dragged them, or pasted them, from another view of the same application: a pane of the
+        /// terminal (`dropped-files.moving` says whether they are to be moved).
+        pane,
     }
 
     /// A file the person gave the page. The page draws it as `file:` and the handle, and passes the
@@ -1634,6 +1640,13 @@ interface types {
         path: option<string>,
         /// It is a folder.
         folder: bool,
+        /// A file or a folder another view of the application lent (`lending`, `source` `pane`): the
+        /// mark its program made of it, which the page passes on to its program with the path. The
+        /// words are the program's: the host does not read them.
+        mark: option<string>,
+        /// The `here` token of the program that lent it: the page passes it on, and the program that
+        /// receives asks the system whether it is on its machine (`files.is_lent`).
+        token: option<string>,
     }
 
     /// Files the person gave the page: where (the point dropped on, the caret's for a paste, the
@@ -1644,6 +1657,10 @@ interface types {
         entries: list<file-entry>,
         /// The paths of the entries that have one, in their order.
         paths: list<string>,
+        /// Of `source` `pane` and `paste`: the person moves them (the key or the pointer's own way of
+        /// saying so), not copies. Whether it can be done is the program's to say: it is a move only
+        /// where it knows the files are on its machine.
+        moving: bool,
     }
 
     /// An address the person dropped on the page, from another application or from the terminal:
@@ -1684,6 +1701,30 @@ interface types {
         /// path); none: this file will not be written, whether it was given up or the host could
         /// not make a place for it.
         place: option<saving>,
+        /// Which drag of the element this is: the number `lending` has too, counted by the host,
+        /// so that a page that carries other files in a later drag of the same element is not taken
+        /// for the one the application asked of.
+        drag: u64,
+        /// The asker is a pane of this terminal, not another application: the page does not show a
+        /// transfer of its own (the pane that receives does).
+        pane: bool,
+    }
+
+    /// A pane of the application that a drag out of the view was let go on asks for where one of
+    /// the files the element carried is, on the machine the view's program is on: the page passes
+    /// `handle` on to its program (`files.lend`), which says the path. Told only for an element
+    /// that carries with `lends`.
+    record lending {
+        /// The element that carried.
+        carry: id,
+        /// Which of the files it carried, from 0.
+        index: u32,
+        /// What the drag carried at that place (see `delivering`).
+        entry: option<carried-entry>,
+        /// Which drag of the element this is (see `delivering`).
+        drag: u64,
+        /// 32 lowercase hex digits: the program's answer is `files.lend(handle, path)`.
+        handle: string,
     }
 
     /// A file or a folder a drag out of the view carried, as the page said it when the drag began
@@ -1903,6 +1944,9 @@ interface types {
         /// The application a drag out of the view was let go on asks for one of the files the
         /// element carried (see `delivering`).
         delivering(delivering),
+        /// A pane of the application the drag was let go on asks where one of the files the
+        /// element carried is (see `lending`).
+        lending(lending),
         /// The system drag of what an element carried out of the view is over: where the person
         /// let it go (`done`) or nowhere (they gave it up, or let it go where nothing takes it).
         carried(carried),
@@ -2685,10 +2729,29 @@ interface types {
         %type: option<string>,
     }
 
+    /// Paste: the files the person last copied, if any are on the pasteboard (the application's
+    /// own, from a pane of the terminal, or the system's), come as `files`, with `source` `paste`
+    /// (the system's) or `pane`, `moving` as asked.
+    record paste-panel {
+        /// A cut's paste, which moves where it can.
+        moving: bool,
+    }
+
+    /// The files a page puts on the pasteboard: the page's name for them (`delivering.carry` and
+    /// `lending.carry` name them when they are asked for), and what they are, as `carry-file`s are
+    /// said but not in a frame.
+    record copy-files {
+        id: id,
+        files: list<carried-entry>,
+        /// A cut: where the person pastes, they are moved where that can be done.
+        cut: bool,
+    }
+
     /// A panel of the application's for the person to give the page files or a place to save in.
     variant panel {
         pick(pick-panel),
         save(save-panel),
+        paste(paste-panel),
     }
 
     /// One event of a pattern of vibration, for the trackpad: a tap (`seconds` 0) or one held for
@@ -2766,6 +2829,11 @@ interface types {
         fill: list<field-fill>,
         /// Text for the pasteboard.
         copy: option<string>,
+        /// Files for the pasteboard: the entries the page copies, or cuts, by name and not by path
+        /// (as `carry` says files). The host keeps what the page said, and asks for each file the
+        /// way a drag's are asked (`delivering`, `lending`) when something is pasted. Taken only
+        /// for the reply to a key or a command the person gave.
+        copy-files: option<copy-files>,
         /// The pointer's shape after this event.
         cursor: cursor,
         /// What the page asks of its editors, in order. The text of one reply (its loads, its

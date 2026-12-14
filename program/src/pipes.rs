@@ -56,6 +56,20 @@ pub(crate) fn open_at(dir: &File, name: &str, flags: i32) -> io::Result<File> {
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 
+/// Makes a named pipe at `path`, with `mode` (before the process's umask): what a program's
+/// `here` is, in the folder its machine shares (§4.11).
+pub(crate) fn mkfifo(path: &Path, mode: libc::mode_t) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a NUL in a path"))?;
+    // SAFETY: a NUL-terminated path that lives for the call.
+    if unsafe { libc::mkfifo(path.as_ptr(), mode) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 /// Makes `to`, which must not exist, a copy-on-write clone of the file at `from`, where the file
 /// system can share the blocks of the two (APFS, Btrfs, XFS with reflinks). True when it did; the
 /// clone then has `from`'s bytes and no others, and when it did not, `to` is not there.

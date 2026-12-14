@@ -528,6 +528,7 @@ impl Pair {
             | Event::Carried { .. }
             | Event::Saving(_)
             | Event::Delivering { .. }
+            | Event::Lending { .. }
             | Event::Pointer { .. }
             | Event::EditorReady { .. }
             | Event::Browser { .. }

@@ -45,7 +45,8 @@ local BUTTON_TONES = { neutral = true, primary = true, danger = true }
 -- person most likely does, "danger" for what cannot be taken back), the keys that do the same
 -- (`keys`, said in its tip), the tip's words, a label for a screen reader where the words do not
 -- say it, and `disabled`. Pressed with the pointer, or with enter or the space bar while it has the
--- keyboard: `{ kind = "press" }`.
+-- keyboard: `{ kind = "press" }`. `enter = false` leaves enter to what the button is in (the space bar
+-- still presses it), and `quiet` (a function) says whether a key may not press it yet.
 basic.button = core.component("button", {
 	check = function(props)
 		if props.title == nil and props.label == nil then
@@ -118,6 +119,16 @@ basic.button = core.component("button", {
 	key = function(_, _, props, _, event)
 		if props.disabled or not presses(event) then
 			return nil
+		end
+		-- Enter is left to what the button is in (a dialog's Enter is its primary action's, whatever
+		-- button has the keyboard), and the space bar still presses it.
+		if props.enter == false and event.key == "enter" then
+			return nil
+		end
+		-- A button that is told to wait (`quiet`, a function: a dialog's guard) is not pressed by a key
+		-- until it says it need not, and the key is not a thing the page behind it hears either.
+		if props.quiet ~= nil and props.quiet() then
+			return true
 		end
 		return true, { kind = "press" }
 	end,

@@ -1026,6 +1026,7 @@ impl Page {
             source: FileSource::Drop,
             entries: Vec::new(),
             paths,
+            moving: false,
         });
     }
 
@@ -1043,6 +1044,19 @@ impl Page {
     /// page draws a file as `file:` and the handle, and the host's [`pencere_sandbox::Assets`]
     /// answers that name from its own table of handles, never from a path.
     pub fn give(&mut self, at: Point, source: FileSource, entries: Vec<FileEntry>) {
+        self.give_moving(at, source, entries, false);
+    }
+
+    /// As [`Page::give`], with whether the person moves the files (of [`FileSource::Pane`] and of a
+    /// paste that follows a cut): the page tells its program, which moves them only where it knows
+    /// it can.
+    pub fn give_moving(
+        &mut self,
+        at: Point,
+        source: FileSource,
+        entries: Vec<FileEntry>,
+        moving: bool,
+    ) {
         let at = self.state.place.to_page(at);
         let paths = entries
             .iter()
@@ -1053,6 +1067,7 @@ impl Page {
             source,
             entries,
             paths,
+            moving,
         });
     }
 
@@ -1086,6 +1101,19 @@ impl Page {
     /// that number, or is not one this page began of that element (or is too old to be remembered),
     /// there is no entry, and no place either: nothing is delivered that the drag did not carry.
     pub fn delivering(&mut self, carry: Id, drag: u64, index: usize, place: Option<Saving>) {
+        self.delivering_to(carry, drag, index, place, false);
+    }
+
+    /// As [`Page::delivering`], where `pane` says the asker is a pane of this application (not another
+    /// one): the page does not show a transfer of its own for it.
+    pub fn delivering_to(
+        &mut self,
+        carry: Id,
+        drag: u64,
+        index: usize,
+        place: Option<Saving>,
+        pane: bool,
+    ) {
         let entry = self
             .state
             .carried
@@ -1099,6 +1127,31 @@ impl Page {
             index,
             entry,
             place,
+            drag,
+            pane,
+        });
+    }
+
+    /// A pane of this application the drag `drag` ([`CarryOut::drag`], or [`crate::host::CopiedFiles`]'s)
+    /// out of the view of the element named `carry` was let go on asks where the `index`th (from 0) of
+    /// the files it carried is: `handle` is what the page passes on to its program, which answers
+    /// `files.lend(handle, path)`. The page is told with the file as it said it when the drag began
+    /// ([`Event::Lending::entry`]); a drag it does not remember has none, and its program has nothing
+    /// to lend.
+    pub fn lending(&mut self, carry: Id, drag: u64, index: usize, handle: String) {
+        let entry = self
+            .state
+            .carried
+            .iter()
+            .find(|(number, carrier, _)| *number == drag && *carrier == carry)
+            .and_then(|(_, _, files)| files.get(index))
+            .cloned();
+        self.state.event(Event::Lending {
+            carry,
+            index,
+            entry,
+            drag,
+            handle,
         });
     }
 
@@ -1933,6 +1986,19 @@ impl State {
                 if self.menu_pastes.len() > MENUS_KEPT {
                     self.menu_pastes.remove(0);
                 }
+            }
+            // Files a page copies are the person's act as a drag is: they are counted as one, and what
+            // they are is kept for as long as the host takes to ask for them (`delivering`, `lending`).
+            if let Some(copy) = answer.reply.copy_files.as_mut() {
+                self.drags += 1;
+                copy.drag = self.drags;
+                self.carried.push((copy.drag, copy.id, copy.files.clone()));
+                if self.carried.len() > CARRIED_KEPT {
+                    self.carried.remove(0);
+                }
+            }
+            if !answer.person {
+                answer.reply.copy_files = None;
             }
             // What the kit has to say to the page's author about a reply goes with the image's.
             self.diagnostics.append(&mut answer.reply.diagnostics);

@@ -2327,3 +2327,154 @@ fn a_file_of_a_folder_goes_through_the_hosts_folder_like_any_place() {
     let (told, _) = rig.take();
     assert!(told.is_empty(), "{told:?}");
 }
+
+// ---- two views of one terminal (specifications §4.11 and §8.13) -------------------------------
+
+const OTHERS_TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+#[test]
+fn a_welcome_gives_a_token_for_here_and_the_program_says_which_it_found() {
+    let mut rig = rig(&[ViewKind::Lua]);
+    // A host that does not offer it names nothing, and what a program says of it is ignored.
+    let welcome = hello_with(&mut rig, &["lua"]);
+    assert!(welcome["here"].is_null(), "{welcome}");
+    assert_eq!(rig.host.here_token(), None);
+    rig.json("here", &json!({"seen": [], "stage": true}));
+    assert!(rig.host.here_said().is_none());
+
+    rig.host.offer_here(true);
+    let welcome = hello_with(&mut rig, &["lua"]);
+    assert!(
+        welcome["features"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("here")),
+        "{welcome}"
+    );
+    let token = welcome["here"]["token"].as_str().unwrap().to_owned();
+    assert!(
+        token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{token}"
+    );
+    assert_ne!(Some(token.as_str()), welcome["token"].as_str());
+    assert_eq!(rig.host.here_token(), Some(token.as_str()));
+    assert!(rig.host.here_said().is_none(), "nothing said yet");
+
+    // What the program says is kept, and nothing is written for it; a `here` that is not one is
+    // ignored and the one before it stands.
+    rig.json("here", &json!({"seen": [OTHERS_TOKEN], "stage": true}));
+    let (wrote, _) = rig.take();
+    assert!(wrote.is_empty(), "{wrote:?}");
+    let said = rig.host.here_said().unwrap().clone();
+    assert_eq!(said.seen, vec![OTHERS_TOKEN.to_owned()]);
+    assert!(said.stage);
+    rig.json("here", &json!({"seen": ["0123"]}));
+    rig.json("here", &json!({"seen": [OTHERS_TOKEN], "stage": "yes"}));
+    assert_eq!(rig.host.here_said(), Some(&said));
+
+    // A token is of one `welcome`: the next has another and nothing of what was said.
+    let again = hello_with(&mut rig, &["lua"]);
+    let next = again["here"]["token"].as_str().unwrap();
+    assert_ne!(next, token);
+    assert_eq!(rig.host.here_token(), Some(next));
+    assert!(rig.host.here_said().is_none());
+
+    // And a host that stops offering it has none.
+    rig.host.offer_here(false);
+    assert_eq!(rig.host.here_token(), None);
+}
+
+#[test]
+fn a_lend_gives_the_path_of_a_handle_the_host_asked_for_once_and_of_no_other() {
+    let mut rig = rig(&[ViewKind::Lua]);
+    let lend = |handle: &str, path: &str| json!({"handle": handle, "path": path, "mark": "1:2:f"});
+    let told = |rig: &mut Rig| -> (String, Option<String>, Vec<Action>) {
+        let (wrote, acted) = rig.take();
+        let [lent] = wrote.as_slice() else {
+            panic!("expected a lent, got {wrote:?}");
+        };
+        assert_eq!(lent.kind, "lent");
+        let body: Value = serde_json::from_str(&lent.payload).unwrap();
+        (
+            lent.re().map_or_else(String::new, |re| re.to_string()),
+            body["code"].as_str().map(str::to_owned),
+            acted,
+        )
+    };
+    // Not offered: nobody asks, and a `lend` is ignored.
+    up(&mut rig, &json!({}));
+    let view = rig.host.view_id().expect("a view that has files");
+    assert_eq!(rig.host.grant_lend(view), None);
+    rig.json("lend", &lend(OTHERS_TOKEN, "/tmp/a"));
+    assert!(rig.take().0.is_empty());
+
+    rig.host.offer_lend(true);
+    let handle = rig.host.grant_lend(view).expect("a handle to lend");
+    // What the words say is checked first, and the handle waits for a right one.
+    let asked = rig.json("lend", &lend(&handle, "a/relative"));
+    let (re, code, acted) = told(&mut rig);
+    assert_eq!((re, code), (asked.to_string(), Some("invalid".into())));
+    assert!(acted.is_empty());
+    let asked = rig.json("lend", &lend(OTHERS_TOKEN, "/tmp/a"));
+    let (re, code, _) = told(&mut rig);
+    assert_eq!((re, code), (asked.to_string(), Some("handle".into())));
+    // A handle of a file the person gave is not one to lend.
+    let given = rig
+        .host
+        .grant_file(&FileGrant { size: 1 })
+        .expect("a handle");
+    rig.json("lend", &lend(&given, "/tmp/a"));
+    let (_, code, acted) = told(&mut rig);
+    assert_eq!(code.as_deref(), Some("handle"));
+    assert!(acted.is_empty());
+
+    let asked = rig.json("lend", &lend(&handle, "/home/a/b.txt"));
+    let (re, code, acted) = told(&mut rig);
+    assert_eq!((re, code), (asked.to_string(), None));
+    assert_eq!(
+        acted,
+        vec![Action::Lent {
+            handle: handle.clone(),
+            path: "/home/a/b.txt".into(),
+            mark: "1:2:f".into(),
+        }]
+    );
+    // Once: the handle is used up.
+    rig.json("lend", &lend(&handle, "/home/a/c.txt"));
+    let (_, code, acted) = told(&mut rig);
+    assert_eq!(code.as_deref(), Some("handle"));
+    assert!(acted.is_empty());
+
+    // A handle the host stopped waiting for is nothing.
+    let waited = rig.host.grant_lend(view).expect("a handle to lend");
+    rig.host.forget_lend(&waited);
+    rig.json("lend", &lend(&waited, "/home/a/b.txt"));
+    assert_eq!(told(&mut rig).1.as_deref(), Some("handle"));
+    // A view that is not the one that was dragged from gets none.
+    let mut other = self::rig(&[ViewKind::Lua]);
+    other.host.offer_lend(true);
+    up(&mut other, &json!({}));
+    assert_eq!(other.host.grant_lend(view), None);
+}
+
+#[test]
+fn a_file_carried_from_another_view_is_read_and_staged_as_a_carried_one() {
+    let mut rig = rig(&[ViewKind::Lua]);
+    up(&mut rig, &json!({}));
+    let carried = rig
+        .host
+        .grant_carried(&FileGrant { size: 3 })
+        .expect("a handle");
+    let given = rig
+        .host
+        .grant_file(&FileGrant { size: 3 })
+        .expect("a handle");
+    for (handle, expected) in [(&carried, true), (&given, false)] {
+        rig.json("read", &json!({"handle": handle, "offset": 0, "length": 3}));
+        let (_, acted) = rig.take();
+        let [Action::ReadFile { carried, .. }] = acted.as_slice() else {
+            panic!("expected one read, got {acted:?}");
+        };
+        assert_eq!(*carried, expected);
+    }
+}

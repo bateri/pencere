@@ -434,6 +434,8 @@ struct Seen {
     pasteboard: Option<String>,
     /// Every write to the pasteboard that a page or the person's copy key made, oldest first.
     copies: Vec<Copied>,
+    /// Files the page put on the pasteboard ([`Host::copy_files`]), oldest first.
+    copied_files: Vec<pencere_view::CopyFiles>,
     links: Vec<String>,
     /// Every vibration the page asked for, in order, whatever a device would have done with it.
     haptics: Vec<Haptic>,
@@ -622,6 +624,10 @@ impl<P: Peer> Host for Deliver<'_, P> {
     fn copy(&mut self, text: String, by_person: bool) {
         self.seen.pasteboard = Some(text.clone());
         self.seen.copies.push(Copied { text, by_person });
+    }
+
+    fn copy_files(&mut self, files: pencere_view::CopyFiles) {
+        self.seen.copied_files.push(files);
     }
 
     fn link(&mut self, url: String) {
@@ -2480,9 +2486,89 @@ impl<P: Peer> Headless<P> {
                     media_type: pencere_wire::bundle::media_type_of(name).to_owned(),
                     path: None,
                     folder: false,
+                    mark: None,
+                    token: None,
                 }
             })
             .collect()
+    }
+
+    /// The host gives the page `entries` as it made them (a pane's, with a path and a mark of what
+    /// another view lent, or a handle only), as `source` says, on the middle of the element named
+    /// `name`; `moving` says whether they are to be moved.
+    ///
+    /// # Errors
+    ///
+    /// As [`Headless::click`].
+    pub fn give_entries(
+        &mut self,
+        name: &str,
+        source: FileSource,
+        entries: Vec<FileEntry>,
+        moving: bool,
+    ) -> Result<(), Error> {
+        let at = self.reach(name)?;
+        self.page.give_moving(at, source, entries, moving);
+        self.settle()
+    }
+
+    /// A pane of the application the `carry`th drag out of the view ([`Headless::carries`], from 0)
+    /// was let go on asks where its `index`th file is: the host makes a handle for the answer, and
+    /// the page is told ([`Page::lending`]). The handle.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoCarriedFile`] where no such drag or file is, and as [`Headless::settle`].
+    pub fn lend(&mut self, carry: usize, index: usize) -> Result<String, Error> {
+        let (id, _, _) = self.carried_file(carry, index)?;
+        let drag = self.drag_of(carry);
+        let handle = self.beside.handle();
+        self.page.lending(id, drag, index, handle.clone());
+        self.settle()?;
+        Ok(handle)
+    }
+
+    /// As [`Headless::lend`], for the `copy`th put of files on the pasteboard
+    /// ([`Headless::copied_files`], from 0).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoCarriedFile`] where there is no such copy, and as [`Headless::settle`].
+    pub fn lend_copied(&mut self, copy: usize, index: usize) -> Result<String, Error> {
+        let copied = self
+            .seen
+            .copied_files
+            .get(copy)
+            .ok_or(Error::NoCarriedFile { carry: copy, index })?;
+        let (id, drag) = (copied.id, copied.drag);
+        let handle = self.beside.handle();
+        self.page.lending(id, drag, index, handle.clone());
+        self.settle()?;
+        Ok(handle)
+    }
+
+    /// The host is asked, by a pane of the application or another application, for the `index`th file
+    /// of the `copy`th put of files on the pasteboard, and the page is told as it is for a drag's
+    /// ([`Page::delivering_to`]); no place is made.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoCarriedFile`] where there is no such copy, and as [`Headless::settle`].
+    pub fn give_up_copied(&mut self, copy: usize, index: usize) -> Result<(), Error> {
+        let copied = self
+            .seen
+            .copied_files
+            .get(copy)
+            .ok_or(Error::NoCarriedFile { carry: copy, index })?;
+        let (id, drag) = (copied.id, copied.drag);
+        self.page.delivering_to(id, drag, index, None, true);
+        self.settle()
+    }
+
+    /// Every put of files on the pasteboard the page made by the person's act, oldest first
+    /// ([`Host::copy_files`]).
+    pub fn copied_files(&self) -> &[pencere_view::CopyFiles] {
+        &self.seen.copied_files
     }
 
     /// `count` files are dragged from outside over the middle of the element named `name`.

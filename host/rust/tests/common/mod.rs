@@ -145,6 +145,13 @@ pub fn session_of(
     if config["probe"].as_bool() == Some(true) {
         session.offer_probe(true);
     }
+    // A host that tells programs apart by machine, or asks a program where a carried file is.
+    if config["here"].as_bool() == Some(true) {
+        session.offer_here(true);
+    }
+    if config["lend"].as_bool() == Some(true) {
+        session.offer_lend(true);
+    }
     // A host that makes a place of a folder the person lets a drag go on says so.
     if config["folder-write"].as_bool() == Some(true) {
         session.offer_folder_write(true);

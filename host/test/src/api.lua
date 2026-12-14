@@ -770,7 +770,7 @@ end
 -- point x, y of the page's view: pressed at its middle and moved there. An element that carries
 -- something (`:carry`) is then handed to the system once the pointer has moved far enough, and the
 -- page hears no more of the pointer until `page:finish_carry(done)` ends the system's drag;
--- `page:carries()` lists what was handed over: `{ text = | path =, url =, files =, x =, y =, rect = }`.
+-- `page:carries()` lists what was handed over: `{ text = | path =, url =, files =, lends =, x =, y =, rect = }`.
 function Locator:drag_out(x, y)
 	local item = the_one(self, "drag_out")
 	if item.role ~= "id" then
@@ -821,6 +821,19 @@ function Locator:give_files(files, options)
 		fail("give_files: the thing files are given on is found by its id (get_by_id)")
 	end
 	return self.page.raw:give_files(item.id, files, options and options.source)
+end
+
+-- locator:give_pane_files(files[, { move = }]): another pane of the application lent files (§8.13),
+-- given on the element's middle (found by its id): each `{ name =, size =, path =, mark =, token =,
+-- handle = }`, with a `path`, a `mark` and a `token` where the other pane's program lent it and this
+-- one's is on its machine, and with the handle alone where it is not. `move` as the person moves
+-- them. The page is told `files` with `source` "pane".
+function Locator:give_pane_files(files, options)
+	local item = the_one(self, "give_pane_files")
+	if item.role ~= "id" then
+		fail("give_pane_files: the thing files are given on is found by its id (get_by_id)")
+	end
+	return self.page.raw:give_pane_files(item.id, files, options and options.move)
 end
 
 -- locator:drag_files_over([count]): `count` files (1 if not given) dragged from outside the page
@@ -1130,7 +1143,7 @@ for _, name in ipairs({
 	"drag_files_over",
 	-- page:drag_files_away(): the files dragged over the page go away from it without being dropped.
 	"drag_files_away",
-	-- page:panel(): the panel the page asked for, while it is up: { kind = "pick", multiple = } or
+	-- page:panel(): the panel the page asked for, while it is up: { kind = "paste", move = }, { kind = "pick", multiple = } or
 	-- { kind = "save", name =, type = }; nil where none is up.
 	"panel",
 	-- page:choose_files(given): the person chooses files { { name =, data = }, ... } in the Open panel
@@ -1174,6 +1187,11 @@ for _, name in ipairs({
 	-- program sends after that is refused with `handle`), and the page is told `delivering` with no
 	-- handle.
 	"give_up_delivery",
+	-- page:lend(index[, carry]): a pane of the application the drag out of the view was let go on asks
+	-- where the `index`th file (from 1) of what the drag said (of `carries()`'s `carry`th, from 1; the
+	-- last by default) is: the page is told `lending` with a handle, which this gives. The drag has to
+	-- have said `lends = true`; no such drag or file fails the test.
+	"lend",
 	-- page:links(): the addresses the page asked to open, in order, each one the sandbox let through.
 	"links",
 

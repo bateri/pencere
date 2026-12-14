@@ -187,12 +187,17 @@ impl ViewId {
 /// What a handle is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Use {
-    /// A file the person gave, which the program reads.
-    Read { size: u64 },
+    /// A file the person gave, which the program reads; `carried` when it is one the person carried
+    /// from another view of the terminal, whose bytes the terminal gets from there
+    /// ([`Session::grant_carried`]).
+    Read { size: u64, carried: bool },
     /// A place the person chose to save in, which the program writes to.
     Save,
     /// A folder the person let a drag go on, which the program makes the entries of (§8.12).
     Folder,
+    /// A file or folder of this view that the person carried to another, whose path the program is
+    /// asked for once, with a `lend` (§8.13, [`Session::grant_lend`]).
+    Lend,
 }
 
 /// Where a place to save stands.
@@ -637,7 +642,10 @@ impl<S: Store, E: Entropy> Session<S, E> {
         files.handles.insert(
             handle.clone(),
             Handle {
-                usage: Use::Read { size: grant.size },
+                usage: Use::Read {
+                    size: grant.size,
+                    carried: false,
+                },
                 saving: Saving::Open {
                     next: 0,
                     written: false,
@@ -770,7 +778,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
             None => Some("handle"),
             Some(files) => match files.handles.get(&read.handle) {
                 Some(Handle {
-                    usage: Use::Read { size },
+                    usage: Use::Read { size, .. },
                     ..
                 }) if is_handle(&read.handle) => {
                     if read.length == 0 || read.length > MAX_FILE_PIECE || read.offset > *size {
@@ -788,6 +796,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
             self.data(message.id, Err(code));
             return;
         }
+        let carried = self.carried(&read.handle);
         if let Some(files) = self.files_mut() {
             files.reads.push((message.id, read.length));
         }
@@ -796,6 +805,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
             handle: read.handle,
             offset: read.offset,
             length: read.length,
+            carried,
         });
     }
 

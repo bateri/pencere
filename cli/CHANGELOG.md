@@ -8,6 +8,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Added
 
+- **`files.lend(handle, path)` and `files.is_lent(path, mark, token)`**: a program says where a file a pane asked for is, and proves that what another view lent is on its machine before it moves it. `page:give_pane_files(files[, { move = }])`, `page:lend(index[, carry])` and `page:panel()` of a paste play the other pane and the pasteboard in a test.
 - **`files.send_folder(handle, from)`** writes a folder to the place of a folder an application asked for: files, empty folders and links, with what could not be sent listed in `left_out`. A test plays the application with `page:deliver`, which gives `folder = true` for a folder.
 - **`page:press(keys, { layout = "turkish-q" })`** presses the key of a layout that makes the keys (`"us"` is the default), and tells the page what the key typed and what it types alone.
 - **A test fails for keys a page binds that are not keys on every keyboard**: keys that US or Turkish QWERTY PC has no key for (`cmd+[`), a sign written with ⌥, keys bateri keeps from a page, keys that are a dead key on a layout (`alt+e` on a US keyboard), and two keys one press satisfies, with the keys, the layout and why.

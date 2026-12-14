@@ -17,7 +17,7 @@
 --       The person did something. `event` is { type = "move" | "leave" | "press" | "release" |
 --       "extra_press" | "extra_release" | "wheel" | "magnify" | "smart_magnify" | "rotate" |
 --       "swipe" | "pressure" | "scrolled" | "key" | "key_up" | "mods" | "text" | "focus" | "menu" |
---       "command" | "files" | "files_over" | "files_left" | "link_dropped" | "carried" | "saving" | "delivering" |
+--       "command" | "files" | "files_over" | "files_left" | "link_dropped" | "carried" | "saving" | "delivering" | "lending" |
 --       "terminal_look",
 --       ... } in the page's points: move/press/release/wheel/files/link_dropped have x and y (press and
 --       release a button, "left", "right" or "middle"; press its `count`, 2 for the second of a
@@ -49,9 +49,13 @@
 --       and does not show one asked for while another is up; a pick of a menu that is no longer
 --       known is not told), command the `id` of the command asked for (its keys are
 --       not told as a key). "files": the person gave the page files — `source` "drop" (on the
---       page, at x and y), "paste" (at the caret) or "pick" (in the Open panel the page asked for;
---       none when the person turned it away) — and `files` lists them, each { handle =, name =,
---       size =, type =, path =, kind = "file" | "folder" }: the page draws one as
+--       page, at x and y), "paste" (at the caret), "pick" (in the Open panel the page asked for;
+--       none when the person turned it away) or "pane" (from another pane of the application: a drag
+--       or a paste of what a page of its own copied; `move` says whether they are to be moved) — and
+--       `files` lists them, each { handle =, name =,
+--       size =, type =, path =, mark =, token =, kind = "file" | "folder" } (`mark` and `token` only
+--       of a file another pane lent, with its `path`: the page passes the three on to its program,
+--       which asks `files.is_lent`): the page draws one as
 --       `pencere.image("file:" .. handle)` and passes the handle on to its program, which reads
 --       the file by it; a folder has no handle; `path` only where the host knows the program reads
 --       the same files as the person, and `paths` the paths there are. The name is the person's
@@ -71,7 +75,13 @@
 --       the drag carried at that place, as the page said it when the drag began (`{ name =, size =,
 --       type =, folder = }`; a folder is `folder = true` with size 0 and no type): the application
 --       asks by number, and a page whose list has moved since says the file it means by `entry`,
---       not by the number (`pencere.has("element.carry_folders")`).
+--       not by the number (`pencere.has("element.carry_folders")`). `drag` is which drag of the
+--       element it is, the host's count (the page keeps what it carried by it, not by the element),
+--       and `pane` is true where the asker is a pane of this application, which shows the transfer
+--       itself. "lending": a pane of the application asks where the `index`th (from 1) of the files
+--       the element `carry` carried (with `lends = true`) is, on this program's machine: `entry`,
+--       `drag` as for "delivering", and `handle`, which the page passes on to its program
+--       (`files.lend(handle, path)`).
 --       A browser (`pencere.browser`) tells "browser", the `browser` and all of what it is, at each
 --       change: the `url` it is at and the `title` of its page, whether it is `loading`, whether there
 --       is a page to go `back` or `forward` to, its `status` ("ready", "starting", "crashed",
@@ -148,6 +158,9 @@
 --     false (load it again from where it is) }, or { command = "find", pattern = "text", case =
 --     false (either case) } (an empty pattern ends the search), link = "https://...", wake = seconds,
 --     text_size = points,
+--     copy = { text =, files = { { name =, size =, type =, folder = }, ... }, id = "name", cut = true } (files
+--     for the pasteboard by name, `pencere.has("reply.copy_files")`), paste = true or { move = true } (ask
+--     for the files last copied, which come as `files`; one panel of the three a reply),
 --     pick = true or { multiple = true } (the Open panel), save = "name" or { name =, type = } (the
 --     Save panel) }
 -- A panel and a menu are shown only for a reply to something the person did (a press or its

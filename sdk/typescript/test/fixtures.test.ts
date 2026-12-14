@@ -403,6 +403,16 @@ describe("every session of the manifest", () => {
               case "fetched":
                 expect(parseFetched(payload), label).toBeDefined();
                 break;
+              case "lent": {
+                // The host's answer to a `lend` (§8.13): this library does not lend, and reads no
+                // more of it than that it is what the specification says.
+                const told = json(payload);
+                expect(
+                  Object.keys(told).every((k) => k === "code"),
+                  label,
+                ).toBe(true);
+                break;
+              }
               case "made":
               case "finished": {
                 // The answers about a folder the host builds (§8.12): this library does not send

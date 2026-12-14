@@ -8,6 +8,7 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 
 ### Added
 
+- **`Carry::lends`, `Event::Lending`, `FileSource::Pane`, `FileEntry::{mark, token}`, `Event::Files::moving`, `Event::Delivering::{drag, pane}`, `Reply::copy_files`, `CopyFiles` and `Panel::Paste`**: a pane of the application asks where a carried file is, the page is given the files of another pane (with a path and a mark where they were lent), says the files it copies and asks for a paste.
 - **`CarryFile::folder` and `Event::Delivering::entry`**: an element says a folder it carries, and a page is told the entry the drag carried at the number asked for.
 - **`Press` and `Shortcut::matches`**: a key pressed is two characters, what it typed and what it types alone (`base`), and one rule reads every shortcut: ⌘ and ⌃ are held as the keys say, keys that name neither shift nor alt are what the key typed, keys that name them are what it types alone. A press with neither ⌘ nor ⌃ is text, and what ⌥ typed is its character (`[` for ⌥8 on a Turkish keyboard); with either held it is a command and ⌥ is a modifier.
 - **`Carry::files`, `CarryFile` and `Event::Delivering`**: the files an element says it carries for an application that takes files, and the ask of that application for one.

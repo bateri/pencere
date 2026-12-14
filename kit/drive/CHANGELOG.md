@@ -8,6 +8,7 @@ All notable changes to the `pencere-drive` crate are recorded here. The format f
 
 ### Added
 
+- **`Page::lending`, `Page::delivering_to`, `Page::give_moving`, `Host::copy_files`, `Headless::lend`, `lend_copied`, `give_entries`, `give_up_copied` and `copied_files`**: the host asks where a carried file is, gives the page the files of another pane, and keeps the files a page copies as it keeps a drag's (the drive counts them as a drag: `CopyFiles::drag`).
 - **`Peer::place_folder` and `Delivery::folder`**: `Headless::deliver` makes the place of a folder for an entry that is one, and a program in this process (`InProcess`) builds its tree beside it and gives it its name when the program finishes it, never in place of what is there.
 - **`keyboards`**: the layouts US and Turkish QWERTY PC as macOS types them (generated, in the crate), the keys bateri keeps from a page by default, and `check` and `audit` for the keys a page binds: keys no key of a layout makes, a sign written with ⌥, keys that are bateri's, keys that are a dead key on a layout (`alt+e` on a US keyboard, `shift+3` on a Turkish one: the key only starts an accent and no shortcut reads it), and two keys one press satisfies.
 - **`Headless::press_on(keys, layout)`** presses the key of a layout that makes the keys and tells the page both characters; `Headless::press` is the US one, and `check_keys` is the audit of the page that is open.

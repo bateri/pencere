@@ -2827,6 +2827,34 @@ fn bytes_are_saved_where_the_person_chose_and_a_file_is_not_received_over_one_th
 }
 
 #[test]
+fn a_path_is_lent_only_by_a_program_whose_pipe_this_one_reads_and_the_words_are_checked() {
+    let dir = directory("lent");
+    let file = dir.join("lent.txt");
+    std::fs::write(&file, "x").expect("a file");
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local files = pencere.files
+        -- No program of this machine reads a pipe of this token: not lent, whatever the mark.
+        print(files.is_lent({path:?}, "1:2:f", string.rep("0", 32)))
+        print(files.is_lent("/nowhere/at/all", "1:2:f", string.rep("1", 32)))
+        print(files.is_lent({path:?}, "1:2:f", "not-a-token"))
+        local ok, err = pcall(files.is_lent, {path:?}, "m")
+        print(ok)
+        -- Nothing is at the path: the words are read before anything is sent.
+        local lent, why = pcall(files.lend, "h", "relative/path")
+        print(lent, why.code)
+        "#,
+        path = file.to_str().expect("text")
+    ));
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert_eq!(
+        printed, "false\nfalse\nfalse\nfalse\nfalse\tio\n",
+        "{printed}"
+    );
+}
+
+#[test]
 fn what_a_program_says_is_given_to_its_handler_one_line_at_a_time_and_is_not_read_ahead() {
     let (exit, printed) = run(r#"
         local pencere = require("pencere")

@@ -28,6 +28,7 @@
 //! the pane ([`Observed`]), the clock behind every timeout, the web view, the
 //! sandbox of the views it draws itself and the window.
 
+mod carrying;
 mod files;
 mod folders;
 mod native;
@@ -54,8 +55,9 @@ use crate::frame::{
 };
 use crate::icon::{self, Icon};
 use crate::message::{
-    self, Bye, Dismiss, FEATURE_DISMISS, FEATURE_FOLDER_WRITE, FEATURE_PROBE, FEATURE_STAGE,
-    Features, Hello, HostInfo, OpenBody, Reason, SUPPORTED_VERSIONS, TokenProbe, ViewOffer,
+    self, Bye, Dismiss, FEATURE_DISMISS, FEATURE_FOLDER_WRITE, FEATURE_HERE, FEATURE_LEND,
+    FEATURE_PROBE, FEATURE_STAGE, Features, Hello, HostInfo, OpenBody, Reason, SUPPORTED_VERSIONS,
+    TokenProbe, ViewOffer,
 };
 use crate::sandbox::{self, Access, AccessError, Consent, Grant};
 use crate::take::Kind;
@@ -436,6 +438,12 @@ pub enum Action {
         offset: u64,
         /// How many, at most ([`MAX_FILE_PIECE`]).
         length: u64,
+        /// The file is one the person carried from another view of the terminal
+        /// ([`Session::grant_carried`]): its bytes are those of the file that view carried, which
+        /// the terminal reads where it keeps them, and which may still be coming (a read of bytes
+        /// that are not there yet waits for them, and is answered with what there is when the file
+        /// ends: §8.9).
+        carried: bool,
     },
     /// Write these bytes at `offset` of the place to save whose handle this is, and answer with
     /// [`Session::file_written`] and `write` (specification §8.10). The writes of a handle come in
@@ -492,6 +500,9 @@ pub enum Action {
         offset: u64,
         /// The name of the pipe: 32 lowercase hex digits, the host's own.
         pipe: String,
+        /// As [`Action::ReadFile::carried`]: the file is one carried from another view, and the pipe
+        /// is given its bytes as they come.
+        carried: bool,
     },
     /// Make a pipe named `pipe` in the host's folder (§8.11, [`Session::offer_stage`]), call
     /// [`Session::pipe_ready`] with `fetch` once it exists, then open it for reading (which waits
@@ -602,6 +613,19 @@ pub enum Action {
         /// Why: `busy` (a listener is up already; ask again later), `io` or `invalid`, or a word a
         /// later version says.
         code: String,
+    },
+    /// The program said where, on its machine, the file or folder of a handle [`Session::grant_lend`]
+    /// made is (`lend`, §8.13), and the session has answered it with a `lent`. Nothing is asked of
+    /// the terminal: it keeps the words for the view the person carried the file to, which is
+    /// handed the path, the `mark` and the token of the program's `here` only when the terminal
+    /// found the two views on one machine (§4.11).
+    Lent {
+        /// The handle [`Session::grant_lend`] made.
+        handle: String,
+        /// The path, absolute, of the program's machine.
+        path: String,
+        /// The program's words about what is at the path, which only the program reads again.
+        mark: String,
     },
     /// The view is to forget the files of these names (`sha256:` and a digest), which the program
     /// let go of: a view the terminal draws itself drops what it decoded of them (§8.8).
@@ -842,6 +866,13 @@ pub struct Session<S: Store, E: Entropy> {
     probe: bool,
     /// Whether the host makes a place of a folder for the program to write a tree into (§8.12).
     folder_write: bool,
+    /// Whether the host tells programs apart by machine with a `here` (§4.11).
+    here_offered: bool,
+    /// Whether the host asks a program for the path of what was carried from its view (§8.13).
+    lend_offered: bool,
+    /// The token the latest `welcome` gave the program for its `here` (§4.11), and what the program
+    /// has said of it since.
+    here: Option<carrying::Here>,
     phase: Phase,
     /// What the view that runs has attached, which a thread other than the session's can read
     /// (`attached_files`). Every view's files are put in it and emptied from it.
@@ -854,7 +885,7 @@ pub struct Session<S: Store, E: Entropy> {
 
 /// The names of the features a welcome lists, as many as the host offers.
 struct FeatureNames {
-    names: [&'static str; 4],
+    names: [&'static str; 6],
     len: usize,
 }
 
@@ -889,6 +920,9 @@ impl<S: Store, E: Entropy> Session<S, E> {
             stage: None,
             probe: false,
             folder_write: false,
+            here_offered: false,
+            lend_offered: false,
+            here: None,
             phase: Phase::Idle,
             attached: AttachedFiles::default(),
             stream: StreamDecoder::new(Direction::ToHost),
@@ -957,6 +991,8 @@ impl<S: Store, E: Entropy> Session<S, E> {
             "make" => self.on_make(&message),
             "finish" => self.on_finish(&message),
             "probed" => self.on_probed(&message),
+            "here" => self.on_here(&message),
+            "lend" => self.on_lend(&message),
             "msg" => self.on_msg(&message),
             "bye" => self.on_bye(&message),
             "dismiss" => self.on_dismiss(&message),
@@ -1196,6 +1232,11 @@ impl<S: Store, E: Entropy> Session<S, E> {
         self.token = Some(token.clone());
         self.offered = offered;
         self.restart_offer = restart;
+        // The token of `here` is of this `welcome` alone, and what the program said of the last
+        // one is of a program that has not heard this.
+        self.here = self
+            .here_offered
+            .then(|| carrying::Here::new(&mut self.entropy));
         token
     }
 
@@ -1206,7 +1247,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
     /// if it was told to ([`Session::offer_folder_write`]), in that order.
     fn feature_names(&self) -> FeatureNames {
         let mut names = FeatureNames {
-            names: [""; 4],
+            names: [""; 6],
             len: 0,
         };
         for (listed, name) in [
@@ -1214,6 +1255,8 @@ impl<S: Store, E: Entropy> Session<S, E> {
             (self.stage.is_some(), FEATURE_STAGE),
             (self.probe, FEATURE_PROBE),
             (self.folder_write, FEATURE_FOLDER_WRITE),
+            (self.here_offered, FEATURE_HERE),
+            (self.lend_offered, FEATURE_LEND),
         ] {
             if listed && let Some(slot) = names.names.get_mut(names.len) {
                 *slot = name;
@@ -1227,6 +1270,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
         Features {
             names: names.listed(),
             stage: self.stage.as_ref(),
+            here: self.here.as_ref().map(carrying::Here::token),
         }
     }
 

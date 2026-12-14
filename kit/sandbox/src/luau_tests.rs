@@ -2699,7 +2699,8 @@ fn a_script_drags_and_is_told_commands_keys_that_go_up_modifiers_and_dropped_fil
                 at: Point::new(7.0, 3.0),
                 source: pencere_view::FileSource::Drop,
                 entries: Vec::new(),
-                paths: vec!["/tmp/a.png".into(), "/tmp/b.png".into()]
+                paths: vec!["/tmp/a.png".into(), "/tmp/b.png".into()],
+                moving: false,
             },
             &mut page
         ),
@@ -3908,6 +3909,8 @@ fn an_element_that_carries_files_says_them_in_the_frame_and_an_application_that_
                     handle: "0123".to_owned(),
                     name: "c.bin".to_owned(),
                 }),
+                drag: 0,
+                pane: false,
             },
             &mut page
         ),
@@ -3925,6 +3928,8 @@ fn an_element_that_carries_files_says_them_in_the_frame_and_an_application_that_
                     folder: false,
                 }),
                 place: None,
+                drag: 0,
+                pane: false,
             },
             &mut page
         ),
@@ -3946,6 +3951,8 @@ fn an_element_that_carries_files_says_them_in_the_frame_and_an_application_that_
                     handle: "0456".to_owned(),
                     name: "dir 2".to_owned(),
                 }),
+                drag: 0,
+                pane: false,
             },
             &mut page
         ),
@@ -3959,10 +3966,182 @@ fn an_element_that_carries_files_says_them_in_the_frame_and_an_application_that_
                 index: 9,
                 entry: None,
                 place: None,
+                drag: 0,
+                pane: false,
             },
             &mut page
         ),
         "has card 10 nil nil nil nil nil nil"
+    );
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
+fn a_page_lends_copies_pastes_and_is_given_the_files_of_a_pane() {
+    let mut page = open_script(
+        r##"
+        local last = "none"
+        return {
+            render = function()
+                return pencere.div()
+                    :child(pencere.div():id("card"):size(40, 20)
+                        :carry({ text = "x", files = { { name = "a.txt", size = 1 } }, lends = true }))
+                    :child(pencere.div():id("plain"):size(40, 20):carry({ text = "y", files = { { name = "b.txt", size = 2 } } }))
+                    :child(pencere.text(last))
+            end,
+            handle = function(event)
+                if event.type == "files" then
+                    local file = event.files[1]
+                    last = table.concat({ event.source, tostring(event.move), file.name, tostring(file.path),
+                        tostring(file.mark), tostring(file.token), tostring(file.handle) }, " ")
+                elseif event.type == "lending" then
+                    last = table.concat({ "lending", event.carry, event.index, event.drag, event.handle,
+                        tostring(event.entry and event.entry.name) }, " ")
+                elseif event.type == "delivering" then
+                    last = table.concat({ "delivering", event.drag, tostring(event.pane) }, " ")
+                elseif event.type == "key" and event.key == "c" then
+                    return { copy = { text = "words", id = "list", cut = true, files = { { name = "a.txt", size = 3, type = "text/plain" }, { name = "dir", folder = true } } } }
+                elseif event.type == "key" and event.key == "v" then
+                    return { paste = { move = true } }
+                elseif event.type == "key" and event.key == "w" then
+                    return { paste = true, pick = true }
+                end
+                return true
+            end,
+        }
+        "##,
+        ModuleLimits::default(),
+    );
+    page.module.render(SIZE, 0.0, false);
+    let update = page.until(Duration::from_secs(20), |u| {
+        u.frame.is_some() || u.closed.is_some()
+    });
+    assert_eq!(update.closed, None, "{:?}", update.closed);
+    let root = update.frame.expect("a page").root;
+    let lends: Vec<_> = root
+        .fold()
+        .into_iter()
+        .filter_map(|node| node.meta.carry.map(|carry| (node.meta.id, carry.lends)))
+        .collect();
+    assert_eq!(
+        lends,
+        [
+            (Some(Id::named("card")), true),
+            (Some(Id::named("plain")), false)
+        ]
+    );
+    let told = |event: Event, page: &mut Open| -> String {
+        page.module.event(event);
+        page.module.render(SIZE, 0.0, false);
+        let replies = page.seen.replies.len();
+        until_seen(page, Duration::from_secs(10), |seen| {
+            seen.replies.len() > replies
+        });
+        page.take(Duration::from_millis(200));
+        let frame = page.seen.frame.clone().expect("a page");
+        words(&frame.root).last().cloned().unwrap_or_default()
+    };
+    // The files of a pane: where they are, the mark of what was there, and whose it was.
+    assert_eq!(
+        told(
+            Event::Files {
+                at: Point::new(1.0, 1.0),
+                source: pencere_view::FileSource::Pane,
+                entries: vec![pencere_view::FileEntry {
+                    handle: Some("ab".repeat(16)),
+                    name: "a.txt".to_owned(),
+                    size: 1,
+                    media_type: "text/plain".to_owned(),
+                    path: Some("/tmp/a.txt".to_owned()),
+                    folder: false,
+                    mark: Some("1:2:f".to_owned()),
+                    token: Some("cd".repeat(16)),
+                }],
+                paths: vec!["/tmp/a.txt".to_owned()],
+                moving: true,
+            },
+            &mut page
+        ),
+        format!(
+            "pane true a.txt /tmp/a.txt 1:2:f {} {}",
+            "cd".repeat(16),
+            "ab".repeat(16)
+        )
+    );
+    assert_eq!(
+        told(
+            Event::Lending {
+                carry: Id::named("card"),
+                index: 0,
+                entry: Some(pencere_view::CarryFile {
+                    name: "a.txt".to_owned(),
+                    size: 1,
+                    media_type: None,
+                    folder: false,
+                }),
+                drag: 5,
+                handle: "ef".repeat(16),
+            },
+            &mut page
+        ),
+        format!("lending card 1 5 {} a.txt", "ef".repeat(16))
+    );
+    assert_eq!(
+        told(
+            Event::Delivering {
+                carry: Id::named("card"),
+                index: 0,
+                entry: None,
+                place: None,
+                drag: 6,
+                pane: true,
+            },
+            &mut page
+        ),
+        "delivering 6 true"
+    );
+    // The page puts files on the pasteboard, a cut, by name, and asks for a paste.
+    let key = |key: &str| {
+        Event::Input(Input::Key {
+            key: Key::Character(key.chars().next().expect("a key")),
+            base: None,
+            mods: Mods::default(),
+        })
+    };
+    told(key("c"), &mut page);
+    let copied = page.seen.replies.last().expect("a reply").reply.clone();
+    assert_eq!(copied.copy.as_deref(), Some("words"));
+    let files = copied.copy_files.expect("files for the pasteboard");
+    assert_eq!(files.id, Id::named("list"));
+    assert!(files.cut);
+    assert_eq!(
+        files.files,
+        [
+            pencere_view::CarryFile {
+                name: "a.txt".to_owned(),
+                size: 3,
+                media_type: Some("text/plain".to_owned()),
+                folder: false,
+            },
+            pencere_view::CarryFile {
+                name: "dir".to_owned(),
+                size: 0,
+                media_type: None,
+                folder: true,
+            },
+        ]
+    );
+    told(key("v"), &mut page);
+    assert_eq!(
+        page.seen.replies.last().expect("a reply").reply.panel,
+        Some(pencere_view::Panel::Paste { moving: true })
+    );
+    // One panel a reply: where one reply asks for two, the Save panel's comes first, then the paste's,
+    // then the Open panel's.
+    told(key("w"), &mut page);
+    assert_eq!(
+        page.seen.replies.last().expect("a reply").reply.panel,
+        Some(pencere_view::Panel::Paste { moving: false })
     );
 }
 

@@ -228,6 +228,13 @@ pub(crate) enum Request {
         cancel: bool,
         reply: SyncSender<Result<(), FileError>>,
     },
+    /// Where a handle's file or folder is on the program's machine (§8.13).
+    Lend {
+        handle: String,
+        path: String,
+        mark: String,
+        reply: SyncSender<Result<(), FileError>>,
+    },
 }
 
 /// What the program does with how a command it lent the terminal to ended, before the view is

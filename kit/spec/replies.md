@@ -48,7 +48,9 @@ A page draws such a file as `image("file:" .. handle)` and passes the handle on 
 
 A reply's `pick` (`true`, or `{ multiple = true }`) asks the host for the Open panel, and its `save` (the name to propose, or `{ name =, type = }`) for the Save panel. What the person chooses comes as `files` with `source` `"pick"`, or as `saving`.
 
-A reply asks for one panel. Where replies are merged (`pencere.merge`, the timers) the last one's stands.
+A reply's `paste` (`true`, or `{ move = true }`) asks for the files the person last copied, in this application or in another (`pencere.has("reply.copy_files")`): they come as `files` with `source` `"pane"` (from a pane of this application, with `move`) or `"paste"` (from the system's pasteboard). It is asked in the reply to a key or a click of the person's, as the panels are, and the page never reads the pasteboard. Nothing comes when there is nothing to paste.
+
+A reply asks for one panel (`pick`, `save` or `paste`). Where replies are merged (`pencere.merge`, the timers) the last one's stands.
 
 ### A panel is shown only for a reply to something the person did
 

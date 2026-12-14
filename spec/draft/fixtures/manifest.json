@@ -1832,6 +1832,92 @@
         }
       ],
       "errors": []
+    },
+    {
+      "file": "to-program/welcome-here.frame",
+      "direction": "to-program",
+      "note": "a welcome of a host that tells programs apart by machine and asks them for the path of what the person carried: the two features and the token of this welcome",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "welcome",
+          "id": 1,
+          "control": {
+            "re": "1"
+          },
+          "payload": "{\"version\":1,\"token\":\"q7Vh2sB0xJm9kLw4TzN1cA\",\"host\":{\"name\":\"pencere-test\",\"version\":\"0.0.0\"},\"features\":[\"dismiss\",\"here\",\"lend\"],\"here\":{\"token\":\"8c1e4f7a29b05d36e1a8c4f09b2d7e53\"},\"views\":[{\"kind\":\"lua\",\"versions\":[\"0.1\"]}]}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-host/here.frame",
+      "direction": "to-host",
+      "note": "here: the tokens of the other programs of the machine whose pipe this program found open, and whether the host's folder held up",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "here",
+          "id": 4,
+          "control": {},
+          "payload": "{\"seen\":[\"3f9c2a7be1d84056a9c4e7b1d2f80a65\",\"0b5d7c1e9a3f4682d0e1c7a95b3f8d24\"],\"stage\":true}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-host/lend.frame",
+      "direction": "to-host",
+      "note": "lend: the path of the file of a handle the host asked for, on the program's machine, and the mark of what is there",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "lend",
+          "id": 8,
+          "control": {},
+          "payload": "{\"handle\":\"664de63fcac3e6e61bd577ba1ea4b4be\",\"path\":\"/Users/alice/Documents/report.pdf\",\"mark\":\"16777232:8123456:f\"}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/lent.frame",
+      "direction": "to-program",
+      "note": "lent: the host took the path of a lend",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "lent",
+          "id": 9,
+          "control": {
+            "re": "8"
+          },
+          "payload": "{}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/lent-refused.frame",
+      "direction": "to-program",
+      "note": "lent: the host took no path, and why (the handle is not one it asked a path of)",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "lent",
+          "id": 10,
+          "control": {
+            "re": "8"
+          },
+          "payload": "{\"code\":\"handle\"}"
+        }
+      ],
+      "errors": []
     }
   ],
   "session": [

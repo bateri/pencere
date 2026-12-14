@@ -363,6 +363,8 @@ pub enum Event {
         source: FileSource,
         entries: Vec<FileEntry>,
         paths: Vec<String>,
+        /// Of [`FileSource::Pane`] and [`FileSource::Paste`]: the person moves them, not copies.
+        moving: bool,
     },
     /// The system drag of what the page let be carried out of the view ([`crate::Element::carry`])
     /// of the element named `id` is over: it went where the person let it go (`done`) or came to
@@ -405,6 +407,24 @@ pub enum Event {
         /// is none too).
         entry: Option<CarryFile>,
         place: Option<Saving>,
+        /// Which drag of the element this is (the number [`Event::Lending`] has too): a page that
+        /// carries other files in a later drag of the same element is not taken for this one.
+        drag: u64,
+        /// The asker is a pane of this application, not another one: the page shows no transfer of
+        /// its own for it.
+        pane: bool,
+    },
+    /// A pane of the application a drag out of the view ([`crate::Element::carry`], with
+    /// [`crate::Carry::lends`]) was let go on asks where the `index`th (from 0) of the files the
+    /// element named `carry` said it carries is, on the machine the view's program is on: the page
+    /// passes `handle` on to its program, which says the path. `entry` is what the drag carried
+    /// there (see [`Event::Delivering`]).
+    Lending {
+        carry: Id,
+        index: usize,
+        entry: Option<CarryFile>,
+        drag: u64,
+        handle: String,
     },
     /// The host scrolled or zoomed these boxes (the wheel, the trackpad, a scroll bar, a pinch, or
     /// what the page asked): each one's name, how far it is scrolled now, across and down, points,
@@ -599,6 +619,9 @@ pub enum FileSource {
     Paste,
     /// Chose them in the Open panel the page asked for ([`Panel::Pick`]); none: turned it away.
     Pick,
+    /// Dragged them, or pasted them, from another view of the same application (a pane of the
+    /// terminal): [`Event::Files::moving`] says whether they are to be moved.
+    Pane,
 }
 
 /// A file the person gave the page. The page draws it as `file:` and the handle
@@ -618,6 +641,11 @@ pub struct FileEntry {
     pub path: Option<String>,
     /// It is a folder.
     pub folder: bool,
+    /// Of a file another view lent ([`FileSource::Pane`]): the mark its program made of it, which
+    /// the page passes on with the path. The words are the program's: the host does not read them.
+    pub mark: Option<String>,
+    /// The `here` token of the program that lent it, passed on with the path.
+    pub token: Option<String>,
 }
 
 /// The place the person chose in the Save panel: its handle, which the page passes on to its
@@ -639,6 +667,23 @@ pub enum Panel {
         name: String,
         media_type: Option<String>,
     },
+    /// Paste: the files the person last copied come as [`Event::Files`] (`source` [`FileSource::Paste`]
+    /// for the system's, [`FileSource::Pane`] for a pane's), `moving` as asked (a cut's paste).
+    Paste { moving: bool },
+}
+
+/// The files a page puts on the pasteboard ([`Reply::copy_files`]): what the page calls them (the
+/// `carry` of [`Event::Delivering`] and [`Event::Lending`] when they are asked for), the entries by
+/// name and never by path, and whether it is a cut.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CopyFiles {
+    pub id: Id,
+    pub files: Vec<CarryFile>,
+    pub cut: bool,
+    /// Which drag of the page this copy is counted as, set by the drive and never by the page (0
+    /// until then): what [`Event::Delivering`] and [`Event::Lending`] give back when the host asks
+    /// for a file of it, as for a drag's files.
+    pub drag: u64,
 }
 
 impl Panel {
@@ -686,6 +731,9 @@ pub struct Reply {
     pub fill: Vec<(Id, Fill)>,
     /// Text for the pasteboard.
     pub copy: Option<String>,
+    /// Files for the pasteboard, by name ([`CopyFiles`]): taken only for the reply to what the
+    /// person did ([`Panel::follows`]).
+    pub copy_files: Option<CopyFiles>,
     /// The pointer's shape after this input.
     pub cursor: Cursor,
     /// What the page asks of its editors, in order: a piece of a document to load, changes,

@@ -42,6 +42,16 @@ pub const FEATURE_FOLDER_WRITE: &str = "folder-write";
 /// a `probe`, and the program answers with a `probed` (specification §4.10).
 pub const FEATURE_PROBE: &str = "probe";
 
+/// A feature a host may list in its `welcome`: it tells two programs that run on one machine apart
+/// from two that do not, by the token of the `here` member of its `welcome` and the `here` a
+/// program answers with (specification §4.11).
+pub const FEATURE_HERE: &str = "here";
+
+/// A feature a host may list in its `welcome`: it asks a program for the path of a file the person
+/// carried from one view to another, with a `lend`, and the program answers with a `lent`
+/// (specification §8.13).
+pub const FEATURE_LEND: &str = "lend";
+
 /// The folder a host keeps on the program's machine, as the `welcome` offers it
 /// (`stage`, specification §5.2 and §8.11).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -85,6 +95,9 @@ pub struct Features<'a> {
     pub names: &'a [&'static str],
     /// Where the host's folder is, when [`FEATURE_STAGE`] is among the names.
     pub stage: Option<&'a StageDir>,
+    /// The token the program makes a pipe of, when [`FEATURE_HERE`] is among the names: 32 lowercase
+    /// hex digits of the host's randomness, new for each `welcome`.
+    pub here: Option<&'a str>,
 }
 
 /// A kind of view and the versions of its interface, in the order of whoever wrote the list: an
@@ -131,11 +144,18 @@ struct Offer<'a> {
     features: &'a [&'static str],
     #[serde(skip_serializing_if = "Option::is_none")]
     stage: Option<&'a StageDir>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    here: Option<HereOffer<'a>>,
     views: &'a [ViewOffer],
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     opens: &'a [ViewOffer],
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     restart: bool,
+}
+
+#[derive(Serialize)]
+struct HereOffer<'a> {
+    token: &'a str,
 }
 
 #[derive(Serialize)]
@@ -164,6 +184,10 @@ pub fn welcome_offer(
         host,
         features: features.names,
         stage: features.stage,
+        here: features
+            .here
+            .filter(|token| crate::frame::is_handle(token))
+            .map(|token| HereOffer { token }),
         views,
         opens,
         restart,
@@ -499,6 +523,76 @@ impl Probed {
     }
 }
 
+/// The most tokens a `here` may say it saw: the programs of one account on one machine are few, and
+/// a list longer than this is not one a program wrote (specification §4.11).
+pub const MAX_SEEN: usize = 64;
+
+/// The program's `here`: which of the tokens other programs gave it it found a pipe of, in the
+/// folder of its machine that every program of the account shares, and whether the folder the host
+/// offered in `stage` held up (specification §4.11).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Here {
+    /// The tokens, in no order: each 32 lowercase hex digits.
+    #[serde(default)]
+    pub seen: Vec<String>,
+    /// Whether the proof of §8.11 held for the `stage` of the `welcome`.
+    #[serde(default)]
+    pub stage: bool,
+}
+
+impl Here {
+    /// This `here` when it is one: at most [`MAX_SEEN`] tokens of 32 lowercase hex digits.
+    #[must_use]
+    pub fn valid(self) -> Option<Self> {
+        (self.seen.len() <= MAX_SEEN
+            && self.seen.iter().all(|token| crate::frame::is_handle(token)))
+        .then_some(self)
+    }
+}
+
+/// The longest path a `lend` may say: what a `welcome`'s `stage` allows (specification §8.13).
+pub const MAX_LENT_PATH: usize = 4095;
+
+/// The longest `mark` a `lend` may say, in bytes.
+pub const MAX_MARK: usize = 128;
+
+/// The program's `lend`: where, on its machine, the file or folder of a handle is, and a `mark` of
+/// it that only the program reads again (specification §8.13).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Lend {
+    /// The handle the host asked the path of.
+    pub handle: String,
+    /// An absolute path of the program's machine.
+    pub path: String,
+    /// Words the program chose, which say what was at the path: opaque to the host.
+    pub mark: String,
+}
+
+impl Lend {
+    /// Whether the words are the ones a `lend` may have: a handle, an absolute path of at most
+    /// [`MAX_LENT_PATH`] bytes with no control character, and a `mark` of 1 to [`MAX_MARK`] printable
+    /// ASCII characters.
+    #[must_use]
+    pub fn valid(&self) -> bool {
+        crate::frame::is_handle(&self.handle)
+            && self.path.starts_with('/')
+            && self.path.len() <= MAX_LENT_PATH
+            && !self.path.chars().any(char::is_control)
+            && (1..=MAX_MARK).contains(&self.mark.len())
+            && self.mark.bytes().all(|b| (0x20..0x7f).contains(&b))
+    }
+}
+
+/// The host's `lent`: the end of a `lend`, or why it was refused, by `code` (specification §8.13).
+pub fn lent(code: Option<&str>) -> String {
+    #[derive(Serialize)]
+    struct Lent<'a> {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        code: Option<&'a str>,
+    }
+    wire(&Lent { code })
+}
+
 /// A member that is a string, or absent, or anything else, which reads as absent.
 fn string_or_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
     Ok(MaybeString::deserialize(deserializer)?.0)
@@ -694,7 +788,11 @@ mod tests {
     }
 
     fn names<'a>(names: &'a [&'static str]) -> Features<'a> {
-        Features { names, stage: None }
+        Features {
+            names,
+            stage: None,
+            here: None,
+        }
     }
 
     fn offer(kind: &str, versions: &[&str]) -> ViewOffer {
@@ -777,7 +875,8 @@ mod tests {
                 &host(),
                 &Features {
                     names: &["dismiss", "stage"],
-                    stage: Some(&dir)
+                    stage: Some(&dir),
+                    here: None,
                 },
                 &[],
                 &[],
@@ -905,5 +1004,92 @@ mod tests {
         assert_eq!(probe_token("{"), TokenProbe::NotJson);
         assert_eq!(probe_token(""), TokenProbe::NotJson);
         assert_eq!(probe_token(r#"{"token":"a"} x"#), TokenProbe::NotJson);
+    }
+
+    #[test]
+    fn a_welcome_gives_the_token_of_here_after_the_folder_and_only_a_well_formed_one() {
+        let token = "0123456789abcdef0123456789abcdef";
+        let said = welcome_offer(
+            1,
+            "t",
+            &host(),
+            &Features {
+                names: &["dismiss", "here"],
+                stage: None,
+                here: Some(token),
+            },
+            &[],
+            &[],
+            false,
+        );
+        assert_eq!(
+            said,
+            r#"{"version":1,"token":"t","host":{"name":"pencere-test","version":"0.0.0"},"features":["dismiss","here"],"here":{"token":"0123456789abcdef0123456789abcdef"},"views":[]}"#
+        );
+        let bad = welcome_offer(
+            1,
+            "t",
+            &host(),
+            &Features {
+                names: &["here"],
+                stage: None,
+                here: Some("0123"),
+            },
+            &[],
+            &[],
+            false,
+        );
+        assert!(!bad.contains("\"here\":{"));
+    }
+
+    #[test]
+    fn a_here_is_tokens_that_are_32_hex_digits_and_not_many() {
+        let token = "0123456789abcdef0123456789abcdef";
+        let read = |text: &str| {
+            serde_json::from_str::<Here>(text)
+                .ok()
+                .and_then(Here::valid)
+        };
+        assert_eq!(
+            read(&format!(r#"{{"seen":["{token}"],"stage":true}}"#)),
+            Some(Here {
+                seen: vec![token.to_owned()],
+                stage: true
+            })
+        );
+        assert_eq!(
+            read("{}"),
+            Some(Here {
+                seen: Vec::new(),
+                stage: false
+            })
+        );
+        assert!(read(r#"{"seen":["0123"]}"#).is_none());
+        assert!(read(r#"{"seen":["0123456789ABCDEF0123456789ABCDEF"]}"#).is_none());
+        assert!(read(r#"{"seen":"x"}"#).is_none());
+        let many = vec![format!("\"{token}\""); MAX_SEEN + 1].join(",");
+        assert!(read(&format!(r#"{{"seen":[{many}]}}"#)).is_none());
+    }
+
+    #[test]
+    fn a_lend_is_a_handle_an_absolute_path_and_a_mark_of_printable_words() {
+        let handle = "664de63fcac3e6e61bd577ba1ea4b4be";
+        let lend = |path: &str, mark: &str| Lend {
+            handle: handle.to_owned(),
+            path: path.to_owned(),
+            mark: mark.to_owned(),
+        };
+        assert!(lend("/home/a/b.txt", "16777230:123:f").valid());
+        assert!(!lend("b.txt", "m").valid());
+        assert!(!lend("/a\nb", "m").valid());
+        assert!(!lend("/a", "").valid());
+        assert!(!lend("/a", &"m".repeat(MAX_MARK + 1)).valid());
+        assert!(!lend("/a", "m\u{7f}").valid());
+        assert!(!lend(&format!("/{}", "a".repeat(MAX_LENT_PATH)), "m").valid());
+        let mut bad = lend("/a", "m");
+        bad.handle = "0123".to_owned();
+        assert!(!bad.valid());
+        assert_eq!(lent(None), "{}");
+        assert_eq!(lent(Some("handle")), r#"{"code":"handle"}"#);
     }
 }

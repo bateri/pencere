@@ -8,6 +8,7 @@ All notable changes to the `pencere` crate are recorded here. The format follows
 
 ### Added
 
+- **`here`, `ViewControl::lend_file` and `is_lent`**: the program makes the pipe that shows the programs of one machine to each other, says what it found (`here`), says where a file the terminal asked for is (`lend`, with a mark of what is there) and proves, before it moves what another view lent, that the lender is on its machine and what is at the path is what was lent (§4.11 and §8.13). `PENCERE_HERE_DIR` names another folder, which makes another machine.
 - **`ViewControl::send_folder`, `make` and `finish`** write a folder into the place of a folder the terminal made, and say what was left out (`FolderSent`, `LeftOut`); `Conversation` hears them as `Said::Make` and `Said::Finish`.
 
 ## [0.5.0] - 2026-12-08

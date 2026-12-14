@@ -196,6 +196,10 @@ pub(crate) struct Files {
     /// The terminal lists `folder-write` (§8.12): it makes the place of a folder, and the program
     /// says what is in it. The terminal's too, as `stage` is.
     folder_write: bool,
+    /// The `lend`s that are out (§8.13), by the id they went out with.
+    lends: HashMap<u32, SyncSender<Result<(), FileError>>>,
+    /// The terminal lists `lend` (§8.13). The terminal's, as `stage` is.
+    lend: bool,
 }
 
 impl Files {
@@ -204,18 +208,21 @@ impl Files {
     pub(crate) fn forget(&mut self) {
         let stage = self.stage.take();
         let folder_write = self.folder_write;
+        let lend = self.lend;
         *self = Self {
             stage,
             folder_write,
+            lend,
             ..Self::default()
         };
     }
 
-    /// The terminal's `welcome` says where its folder is, or that it has none, and whether it makes
-    /// the place of a folder.
-    pub(crate) fn offer(&mut self, stage: Option<StageOffer>, folder_write: bool) {
+    /// The terminal's `welcome` says where its folder is, or that it has none, whether it makes
+    /// the place of a folder and whether it asks for the path of what was carried.
+    pub(crate) fn offer(&mut self, stage: Option<StageOffer>, folder_write: bool, lend: bool) {
         self.stage = stage;
         self.folder_write = folder_write;
+        self.lend = lend;
     }
 
     /// Whether the `need` with this `re` answers an attach.
@@ -405,9 +412,40 @@ impl Files {
                     }
                 }
             }
+            Request::Lend {
+                handle,
+                path,
+                mark,
+                reply,
+            } => {
+                if !has || !self.lend {
+                    let _ = reply.send(Err(FileError::Unsupported));
+                    return;
+                }
+                match writer.message("lend", None, None, &payload::lend(&handle, &path, &mark)) {
+                    Ok(id) => {
+                        self.lends.insert(id, reply);
+                    }
+                    Err(_) => {
+                        let _ = reply.send(Err(FileError::Ended));
+                    }
+                }
+            }
             // The others are the loop's own.
             _ => {}
         }
+    }
+
+    /// A `lent` (§8.13): the helper that lent the path is told the terminal has it, or why not.
+    pub(crate) fn on_lent(&mut self, message: &Frame) {
+        let Some(reply) = message.re().and_then(|re| self.lends.remove(&re)) else {
+            return;
+        };
+        let _ = reply.send(match payload::lent(&message.payload) {
+            Some(None) => Ok(()),
+            Some(Some(code)) => Err(FileError::Refused(code)),
+            None => Err(FileError::Refused("io".to_owned())),
+        });
     }
 
     /// Sends a `stage` or a `fetch` and tells its helper the id. Where it cannot go the helper's
@@ -1071,6 +1109,52 @@ pub(crate) fn read_piece(file: &mut fs::File, piece: &mut [u8]) -> io::Result<us
     Ok(filled)
 }
 
+impl ViewControl {
+    /// Says where, on the program's machine, the file or folder of a handle is, when the terminal
+    /// asked (its `lending` reached the page, which told the program: specification §8.13). The
+    /// program lends the path of what the person carried from its view to another, and the terminal
+    /// hands it, with the words of the lend, to the view the person carried it to, if the two
+    /// programs are on one machine ([`is_lent`]); the terminal never reads the path.
+    ///
+    /// The words are a `mark` the program makes of what is at the path now (its device, its file
+    /// number and its kind, `lstat` not following a link): the other program reads the path again
+    /// and takes it for the one that was lent only if the mark is the same.
+    ///
+    /// # Errors
+    ///
+    /// [`FileError::Io`] when nothing is at the path; [`FileError::Unsupported`] with no view that
+    /// has files and with a terminal that does not list `lend`; [`FileError::Refused`] with the
+    /// terminal's code (`handle`: it did not ask for this one, or has stopped waiting; `invalid`),
+    /// and as for `attach`.
+    pub fn lend_file(&self, handle: &str, path: &Path) -> Result<(), FileError> {
+        let mark = crate::here::mark_of(path)?;
+        let path = path
+            .to_str()
+            .filter(|path| path.starts_with('/'))
+            .ok_or_else(|| FileError::Refused("invalid".to_owned()))?
+            .to_owned();
+        let handle = handle.to_owned();
+        self.ask(|reply| Request::Lend {
+            handle,
+            path,
+            mark,
+            reply,
+        })
+        .recv()
+        .unwrap_or(Err(FileError::Ended))
+    }
+}
+
+/// Whether `path` is what the program whose `here` token this is lent, in the sense of §8.13: that
+/// program reads a pipe on this machine, by this account (§4.11), and what is at the path now has
+/// the `mark` it had when it was lent. Anything else (another machine, another account, a
+/// container that does not share the folder, a file put there since) is a no, and the file comes by
+/// its bytes.
+#[must_use]
+pub fn is_lent(path: &Path, mark: &str, token: &str) -> bool {
+    crate::here::sees(token) && crate::here::mark_of(path).is_ok_and(|now| now == mark)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1204,7 +1288,7 @@ mod tests {
         let answer = make(&mut files, &mut writer, true);
         assert!(matches!(answer.try_recv(), Ok(Err(FileError::Unsupported))));
         assert!(files.makes.is_empty());
-        files.offer(None, true);
+        files.offer(None, true, false);
         let answer = make(&mut files, &mut writer, false);
         assert!(matches!(answer.try_recv(), Ok(Err(FileError::Unsupported))));
         assert!(files.makes.is_empty());
@@ -1253,6 +1337,56 @@ mod tests {
     }
 
     /// A message of the terminal, as the loop reads it.
+    #[test]
+    fn a_lend_goes_only_to_a_terminal_that_lists_lend_and_is_answered_by_its_id() {
+        use std::os::fd::AsRawFd;
+        let (_read, write) = std::os::unix::net::UnixStream::pair().expect("a pair of sockets");
+        let mut writer = Writer::new(write.as_raw_fd());
+        let lend = |files: &mut Files, writer: &mut Writer, has: bool| {
+            let (reply, answer) = sync_channel(1);
+            files.on_request(
+                Request::Lend {
+                    handle: "0".repeat(32),
+                    path: "/home/a/b".to_owned(),
+                    mark: "1:2:f".to_owned(),
+                    reply,
+                },
+                has,
+                writer,
+            );
+            answer
+        };
+        // A terminal that does not list it, and a view that has no files: nothing is sent.
+        let mut files = Files::default();
+        let answer = lend(&mut files, &mut writer, true);
+        assert!(matches!(answer.try_recv(), Ok(Err(FileError::Unsupported))));
+        assert!(files.lends.is_empty());
+        files.offer(None, false, true);
+        let answer = lend(&mut files, &mut writer, false);
+        assert!(matches!(answer.try_recv(), Ok(Err(FileError::Unsupported))));
+        assert!(files.lends.is_empty());
+        // A terminal that lists it: the answer is the `lent` whose `re` is the id.
+        let answer = lend(&mut files, &mut writer, true);
+        let id = *files.lends.keys().next().expect("a lend that is out");
+        files.on_lent(&from_terminal("lent", 1, id + 7, "{}"));
+        assert!(answer.try_recv().is_err(), "another message's answer");
+        files.on_lent(&from_terminal("lent", 2, id, "{}"));
+        assert!(matches!(answer.try_recv(), Ok(Ok(()))));
+        let answer = lend(&mut files, &mut writer, true);
+        let id = *files.lends.keys().next().expect("a lend that is out");
+        files.on_lent(&from_terminal("lent", 3, id, r#"{"code":"handle"}"#));
+        assert!(matches!(answer.try_recv(), Ok(Err(FileError::Refused(code))) if code == "handle"));
+        // The view ends: what waits for an answer is told so, and the terminal's say stays.
+        let answer = lend(&mut files, &mut writer, true);
+        files.forget();
+        assert!(files.lends.is_empty());
+        assert!(files.lend);
+        assert!(matches!(
+            answer.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Disconnected)
+        ));
+    }
+
     fn from_terminal(kind: &str, id: u32, re: u32, payload: &str) -> Frame {
         use pencere_wire::frame::{Direction, Event, Outgoing, Split, StreamDecoder, encode};
         let mut bytes = Vec::new();
@@ -1386,7 +1520,7 @@ mod tests {
             dir: "/a".to_owned(),
             token: "0b5d7c1e9a3f4682d0e1c7a95b3f8d24".to_owned(),
         };
-        files.offer(Some(offer.clone()), false);
+        files.offer(Some(offer.clone()), false, false);
         let (events, heard) = std::sync::mpsc::channel();
         files.on_request(
             Request::Stage {

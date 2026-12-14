@@ -29,11 +29,12 @@ use crate::exchange::{Exchange, Toward, WORK_ROOM, WRITE_ROOM};
 use crate::files::{self, Files};
 use crate::foreground::{self, Job};
 use crate::handlers::{self, Outbox, Work};
+use crate::here;
 use crate::host::{self, Host};
 use crate::link::{Item, Reader, Writer};
 use crate::payload::{
-    self, ByeReason, ClosedReason, FEATURE_DISMISS, FEATURE_FOLDER_WRITE, Offer, OpenFields,
-    Welcome,
+    self, ByeReason, ClosedReason, FEATURE_DISMISS, FEATURE_FOLDER_WRITE, FEATURE_LEND, Offer,
+    OpenFields, Welcome,
 };
 use crate::probe::Probe;
 use crate::terminal::{
@@ -314,6 +315,9 @@ struct Session<'a> {
     files: Files,
     /// The listener a `probe` of the terminal asked for, if one is up (§4.10).
     probe: Probe,
+    /// The pipe this program made for the `welcome` that is current (§4.11): kept for as long as
+    /// the program lives, or until the next `welcome`.
+    here: Option<here::Mine>,
     /// When the view last failed after it ran: a view that fails again within
     /// `Options::retry_window` of it is not shown again. The time of day, not `Instant`: a
     /// computer that sleeps between two failures has not seen them a moment apart.
@@ -396,6 +400,7 @@ pub(crate) fn run(
         exchange: Exchange::new(outbox),
         files: Files::default(),
         probe: Probe::default(),
+        here: None,
         last_failure: None,
         revival: None,
         bye_sent: false,
@@ -841,6 +846,7 @@ impl Session<'_> {
                 "data" => self.files.on_data(message, &mut self.writer),
                 "wrote" => self.files.on_wrote(message),
                 "made" => self.files.on_made(message),
+                "lent" => self.files.on_lent(message),
                 "finished" => self.files.on_finished(message),
                 "staged" => self.files.on_transfer(message, false, &mut self.writer),
                 "fetched" => self.files.on_transfer(message, true, &mut self.writer),
@@ -898,8 +904,10 @@ impl Session<'_> {
                             .features
                             .iter()
                             .any(|feature| feature == FEATURE_DISMISS);
+                        self.announce_here(&offer);
                         let folders = folder_write(&offer);
-                        self.files.offer(offer.stage, folders);
+                        let lends = lend(&offer);
+                        self.files.offer(offer.stage, folders, lends);
                         self.open(offer.token, choice);
                     }
                 }
@@ -951,9 +959,30 @@ impl Session<'_> {
             .features
             .iter()
             .any(|feature| feature == FEATURE_DISMISS);
+        self.announce_here(&offer);
         let folders = folder_write(&offer);
-        self.files.offer(offer.stage, folders);
+        let lends = lend(&offer);
+        self.files.offer(offer.stage, folders, lends);
         self.open(offer.token, choice);
+    }
+
+    /// Makes the pipe of the `welcome`'s `here` token, looks at the pipes of the programs that are
+    /// there, and says what it saw (§4.11). A terminal that offers no `here` is told nothing, and
+    /// a `welcome` after a restart replaces the pipe of the one before.
+    fn announce_here(&mut self, offer: &Offer) {
+        self.here = None;
+        let Some(token) = &offer.here else {
+            return;
+        };
+        let found = here::announce(token, &here::directory());
+        let stage = offer
+            .stage
+            .as_ref()
+            .is_some_and(|stage| crate::staged::prove(stage).is_some());
+        self.here = found.mine;
+        let _ = self
+            .writer
+            .message("here", None, None, &payload::here(&found.seen, stage));
     }
 
     /// The program's reopening or closing is over without having come to anything: the caller
@@ -1213,7 +1242,8 @@ impl Session<'_> {
             | Request::Fetch { .. }
             | Request::Unstage { .. }
             | Request::Make { .. }
-            | Request::Finish { .. }) => {
+            | Request::Finish { .. }
+            | Request::Lend { .. }) => {
                 let has = self.has_files();
                 self.files.on_request(request, has, &mut self.writer);
                 return;
@@ -1245,7 +1275,8 @@ impl Session<'_> {
             | Request::Fetch { .. }
             | Request::Unstage { .. }
             | Request::Make { .. }
-            | Request::Finish { .. } => return,
+            | Request::Finish { .. }
+            | Request::Lend { .. } => return,
         };
         // There is a view to close only while one is opening or open and nothing else is being
         // done to it; and only a terminal that lists `dismiss` closes it (any other ignores the
@@ -1572,6 +1603,11 @@ impl Drop for Session<'_> {
         }
         self.taken.give_back(self.bye_sent);
     }
+}
+
+/// Whether the terminal lists `lend` (§8.13).
+fn lend(offer: &Offer) -> bool {
+    offer.features.iter().any(|feature| feature == FEATURE_LEND)
 }
 
 /// Whether the terminal lists `folder-write` (§8.12).

@@ -220,6 +220,29 @@ pub fn natives(lua: &Lua, core: &Rc<Core>, native: &Table) -> mlua::Result<()> {
             },
         )?,
     )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "file_lend",
+        lua.create_function(
+            move |_, (handle, path, done): (String, mlua::String, Function)| {
+                let path = hold.world.path(path.as_bytes());
+                start(&hold, None, done, move |control, _| {
+                    control.lend_file(&handle, &path)?;
+                    Ok(serde_json::Value::Bool(true))
+                })
+            },
+        )?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "file_is_lent",
+        lua.create_function(
+            move |_, (path, mark, token): (mlua::String, String, String)| {
+                let path = hold.world.path(path.as_bytes());
+                Ok(pencere::is_lent(&path, &mark, &token))
+            },
+        )?,
+    )?;
     native.set(
         "file_safe_name",
         lua.create_function(|_, name: String| Ok(safe_name(&name)))?,

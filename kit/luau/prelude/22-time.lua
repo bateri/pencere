@@ -148,10 +148,12 @@ local function merge_two(first, second)
 			out[key] = value
 		end
 		-- One panel a reply: the second's, whichever it is.
-		if key == "pick" and value ~= nil then
-			out.save = nil
-		elseif key == "save" and value ~= nil then
-			out.pick = nil
+		if (key == "pick" or key == "save" or key == "paste") and value ~= nil then
+			for _, other in { "pick", "save", "paste" } do
+				if other ~= key then
+					out[other] = nil
+				end
+			end
 		end
 	end
 	return out

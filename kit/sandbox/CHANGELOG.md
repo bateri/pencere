@@ -8,6 +8,8 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Added
 
+- **A page lends, copies files and asks for a paste**: `carry({ lends = true })` and the event `lending { carry, index, entry, drag, handle }` (`pencere.has("element.carry_lends")`), a `files` event with `source = "pane"`, `move` and, per file, `mark` and `token`, `delivering` with `drag` and `pane`, `copy = { text =, files =, id =, cut = }` and `paste = true | { move = true }` (`pencere.has("reply.copy_files")`). The interface has `lending`, `copy-files`, `paste-panel` and the new fields.
+- **A dialog's guard**: no key answers a dialog in the first `guard` seconds it is on the page (0.4 unless `u:dialog` says another; `pencere.has("ui.dialog.guard")`).
 - **An element carries folders**: `carry({ files = { { name = "photos", folder = true } } })` (`pencere.has("element.carry_folders")`), and `delivering` has the `entry` the drag carried at that number.
 - **A key event has `base`**, the character the key types alone (`pencere.has("event.key_base")`), and `keys.matches` reads shortcuts by the rule of the host's commands: a bare `"["` is the key that types it, ⌥8 on a Turkish keyboard, and `"alt+8"` is the key of 8 with ⌥. The interface's `key-press` has `base`.
 - **A key that types no character with the modifiers held is a dead press**: ⌥E on a US keyboard, ⇧3 on a Turkish one. A key event of one is the key named `dead` (`event.key == "dead"`, as an arrow is `"up"`, so that a page that reads `event.key` itself never takes it for the character), with `event.dead = true` and the character the key types alone as `event.base`; `keys.matches` reads it as no keys. The interface's `key` has `dead`.
@@ -21,6 +23,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Changed
 
+- **Enter in a dialog is the primary action's, from wherever the keyboard is**, the space bar does the button that has it, and a `danger` action is never done by Enter (where it is the primary one, Enter does nothing). A page that pressed Enter on a button of a dialog with the keyboard on it now does the primary action.
 - **`pencere.layout.keymap` lists the editor's new keys**: fold `ctrl+-`, unfold `ctrl++` or `ctrl+=`, select next `ctrl+g`, a caret above and below `ctrl+shift+up` and `ctrl+shift+down`; indent and outdent are `tab` and `shift+tab` alone.
 
 ## [0.5.0] - 2026-12-08

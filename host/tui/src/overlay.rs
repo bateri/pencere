@@ -601,6 +601,7 @@ impl PanelBar {
         match self.panel {
             Panel::Pick { .. } => "Open",
             Panel::Save { .. } => "Save as",
+            Panel::Paste { .. } => "Paste",
         }
     }
 
@@ -609,6 +610,7 @@ impl PanelBar {
         match self.panel {
             Panel::Pick { .. } => " Enter opens  Esc cancels ",
             Panel::Save { .. } => " Enter saves  Esc cancels ",
+            Panel::Paste { .. } => " Esc cancels ",
         }
     }
 
@@ -658,6 +660,8 @@ impl PanelBar {
         }
         let path = resolve(&text);
         match &self.panel {
+            // A paste is never shown here (`Host::panel` passes it over): nothing is chosen.
+            Panel::Paste { .. } => Answered::Turned,
             Panel::Pick { .. } => match entry_of(&path, handles) {
                 Ok(entry) => Answered::Gave(vec![entry]),
                 Err(why) => {
@@ -817,6 +821,7 @@ impl PanelBar {
             (Panel::Save { .. }, false) => {
                 "where to \u{2014} Tab completes, Enter takes, Esc turns away"
             }
+            (Panel::Paste { .. }, _) => "Esc turns away",
         };
         let text = paper.cells(after, rows - 1, room, 1);
         crate::chrome::line(
@@ -880,6 +885,8 @@ fn entry_of(path: &Path, handles: &Handles) -> Result<FileEntry, String> {
         media_type: media_type_of(path),
         path: Some(path.to_string_lossy().into_owned()),
         folder,
+        mark: None,
+        token: None,
     })
 }
 

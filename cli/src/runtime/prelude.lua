@@ -1523,6 +1523,17 @@ module.files = {
 			settled()
 		end)
 	end,
+	-- Says where, on this machine, the file or folder of a handle the terminal asked a path of is:
+	-- the path is `path`, which must be one of this machine's (absolute, not the app's directory).
+	lend = function(handle, path, ...)
+		limit("files.lend", 2, ...)
+		return moved("files.lend", function(done)
+			native.file_lend(handle, path, done)
+		end)
+	end,
+	-- Whether the path is what the program whose `here` token this is lent (`mark`): that program
+	-- reads its pipe on this machine, by this account, and what is at the path is what it was.
+	is_lent = guarded(native.file_is_lent, "files.is_lent", 3),
 	send_data = function(handle, bytes, ...)
 		limit("files.send_data", 2, ...)
 		return moved("files.send_data", function(done)
