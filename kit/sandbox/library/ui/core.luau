@@ -635,6 +635,7 @@ end
 -- A render begins: `size`, `now` and `reduce_motion` as the page was given them.
 function Ctx:begin(size, now, reduce_motion)
 	self.size, self.now, self.reduce_motion = size, now, reduce_motion and true or false
+	self.renders = (self.renders or 0) + 1
 	self.mounts, self.parts, self.fields, self.layers, self.stack = {}, {}, {}, {}, {}
 	self.card = nil
 	self.commands = {}

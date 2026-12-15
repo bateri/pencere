@@ -311,8 +311,10 @@ local function motion_check(props, what)
 	return nil
 end
 
--- How long, seconds, the row that took the place of a placeholder is one that was there.
+-- How long, seconds, the row that took the place of a placeholder is one that was there, and how many renders
+-- after the placeholder was drawn that row may be drawn in.
 local UNREAD_FOR = 0.5
+local UNREAD_RENDERS = 2
 
 -- How a row of a list that moves does it (`motion`), as the `motion` of an element, or nil where the list does
 -- not: the theme's `moves` for how long and how, and a row that comes fades in from above by half the
@@ -840,32 +842,35 @@ local List = core.component("list", {
 			box:focusable()
 		end
 		local moves = row_motion(t, props)
-		local rows_count = count_of(props)
-		-- The places where a placeholder was drawn: `true` while it is one, and the time the row that took its
-		-- place was first drawn after it, for as long as more than one render may be drawn of it (half a second):
-		-- a row read in a placeholder's place was there, and does not come in as one that is new.
-		local unread, settled, now = state.unread, nil, u.now
-		if moves ~= nil and (unread == nil or state.unread_of ~= rows_count) then
-			-- (A list that has more or fewer rows is another list: what was a placeholder is not where it was.)
-			unread = {}
-			state.unread, state.unread_of = unread, rows_count
+		-- The places where a placeholder was drawn, by the render it was drawn in (what is drawn is the last
+		-- render the host takes up, which may be one after it), and the time the row that took its place was
+		-- first drawn after it, for as long as more than one render may be drawn of it (half a second): a row
+		-- read in a placeholder's place was there, and does not come in as one that is new.
+		local unread, arrivals = state.unread, state.arrivals
+		if moves ~= nil and unread == nil then
+			unread, arrivals = {}, {}
+			state.unread, state.arrivals = unread, arrivals
 		end
+		local settled, now, renders = nil, u.now, u.renders
 		return box:list(rows, function(index)
 			local item = props.items[index]
 			local arrived = false
 			if unread ~= nil then
-				local mark = unread[index]
+				local at = arrivals[index]
 				if item == nil then
-					unread[index] = true
-				elseif mark == true then
-					unread[index] = now
-					arrived = true
-				elseif mark ~= nil then
-					if now - mark > UNREAD_FOR then
-						unread[index] = nil
+					unread[index], arrivals[index] = renders, nil
+				elseif at ~= nil then
+					if now - at > UNREAD_FOR then
+						arrivals[index] = nil
 					else
 						arrived = true
 					end
+				elseif unread[index] ~= nil then
+					if renders - unread[index] <= UNREAD_RENDERS then
+						arrivals[index] = now
+						arrived = true
+					end
+					unread[index] = nil
 				end
 			end
 			if item == nil then

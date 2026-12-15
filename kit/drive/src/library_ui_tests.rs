@@ -9602,24 +9602,27 @@ fn a_dialog_opened_again_while_the_last_goes_is_the_one_there_is() -> Result<(),
 /// A list of forty files the page reads six of when it is asked to: the rest are placeholders.
 const LAZY_FILES: &str = r#"
 S.items = {}
-S.count = 40
+S.count = 10
+S.shown = true
 view = function(u)
-    return pencere.div():h(300):w(300):gap(4)
+    local root = pencere.div():h(300):w(300):gap(4)
         :child(u:button("read", { title = "Read" }))
-        :child(u:button("other", { title = "Other" }))
-        :child(u:list("files", { count = S.count, items = S.items, motion = true }))
+        :child(u:button("hide", { title = "Hide" }))
+    if S.shown then
+        root:child(u:list("files", { count = S.count, items = S.items, motion = true }))
+    end
+    return root
 end
 on_action = function(act)
     if act.from == "read" then
+        -- The page reads six, and knows how many there are now.
         for i = 1, 6 do
             S.items[i] = { key = "k" .. i, title = "File " .. i }
         end
-    elseif act.from == "other" then
-        -- Another list: fewer rows, and the first six read.
-        S.count = 30
-        for i = 1, 6 do
-            S.items[i] = { key = "k" .. i, title = "File " .. i }
-        end
+        S.count = 40
+        S.shown = true
+    elseif act.from == "hide" then
+        S.shown = false
     end
 end
 "#;
@@ -9696,15 +9699,19 @@ fn a_modal_with_a_list_that_moves_has_nothing_left_going_once_it_has_gone() -> R
 
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
-fn a_lazy_list_that_has_other_rows_has_them_come_in_where_it_had_placeholders() -> Result<(), Error>
-{
+fn a_lazy_list_shown_again_with_rows_where_it_had_placeholders_long_before_has_them_come_in()
+-> Result<(), Error> {
     let mut page = open(LAZY_FILES)?;
     page.advance(0.6)?;
-    page.click("other")?;
+    page.click("hide")?;
+    for _ in 0..6 {
+        page.step()?;
+    }
+    page.click("read")?;
     page.step()?;
     assert!(
         opacity_of(&mut page, "files/row/k1") < 1.0,
-        "a list of another size is not the one that was read in: its rows are new"
+        "the placeholders were not drawn just before: these rows are new"
     );
     Ok(())
 }
