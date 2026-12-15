@@ -2122,7 +2122,15 @@ fn modal_page(open: bool, go: Motion) -> Element {
                     .bg(Role::Accent.alpha(0.25))
                     .motion(go),
             )
-            .child(div().id(CARD).w(80.0).h(40.0).bg(Role::Accent).motion(go)),
+            .child(
+                div()
+                    .id(CARD)
+                    .w(80.0)
+                    .h(40.0)
+                    .bg(Role::Accent)
+                    .motion(go)
+                    .child(text("Sure?")),
+            ),
     )
 }
 
@@ -2146,7 +2154,7 @@ fn a_modal_that_goes_is_drawn_while_it_goes_though_the_overlay_that_held_it_went
     assert!(going.bounds(CARD).is_none() && going.bounds(SCRIM).is_none());
     let halfway = lay(&mut motions, modal_page(false, modal_motion()), 3.1);
     let ghosts: Vec<&Node> = halfway.nodes.iter().filter(|node| node.exiting).collect();
-    assert_eq!(ghosts.len(), 2, "the scrim and the card, drawn");
+    assert_eq!(ghosts.len(), 3, "the scrim, the card and its words, drawn");
     for ghost in &ghosts {
         assert!(
             ghost.opacity > 0.0 && ghost.opacity < 1.0,
@@ -2168,6 +2176,14 @@ fn a_modal_that_goes_is_drawn_while_it_goes_though_the_overlay_that_held_it_went
     assert!(
         ghosts.iter().all(|node| node.meta.id.is_none()),
         "and answers nothing"
+    );
+    assert!(
+        halfway
+            .accessible()
+            .iter()
+            .all(|item| !item.words.contains("Sure?")),
+        "and is read by nobody: {:?}",
+        halfway.accessible()
     );
     settle(&mut motions, || modal_page(false, modal_motion()), 3.1);
     let rest = lay(&mut motions, modal_page(false, modal_motion()), 6.0);

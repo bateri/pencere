@@ -2569,9 +2569,10 @@ impl Laid {
         self.accessible_behind().0
     }
 
-    /// Whether `node` is on the page to be seen: not hidden, with a size, and some of it showing.
+    /// Whether `node` is on the page to be seen and read: not hidden, not going out (that is only
+    /// seen), with a size, and some of it showing.
     fn drawn(node: &Node) -> bool {
-        !node.hidden && node.rect.w > 0.0 && node.rect.h > 0.0 && {
+        !node.hidden && !node.exiting && node.rect.w > 0.0 && node.rect.h > 0.0 && {
             let seen = Self::shown(node);
             seen.w > 0.0 && seen.h > 0.0
         }

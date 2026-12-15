@@ -50,7 +50,7 @@ With `ease = "spring"`, a change in flight bends instead of starting over: the s
 
 - What held it is the nearest box with an id that is still on the page. Where there is none, or where it is an overlay, it is the page: an overlay stands against the page and not in the box it is written in, and a layer that is given up (a dialog, a menu) goes with the scrim and the card each saying how they go, though the overlay that held them went with them. An element with no box with an id above it goes out of the page the same way.
 - A box that goes out of its own has what is inside it in its going: what is inside it that says how it goes is not drawn a second time.
-- What is going is only seen. The pointer is over what is under it, and it is pressed through it.
+- What is going is only seen. The pointer is over what is under it, and it is pressed through it, and a screen reader is not told of it.
 - It goes over the `ease` of its motion, as it comes in over it.
 
 ## A box that opens and closes
