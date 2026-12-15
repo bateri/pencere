@@ -428,6 +428,63 @@ end
 
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_motion_that_is_not_one_is_an_error_where_the_theme_or_the_component_says_it() {
+    for (theme, said) in [
+        ("fade = '22'", "the theme's fade is a number"),
+        ("fade = -1", "the theme's fade is a number"),
+        (
+            "moves = { ease = 'bounce' }",
+            "the theme's moves: the ease of a motion",
+        ),
+        (
+            "moves = { seconds = -1 }",
+            "the theme's moves: the seconds of a motion",
+        ),
+        (
+            "moves = { rise = 0 / 0 }",
+            "the theme's moves: the rise of a motion",
+        ),
+    ] {
+        let page = format!(
+            "options = {{ theme = {{ {theme} }} }}\nview = function(u) return pencere.div() end\n"
+        );
+        let error = failing(&page);
+        assert!(error.contains(said), "{theme}: {error}");
+    }
+    for (made, said) in [
+        (
+            "u:dialog('d', { title = 'T', actions = { { key = 'ok', title = 'OK' } }, motion = { seconds = -1 } })",
+            "a dialog's motion: the seconds of a motion",
+        ),
+        (
+            "u:modal('m', { label = 'M', motion = { ease = 'bounce' } }, pencere.div())",
+            "a modal's motion: the ease of a motion",
+        ),
+        (
+            "u:list('l', { items = {}, motion = { ease = 'bounce' } })",
+            "the ease of a motion",
+        ),
+        (
+            "u:list('l', { items = {}, motion = { seconds = 1 / 0 } })",
+            "the seconds of a motion",
+        ),
+        (
+            "u:progress(0.5, { id = 'p', motion = { seconds = -1 } })",
+            "the seconds of a motion",
+        ),
+        (
+            "u:progress(0.5, { motion = true })",
+            "a progress that moves is named",
+        ),
+    ] {
+        let page = format!("view = function(u) return {made} end\n");
+        let error = failing(&page);
+        assert!(error.contains(said), "{made}: {error}");
+    }
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
 fn a_component_is_drawn_in_render_alone() -> Result<(), Error> {
     let mut page = open(
         r#"

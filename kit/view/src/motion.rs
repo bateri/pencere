@@ -1334,8 +1334,16 @@ impl Motions {
             // A box that is there and that a box around it cuts off whole is not seen to come: the
             // row of a long list that is built past the end of the view comes at rest.
             let shown = Laid::shown(node);
-            let cut_off =
-                node.rect.w > 0.0 && node.rect.h > 0.0 && (shown.w <= 0.0 || shown.h <= 0.0);
+            // (Only by a box that scrolls: one that is clipped small and grows, as an answer that
+            // opens does, is cut off the frame it comes in and is seen to come in a moment later.)
+            let cut_off = node.rect.w > 0.0
+                && node.rect.h > 0.0
+                && (shown.w <= 0.0 || shown.h <= 0.0)
+                && ancestors(&laid.nodes, index).any(|parent| {
+                    laid.nodes
+                        .get(parent)
+                        .is_some_and(|node| node.extent.is_some())
+                });
             let Some(track) = self.tracks.get_mut(&id) else {
                 index += 1;
                 continue;
@@ -1437,7 +1445,8 @@ impl Motions {
             // it was when it left, not with what had gone). One that went and does not go out is not
             // there: the next box that held it is.
             let mut held = None;
-            for link in &ghost.look.chain {
+            let mut links = ghost.look.chain.iter().peekable();
+            while let Some(link) = links.next() {
                 let Some(id) = link.id else {
                     held = Some((None, *link));
                     break;
@@ -1447,6 +1456,11 @@ impl Motions {
                     break;
                 }
                 if going.contains(&id) {
+                    break;
+                }
+                // A box that went and does not go out takes what was in it with it, as a page that
+                // changes its tab does. Only an overlay's own is the page's: the next link is the page.
+                if links.peek().is_none_or(|next| next.id.is_some()) {
                     break;
                 }
             }

@@ -299,11 +299,12 @@ local function motion_check(props, what)
 			if type(value) ~= "boolean" then
 				return "the " .. name .. " of a motion is true or false, not " .. type(value) .. say
 			end
-		elseif name == "seconds" or name == "rise" then
-			if type(value) ~= "number" then
-				return "the " .. name .. " of a motion is a number, not " .. type(value) .. say
+		elseif name == "seconds" or name == "rise" or name == "ease" then
+			local problem = theme.moves_problem(name, value)
+			if problem ~= nil then
+				return problem .. say
 			end
-		elseif name ~= "ease" then
+		else
 			return "a motion has no " .. tostring(name) .. say
 		end
 	end
@@ -435,7 +436,7 @@ local function drag_card(u, props, keys, at, copy)
 		end
 		card:child(mark)
 	end
-	card:child(pencere.text(words):id("drag-card/words"):family("system"):text_size(12):color(t.ink):truncate("fade"):grow(1):min_w(0))
+	card:child(pencere.text(words):id("drag-card/words"):family("system"):text_size(12):color(t.ink):truncate("fade", glyphs.fade(t)):grow(1):min_w(0))
 	if copy then
 		-- Alt makes it a copy: the plus the system's drag has.
 		card:child(

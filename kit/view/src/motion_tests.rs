@@ -2341,6 +2341,76 @@ fn a_row_built_past_the_end_of_the_view_does_not_come_in_where_it_is_not_seen() 
 }
 
 #[test]
+fn a_box_that_comes_into_a_box_that_opens_to_it_comes_in_as_the_box_opens() {
+    let page = |open: bool| {
+        let lines = if open {
+            vec![
+                div()
+                    .id(BOX)
+                    .h(40.0)
+                    .no_shrink()
+                    .bg(Role::Accent)
+                    .motion(Motion::new(0.2).enter(Shift::fade(0.2))),
+            ]
+        } else {
+            Vec::new()
+        };
+        div().col().children(vec![
+            div().id(HEAD).h(20.0).no_shrink(),
+            div().id(BODY).col().motion(body_motion()).children(lines),
+        ])
+    };
+    let mut motions = Motions::default();
+    lay_tall(&mut motions, page(false), 0.0);
+    let first = lay_tall(&mut motions, page(true), 1.0);
+    assert_eq!(at(&first, BODY).h, 0.0, "the box has no room yet");
+    assert!(
+        node_of(&first, BOX).opacity < 1.0,
+        "what is in it comes in all the same: {}",
+        node_of(&first, BOX).opacity
+    );
+}
+
+#[test]
+fn what_is_in_a_box_that_goes_and_is_no_overlay_goes_with_it_and_is_not_drawn_apart() {
+    const ROOT: Id = Id::new(60);
+    const TAB: Id = Id::new(61);
+    let page = |tab: bool, row: bool| {
+        let content = if tab {
+            let mut tab = div().id(TAB).col();
+            if row {
+                tab = tab.child(
+                    div()
+                        .id(BOX)
+                        .h(20.0)
+                        .bg(Role::Accent)
+                        .motion(Motion::new(0.2).exit(Shift::fade(1.0))),
+                );
+            }
+            tab
+        } else {
+            div().h(20.0)
+        };
+        div().id(ROOT).col().child(content)
+    };
+    let going = |laid: &Laid| laid.nodes.iter().filter(|node| node.exiting).count();
+    let mut motions = Motions::default();
+    lay(&mut motions, page(true, true), 0.0);
+    lay(&mut motions, page(true, true), 1.0);
+    // The tab goes with the row in it: the row is not drawn over what is in the tab's place.
+    let laid = lay(&mut motions, page(false, false), 2.0);
+    let halfway = lay(&mut motions, page(false, false), 2.1);
+    assert_eq!((going(&laid), going(&halfway)), (0, 0));
+    // The row alone goes out of a tab that stays: it is drawn, held by the tab.
+    let mut motions = Motions::default();
+    lay(&mut motions, page(true, true), 0.0);
+    lay(&mut motions, page(true, true), 1.0);
+    lay(&mut motions, page(true, false), 2.0);
+    let halfway = lay(&mut motions, page(true, false), 2.1);
+    assert_eq!(going(&halfway), 1);
+}
+
+#[test]
 fn what_goes_out_goes_as_its_motion_eases_it() {
     let row = |ease: Ease| {
         move |open: bool| {

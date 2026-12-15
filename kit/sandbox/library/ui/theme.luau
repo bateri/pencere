@@ -116,7 +116,36 @@ function theme.make(changes, density, level)
 			tokens[name] = value
 		end
 	end
+	for _, name in { "seconds", "ease", "rise" } do
+		local problem = theme.moves_problem(name, tokens.moves[name])
+		if problem ~= nil then
+			error("the theme's moves: " .. problem, level + 1)
+		end
+	end
+	if type(tokens.fade) ~= "number" or not (tokens.fade >= 0) or tokens.fade == math.huge then
+		error("the theme's fade is a number of points, none or more, not " .. tostring(tokens.fade), level + 1)
+	end
 	return tokens
+end
+
+local EASES = { out = true, linear = true, ["in-out"] = true, spring = true }
+
+-- Why `value` is not what a motion's `name` (`seconds`, `ease` or `rise`) is, or nil where it is.
+function theme.moves_problem(name, value)
+	if name == "seconds" then
+		if type(value) ~= "number" or not (value >= 0) or value == math.huge then
+			return "the seconds of a motion are a number, none or more, not " .. tostring(value)
+		end
+	elseif name == "rise" then
+		if type(value) ~= "number" or value ~= value or math.abs(value) == math.huge then
+			return "the rise of a motion is a number of points, not " .. tostring(value)
+		end
+	elseif name == "ease" then
+		if EASES[value] ~= true then
+			return 'the ease of a motion is "out", "linear", "in-out" or "spring", not ' .. tostring(value)
+		end
+	end
+	return nil
 end
 
 -- How a thing that comes, goes and slides moves: the theme's `moves`, and what `over` says in place
@@ -137,11 +166,11 @@ function theme.moves(tokens, over, level)
 		end
 		merged[name] = value
 	end
-	if type(merged.seconds) ~= "number" or not (merged.seconds >= 0) or merged.seconds == math.huge then
-		error("the seconds of a motion are a number, none or more, not " .. tostring(merged.seconds), (level or 1) + 1)
-	end
-	if type(merged.rise) ~= "number" or merged.rise ~= merged.rise or math.abs(merged.rise) == math.huge then
-		error("the rise of a motion is a number of points, not " .. tostring(merged.rise), (level or 1) + 1)
+	for _, name in { "seconds", "ease", "rise" } do
+		local problem = theme.moves_problem(name, merged[name])
+		if problem ~= nil then
+			error(problem, (level or 1) + 1)
+		end
 	end
 	return merged
 end

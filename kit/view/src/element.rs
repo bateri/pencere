@@ -1325,14 +1325,20 @@ impl Element {
     /// A line of text that does not fit ends in "…" and is the first to give its room away.
     #[must_use]
     pub fn truncate(self) -> Self {
-        self.set(|s| s.truncate = Truncate::Ellipsis)
+        self.set(|s| {
+            s.truncate = Truncate::Ellipsis;
+            s.fade = None;
+        })
     }
 
     /// A line of text that does not fit is cut at the end of its box, where it thins out
     /// ([`crate::FadeEdge`]) in place of the "…", and is the first to give its room away.
     #[must_use]
     pub fn truncate_fade(self) -> Self {
-        self.set(|s| s.truncate = Truncate::Fade)
+        self.set(|s| {
+            s.truncate = Truncate::Fade;
+            s.fade = None;
+        })
     }
 
     /// [`Element::truncate_fade`] that thins out `points` in from the end of the box (two of its

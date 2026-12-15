@@ -107,8 +107,9 @@ function layers.motion_check(props, what)
 		if name ~= "seconds" and name ~= "ease" and name ~= "rise" then
 			return what .. "'s motion says seconds, ease and rise, not " .. tostring(name)
 		end
-		if name ~= "ease" and type(value) ~= "number" then
-			return what .. "'s motion " .. name .. " is a number, not " .. type(value)
+		local problem = theme.moves_problem(name, value)
+		if problem ~= nil then
+			return what .. "'s motion: " .. problem
 		end
 	end
 	return nil

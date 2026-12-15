@@ -287,6 +287,17 @@ fn how_far_a_line_that_thins_out_is_whole_is_what_the_page_says_in_points() {
             "{none} says none: two letters' widths"
         );
     }
+    assert_eq!(
+        fade_of(
+            text("abcdefghijklmnop")
+                .truncate_fade_by(40.0)
+                .truncate_fade()
+                .w(50.0),
+            1.0
+        ),
+        [0.0, 0.0, 25.0, 0.0],
+        "a fade said again without points is the kit's own"
+    );
 }
 
 #[test]

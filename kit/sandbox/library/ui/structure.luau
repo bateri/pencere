@@ -640,7 +640,7 @@ local Status = core.component("status", {
 			if type(words) == "string" or type(words) == "number" then
 				words = pencere.text(words)
 				if item.shrink then
-					words:truncate("fade"):min_w(0)
+					words:truncate("fade", look.fade(t)):min_w(0)
 				end
 			end
 			cell:child(words)
