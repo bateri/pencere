@@ -1052,13 +1052,26 @@ fn carried(speed: f32, distance: f32) -> f32 {
     }
 }
 
-/// An element as it was last drawn: its boxes and those inside it, against the content of the
-/// box that held it.
+/// An element as it was last drawn: its boxes and those inside it, where the page had them, and the
+/// boxes that held it.
 #[derive(Clone, Debug)]
 struct Look {
+    /// The element itself.
+    id: Id,
     nodes: Vec<Node>,
-    holder: Id,
+    /// What held it, nearest first: where it goes from is where it was against the nearest that is
+    /// still on the page. The last is always the page itself, which is where an element that is
+    /// laid against the page (an overlay) and one that nothing with a name held are.
+    chain: Vec<Link>,
     exit: Shift,
+}
+
+/// A box that held what went, and where its content started when it was last drawn.
+#[derive(Clone, Copy, Debug)]
+struct Link {
+    /// Its name; `None` is the page.
+    id: Option<Id>,
+    origin: (f32, f32),
 }
 
 /// An element that is no longer on the page and is going.
@@ -1392,7 +1405,12 @@ impl Motions {
                 continue;
             };
             let Some(look) = track.look else { continue };
-            if still || scrolled.contains(&look.holder) {
+            let scrolled_off = look
+                .chain
+                .first()
+                .and_then(|link| link.id)
+                .is_some_and(|holder| scrolled.contains(&holder));
+            if still || scrolled_off {
                 continue;
             }
             self.ghosts.push(Ghost {
@@ -1404,52 +1422,73 @@ impl Motions {
             self.ghosts.clear();
         }
         self.ghosts.retain(|ghost| !ghost.leg.done(now));
+        let going: HashSet<Id> = self.ghosts.iter().map(|ghost| ghost.look.id).collect();
         for ghost in &self.ghosts {
-            let Some(holder) = laid
-                .nodes
-                .iter()
-                .position(|node| node.meta.id == Some(ghost.look.holder))
-            else {
+            // Where it goes from is where it was against the nearest box that held it and is still
+            // on the page. One that went too, and goes out of its own, has what was inside it in its
+            // going: what is in it is not drawn twice, and nor is what went before it (it is where
+            // it was when it left, not with what had gone). One that went and does not go out is not
+            // there: the next box that held it is.
+            let mut held = None;
+            for link in &ghost.look.chain {
+                let Some(id) = link.id else {
+                    held = Some((None, *link));
+                    break;
+                };
+                if let Some(at) = laid.nodes.iter().position(|node| node.meta.id == Some(id)) {
+                    held = Some((Some(at), *link));
+                    break;
+                }
+                if going.contains(&id) {
+                    break;
+                }
+            }
+            let Some((holder, link)) = held else {
                 continue;
             };
-            let Some((origin, cut)) = laid.nodes.get(holder).map(|node| {
-                // What the box that held it cuts now, not as it did where it went from. A box that
-                // follows its size cuts what went from it at rest too: that is not the page's.
-                let cut = if node.clips {
-                    node.child_clip()
-                } else if node.meta.motion.is_some_and(|motion| motion.auto_size) {
-                    node.cut()
-                } else {
-                    node.clip
-                };
-                (content_origin(node), cut)
-            }) else {
-                continue;
+            // What the box that held it cuts now, not as it did where it went from. A box that
+            // follows its size cuts what went from it at rest too: that is not the page's. The page
+            // cuts as it did.
+            let (moved, cut) = match holder.and_then(|at| laid.nodes.get(at)) {
+                Some(node) => {
+                    let cut = if node.clips {
+                        node.child_clip()
+                    } else if node.meta.motion.is_some_and(|motion| motion.auto_size) {
+                        node.cut()
+                    } else {
+                        node.clip
+                    };
+                    let origin = content_origin(node);
+                    (
+                        (origin.0 - link.origin.0, origin.1 - link.origin.1),
+                        Some(cut),
+                    )
+                }
+                None => ((0.0, 0.0), None),
             };
             let t = ghost.leg.at(now);
             let exit = ghost.look.exit;
-            let (dx, dy) = (
-                origin.0 + exit.dx * scale * t,
-                origin.1 + exit.dy * scale * t,
-            );
+            let (dx, dy) = (moved.0 + exit.dx * scale * t, moved.1 + exit.dy * scale * t);
             let opacity = 1.0 + (exit.opacity - 1.0) * t;
             let base = laid.nodes.len();
             // What the box that held it cut where it went from: the ghost's first box stands in it.
-            let was = ghost.look.nodes.first().map_or(cut, |first| first.clip);
+            let was = ghost.look.nodes.first().map(|first| first.clip);
             for (at, node) in ghost.look.nodes.iter().enumerate() {
                 let mut node = node.clone();
                 node.rect.x += dx;
                 node.rect.y += dy;
-                node.clip = node.clip.carried_into(was, cut, origin.0, origin.1);
+                if let (Some(was), Some(cut)) = (was, cut) {
+                    node.clip = node.clip.carried_into(was, cut, moved.0, moved.1);
+                }
                 node.opacity *= opacity;
                 if at == 0 {
                     node.turn += exit.rotate * t;
                     node.scaled *= (1.0 + (exit.scale - 1.0) * t).max(0.0);
                 }
                 // Inside the ghost, the parents are the ghost's own; its first box is held by
-                // the box that held it.
+                // the box that held it, or the page's.
                 node.parent = if at == 0 {
-                    Some(holder)
+                    Some(holder.unwrap_or(0))
                 } else {
                     node.parent.map(|parent| base + parent)
                 };
@@ -1464,7 +1503,7 @@ impl Motions {
     }
 
     /// What each element that goes out looks like, as it is drawn: its boxes and those inside it
-    /// against the content of the box that holds it, for it to go from. Taken when everything has
+    /// where the page has them, and what holds it, for it to go from. Taken when everything has
     /// been put on the page (the spin and the loops too), so that it goes from the turn and the
     /// place it had when it left. `tree` is how many of the boxes are the page's: those after it
     /// are what is going, and no part of what looks like.
@@ -1476,39 +1515,63 @@ impl Motions {
             let Some(track) = self.tracks.get_mut(&id) else {
                 continue;
             };
-            let holder = ancestors(&laid.nodes, index)
-                .find_map(|parent| Some((parent, laid.nodes.get(parent)?.meta.id?)));
-            track.look = match (motion.exit, holder) {
-                (Some(exit), Some((parent, holder))) => {
-                    let origin = laid.nodes.get(parent).map_or((0.0, 0.0), content_origin);
-                    let end = subtree_end(&laid.nodes, index).min(tree);
-                    Some(Look {
-                        nodes: laid
-                            .nodes
-                            .get(index..end)
-                            .unwrap_or_default()
-                            .iter()
-                            .map(|node| {
-                                let mut node = node.clone();
-                                // The parents inside it, as places in it; its own is the holder's.
-                                node.parent =
-                                    node.parent.and_then(|parent| parent.checked_sub(index));
-                                node.rect.x -= origin.0;
-                                node.rect.y -= origin.1;
-                                node.clip = node.clip.translate(-origin.0, -origin.1);
-                                // What goes does not loop on: it is where the loops had it.
-                                node.cycled = (0.0, 0.0);
-                                node
-                            })
-                            .collect(),
-                        holder,
-                        exit,
-                    })
+            track.look = motion.exit.map(|exit| {
+                let end = subtree_end(&laid.nodes, index).min(tree);
+                Look {
+                    id,
+                    nodes: laid
+                        .nodes
+                        .get(index..end)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|node| {
+                            let mut node = node.clone();
+                            // The parents inside it, as places in it; its own is the holder's.
+                            node.parent = node.parent.and_then(|parent| parent.checked_sub(index));
+                            // What goes does not loop on: it is where the loops had it.
+                            node.cycled = (0.0, 0.0);
+                            node
+                        })
+                        .collect(),
+                    chain: holders(&laid.nodes, index),
+                    exit,
                 }
-                _ => None,
-            };
+            });
         }
     }
+}
+
+/// The boxes with a name that hold the one at `index`, nearest first. The page comes last where what
+/// goes stands against it: an overlay, what is inside one (held by it and, were it to go too, by the
+/// page), and an element that no box with a name holds. What the rest of the page holds goes with
+/// what holds it.
+fn holders(nodes: &[Node], index: usize) -> Vec<Link> {
+    let mut chain = Vec::new();
+    let mut against_page = nodes.get(index).is_some_and(|node| node.overlay);
+    if !against_page {
+        for parent in ancestors(nodes, index) {
+            let Some(holder) = nodes.get(parent) else {
+                break;
+            };
+            if let Some(id) = holder.meta.id {
+                chain.push(Link {
+                    id: Some(id),
+                    origin: content_origin(holder),
+                });
+            }
+            if holder.overlay {
+                against_page = true;
+                break;
+            }
+        }
+    }
+    if against_page || chain.is_empty() {
+        chain.push(Link {
+            id: None,
+            origin: (0.0, 0.0),
+        });
+    }
+    chain
 }
 
 /// What spins or cycles goes by the clock, whatever else moves, and never under Reduce Motion or

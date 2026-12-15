@@ -48,6 +48,10 @@ With `ease = "spring"`, a change in flight bends instead of starting over: the s
 
 `enter` and `exit` (`{ opacity, dx, dy, seconds }`) say how an element comes in when it appears and how it goes when it is gone. A picture or a canvas also takes `rotate` and `scale`. An element that went is drawn as it was while it goes, cut by the box that held it as that box is now.
 
+- What held it is the nearest box with an id that is still on the page. Where there is none, or where it is an overlay, it is the page: an overlay stands against the page and not in the box it is written in, and a layer that is given up (a dialog, a menu) goes with the scrim and the card each saying how they go, though the overlay that held them went with them. An element with no box with an id above it goes out of the page the same way.
+- A box that goes out of its own has what is inside it in its going: what is inside it that says how it goes is not drawn a second time.
+- What is going is only seen. The pointer is over what is under it, and it is pressed through it.
+
 ## A box that opens and closes
 
 `auto_size` makes the width and the height a box is laid out at follow a change, whatever its style gives them (the content's, a share of the parent's, points). An answer that opens to its lines and closes is one use (`size` said with it does nothing more).

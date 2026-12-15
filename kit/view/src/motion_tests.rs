@@ -2094,3 +2094,215 @@ fn a_turn_and_a_scale_that_are_not_what_they_can_be_are_held_as_the_layout_holds
     lay(&mut motions, page(f32::NAN, f32::NAN), 0.1);
     assert!(!motions.moving(), "a number that is none is not a change");
 }
+
+const MODAL: Id = Id::new(50);
+const SCRIM: Id = Id::new(51);
+const CARD: Id = Id::new(52);
+
+/// What the library draws a modal as: an overlay over the whole page with a scrim in it and a card, the
+/// page's own root named by nothing. The scrim and the card say how they go; the overlay says nothing.
+fn modal_page(open: bool, go: Motion) -> Element {
+    let page = div()
+        .col()
+        .child(div().id(BOX).h(20.0).bg(Role::Accent).press(BOX));
+    if !open {
+        return page;
+    }
+    page.child(
+        div()
+            .overlay()
+            .inset(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .items_center()
+            .id(MODAL)
+            .child(
+                div()
+                    .absolute()
+                    .inset(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .id(SCRIM)
+                    .bg(Role::Accent.alpha(0.25))
+                    .motion(go),
+            )
+            .child(div().id(CARD).w(80.0).h(40.0).bg(Role::Accent).motion(go)),
+    )
+}
+
+fn modal_motion() -> Motion {
+    Motion::new(0.2)
+        .enter(Shift::fade(0.2).by(0.0, -8.0))
+        .exit(Shift::fade(0.2).by(0.0, 8.0))
+}
+
+#[test]
+fn a_modal_that_goes_is_drawn_while_it_goes_though_the_overlay_that_held_it_went_too() {
+    let mut motions = Motions::default();
+    lay(&mut motions, modal_page(false, modal_motion()), 0.0);
+    lay(&mut motions, modal_page(true, modal_motion()), 1.0);
+    let open = lay(&mut motions, modal_page(true, modal_motion()), 2.0);
+    let card = open.bounds(CARD).expect("the card is on the page");
+    assert!(!motions.moving(), "it has come");
+    // The page stops drawing it: the scrim and the card go, each of its own, from where they were.
+    let going = lay(&mut motions, modal_page(false, modal_motion()), 3.0);
+    assert!(motions.moving(), "they go over their time");
+    assert!(going.bounds(CARD).is_none() && going.bounds(SCRIM).is_none());
+    let halfway = lay(&mut motions, modal_page(false, modal_motion()), 3.1);
+    let ghosts: Vec<&Node> = halfway.nodes.iter().filter(|node| node.exiting).collect();
+    assert_eq!(ghosts.len(), 2, "the scrim and the card, drawn");
+    for ghost in &ghosts {
+        assert!(
+            ghost.opacity > 0.0 && ghost.opacity < 1.0,
+            "{}",
+            ghost.opacity
+        );
+    }
+    let card_ghost = ghosts
+        .iter()
+        .find(|node| node.rect.w == card.w && node.rect.h == card.h)
+        .expect("the card");
+    assert_eq!(card_ghost.rect.x, card.x, "it stays where it was across");
+    assert!(
+        card_ghost.rect.y > card.y && card_ghost.rect.y < card.y + 8.0,
+        "it sinks on its way: {} from {}",
+        card_ghost.rect.y,
+        card.y
+    );
+    assert!(
+        ghosts.iter().all(|node| node.meta.id.is_none()),
+        "and answers nothing"
+    );
+    settle(&mut motions, || modal_page(false, modal_motion()), 3.1);
+    let rest = lay(&mut motions, modal_page(false, modal_motion()), 6.0);
+    assert!(rest.nodes.iter().all(|node| !node.exiting));
+}
+
+#[test]
+fn an_overlay_that_says_how_it_goes_goes_though_nothing_with_a_name_held_it() {
+    let overlay = |open: bool| {
+        let page = div().col().child(div().id(BOX).h(20.0));
+        if open {
+            page.child(
+                div()
+                    .overlay()
+                    .inset(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .id(MODAL)
+                    .bg(Role::Accent.alpha(0.25))
+                    .motion(Motion::new(0.2).exit(Shift::fade(0.2))),
+            )
+        } else {
+            page
+        }
+    };
+    let mut motions = Motions::default();
+    lay(&mut motions, overlay(false), 0.0);
+    lay(&mut motions, overlay(true), 1.0);
+    lay(&mut motions, overlay(false), 2.0);
+    let halfway = lay(&mut motions, overlay(false), 2.1);
+    let ghost = halfway
+        .nodes
+        .iter()
+        .find(|node| node.exiting)
+        .expect("it goes");
+    assert!(ghost.overlay && ghost.opacity > 0.0 && ghost.opacity < 1.0);
+    assert_eq!(
+        (ghost.rect.w, ghost.rect.h),
+        (PAGE.w, PAGE.h),
+        "the whole page, as it was"
+    );
+}
+
+#[test]
+fn an_overlay_that_goes_with_the_box_it_is_written_in_is_still_against_the_page() {
+    let page = |open: bool, scrolled: f32| {
+        let root = div().col().child(div().id(BOX).h(20.0));
+        if !open {
+            return root;
+        }
+        root.child(
+            div()
+                .id(LIST)
+                .col()
+                .h(40.0)
+                .scroll()
+                .scrolled(0.0, scrolled)
+                .child(div().h(200.0).no_shrink())
+                .child(
+                    div()
+                        .overlay()
+                        .inset(Some(10.0), None, None, Some(10.0))
+                        .id(CARD)
+                        .w(60.0)
+                        .h(30.0)
+                        .bg(Role::Accent)
+                        .motion(Motion::new(0.2).exit(Shift::fade(0.2))),
+                ),
+        )
+    };
+    let mut motions = Motions::default();
+    lay(&mut motions, page(false, 0.0), 0.0);
+    lay(&mut motions, page(true, 0.0), 1.0);
+    let at = lay(&mut motions, page(true, 0.0), 2.0)
+        .bounds(CARD)
+        .expect("the card");
+    lay(&mut motions, page(false, 0.0), 3.0);
+    let halfway = lay(&mut motions, page(false, 0.0), 3.1);
+    let ghost = halfway
+        .nodes
+        .iter()
+        .find(|node| node.exiting)
+        .expect("it goes");
+    assert_eq!((ghost.rect.x, ghost.rect.y), (at.x, at.y));
+}
+
+#[test]
+fn what_goes_over_the_page_does_not_stand_between_the_pointer_and_the_page() {
+    let mut motions = Motions::default();
+    lay(&mut motions, modal_page(false, modal_motion()), 0.0);
+    lay(&mut motions, modal_page(true, modal_motion()), 1.0);
+    lay(&mut motions, modal_page(true, modal_motion()), 2.0);
+    lay(&mut motions, modal_page(false, modal_motion()), 3.0);
+    let halfway = lay(&mut motions, modal_page(false, modal_motion()), 3.1);
+    assert!(halfway.nodes.iter().any(|node| node.exiting));
+    let over = crate::Point::new(5.0, 10.0);
+    assert_eq!(
+        halfway.ids_at(over),
+        vec![BOX],
+        "the page under a scrim that goes is what the pointer is over"
+    );
+    assert_eq!(halfway.hit(over), Some(BOX));
+}
+
+#[test]
+fn what_is_inside_an_overlay_that_goes_of_its_own_is_drawn_once() {
+    // The overlay and its card both say how they go: the card is in the going of the overlay.
+    let page = |open: bool| {
+        let root = div().col().child(div().id(BOX).h(20.0));
+        if !open {
+            return root;
+        }
+        root.child(
+            div()
+                .overlay()
+                .inset(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .id(MODAL)
+                .motion(modal_motion())
+                .child(
+                    div()
+                        .id(CARD)
+                        .w(80.0)
+                        .h(40.0)
+                        .bg(Role::Accent)
+                        .motion(modal_motion()),
+                ),
+        )
+    };
+    let mut motions = Motions::default();
+    lay(&mut motions, page(false), 0.0);
+    lay(&mut motions, page(true), 1.0);
+    lay(&mut motions, page(true), 2.0);
+    lay(&mut motions, page(false), 3.0);
+    let halfway = lay(&mut motions, page(false), 3.1);
+    assert_eq!(
+        halfway.nodes.iter().filter(|node| node.exiting).count(),
+        2,
+        "the overlay and the card in it, once each"
+    );
+}

@@ -1956,7 +1956,8 @@ impl Laid {
     /// element that is `hidden`, or whose place at `at` is cut off by a box around it.
     pub fn ids_at(&self, at: Point) -> Vec<Id> {
         let (x, y) = (at.x * self.scale, at.y * self.scale);
-        let under = |node: &Node| !node.hidden && Self::seen_at(node, x, y);
+        // What is going out is only seen: the pointer is over what is under it.
+        let under = |node: &Node| !node.hidden && !node.exiting && Self::seen_at(node, x, y);
         let mut held = self.nodes.iter().rposition(under);
         let mut ids = Vec::new();
         while let Some(node) = held.and_then(|index| self.nodes.get(index)) {
@@ -2263,7 +2264,7 @@ impl Laid {
         self.nodes
             .iter()
             .skip(after)
-            .filter(|other| !other.hidden)
+            .filter(|other| !other.hidden && !other.exiting)
             .map(|other| Self::shown(other).intersect(shown))
             .filter(|cut| cut.w > 0.0 && cut.h > 0.0)
             .map(|cut| Rect::new(cut.x / s, cut.y / s, cut.w / s, cut.h / s))

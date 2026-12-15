@@ -6,6 +6,10 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 
 ## [Unreleased]
 
+### Fixed
+
+- **What goes out of an overlay is drawn while it goes.** An element that says how it `exit`s was lost with the box that held it when that went too (a dialog's card and its scrim, with the overlay that held them), and when no box with an id held it. It is held by the nearest box that is still on the page and by the page where it is an overlay or nothing holds it. A box that goes out of its own has what is in it in its going. `Laid::ids_at` and the bars of a box that scrolls ignore what is going: the pointer is over what is under a scrim that fades.
+
 ### Changed
 
 - **Source-breaking for a program that builds or matches these field by field** (`Event`, `FileEntry`, `FileSource` and `Panel` are not `non_exhaustive`): `FileEntry` has `handle`, `mark` and `token`, `Event::Files` has `moving`, and `Event::Delivering` has `drag` and `pane`. Add the fields or `..`.
