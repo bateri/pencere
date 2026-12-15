@@ -34,7 +34,7 @@ The link is the host's, not a message to the program. It is not a span's `link(i
 
 The files the person gives a page (protocol, Section 8.9) come as `files`. Each has:
 
-- `handle`: the host made it of the file (32 lowercase hex digits; none for a `kind` of `"folder"`, which is not read);
+- `handle`: the host made it of the file (32 lowercase hex digits). A `kind` of `"folder"` has one only where the host reads folders (the program lists the folder by it and opens the files in it, protocol Section 8.14); where it has none, the folder is not read;
 - `name`;
 - `size`, in bytes;
 - `type`: its media type (the host's guess);

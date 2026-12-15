@@ -199,6 +199,14 @@ impl Peer for Any {
         }
     }
 
+    fn give_folder(&mut self, handle: &str, dir: std::path::PathBuf) {
+        match self {
+            Self::Calls(peer) => peer.give_folder(handle, dir),
+            Self::InProcess(peer) => peer.give_folder(handle, dir),
+            Self::Program(peer) => peer.give_folder(handle, dir),
+        }
+    }
+
     fn displace(&mut self, handle: &str) {
         match self {
             Self::Calls(peer) => peer.displace(handle),

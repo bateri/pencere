@@ -387,6 +387,18 @@ Sections 8.8 to 8.10; a terminal that opens `lua`). The page gets handles; the p
   followed, and the folder has its name once it is whole, not in place of one that is there. What
   cannot be read or sent (a file you may not read, a socket) is left out and listed in `left_out`; a
   `progress` that answers `false` gives the folder up and nothing of it is kept.
+- **Receiving a folder.** The person may give a folder as they give a file: the `files` event has an
+  entry of `kind = "folder"` with a `handle`, where the terminal reads folders (a page that gets none
+  does not offer it). `files.receive_folder(handle, to[, { path =, progress = }])` builds the tree where
+  `to` will be: in a hidden folder beside it, entry by entry (the terminal lists it a page at a time and
+  the program reads each file by a handle of its own), and gives it the name in one step when it is
+  whole, so that `to` is never half there; a link is made as a link and never followed, and a path
+  that is not inside the folder is refused. Where `path` (what the page was handed) is one the program
+  can show it reads, the tree is copied from there and no byte crosses the terminal. What cannot be read
+  or made is left out and listed in `left_out`; a `to` that is there raises `exists` and nothing is
+  read; a `progress` (given `{ files =, bytes =, listed_files =, listed_bytes =, listed_all = }`) that
+  answers `false` gives the folder up and nothing of it is kept. `files.forget(handle)` lets go of the
+  handle of a file or a folder the person gave, and of what was opened of it.
 
 Each waits without holding the loop, and runs once the view is up (in a call of the view, or after
 it). A failure is raised as `{ code =, message = }` (the terminal's `limit`, `gone`, `order`, …;
@@ -400,7 +412,7 @@ not play the files of the app's own program (`files.receive`, `files.send` fail 
 it carries (`carry({ files = ... })`, listed by `page:carries()`), has the host make a place for it in
 `directory` (under another name where one is there already, as the host replaces no file), and the
 program's `files.send(handle, from)` writes there (for a folder, `files.send_folder(handle, from)`
-writes its tree); `page:give_up_delivery(index)` is the person giving it up. `page:copies()` lists what the page put on the pasteboard (cmd+c, cmd+x), and `page:lend_copy(index[, copy])` plays a pane of the application that asks where one of those files is. A program on a pty is not played the files: `page:deliver` fails the test.
+writes its tree); `page:give_up_delivery(index)` is the person giving it up. `page:give_folder(name, dir)` (and `locator:give_folder(dir)`) gives the page a real folder of the disk, which the program receives by listing it and reading its files (`files.receive_folder`). `page:copies()` lists what the page put on the pasteboard (cmd+c, cmd+x), and `page:lend_copy(index[, copy])` plays a pane of the application that asks where one of those files is. A program on a pty is not played the files: `page:deliver` fails the test.
 
 ## A filter in a pipeline
 

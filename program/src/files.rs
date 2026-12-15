@@ -200,6 +200,12 @@ pub(crate) struct Files {
     lends: HashMap<u32, SyncSender<Result<(), FileError>>>,
     /// The terminal lists `lend` (§8.13). The terminal's, as `stage` is.
     lend: bool,
+    /// The `list`s that are out (§8.14), by the id they went out with.
+    lists: HashMap<u32, SyncSender<Result<payload::Page, FileError>>>,
+    /// The `open-file`s that are out (§8.14), by the id they went out with.
+    opens: HashMap<u32, SyncSender<crate::control::OpenedFile>>,
+    /// The terminal lists `folder-read` (§8.14). The terminal's, as `stage` is.
+    folder_read: bool,
 }
 
 impl Files {
@@ -209,20 +215,29 @@ impl Files {
         let stage = self.stage.take();
         let folder_write = self.folder_write;
         let lend = self.lend;
+        let folder_read = self.folder_read;
         *self = Self {
             stage,
             folder_write,
             lend,
+            folder_read,
             ..Self::default()
         };
     }
 
     /// The terminal's `welcome` says where its folder is, or that it has none, whether it makes
     /// the place of a folder and whether it asks for the path of what was carried.
-    pub(crate) fn offer(&mut self, stage: Option<StageOffer>, folder_write: bool, lend: bool) {
+    pub(crate) fn offer(
+        &mut self,
+        stage: Option<StageOffer>,
+        folder_write: bool,
+        lend: bool,
+        folder_read: bool,
+    ) {
         self.stage = stage;
         self.folder_write = folder_write;
         self.lend = lend;
+        self.folder_read = folder_read;
     }
 
     /// Whether the `need` with this `re` answers an attach.
@@ -393,6 +408,7 @@ impl Files {
             Request::Finish {
                 handle,
                 cancel,
+                left,
                 reply,
             } => {
                 if !has || !self.folder_write {
@@ -403,7 +419,12 @@ impl Files {
                 if cancel {
                     self.saves.remove(&handle);
                 }
-                match writer.message("finish", None, None, &payload::finish(&handle, cancel)) {
+                match writer.message(
+                    "finish",
+                    None,
+                    None,
+                    &payload::finish(&handle, cancel, &left),
+                ) {
                     Ok(id) => {
                         self.finishes.insert(id, reply);
                     }
@@ -431,9 +452,69 @@ impl Files {
                     }
                 }
             }
+            Request::List { folder, reply } => {
+                if !has || !self.folder_read {
+                    let _ = reply.send(Err(FileError::Unsupported));
+                    return;
+                }
+                match writer.message("list", None, None, &payload::list(&folder)) {
+                    Ok(id) => {
+                        self.lists.insert(id, reply);
+                    }
+                    Err(_) => {
+                        let _ = reply.send(Err(FileError::Ended));
+                    }
+                }
+            }
+            Request::OpenFile {
+                folder,
+                path,
+                reply,
+            } => {
+                if !has || !self.folder_read {
+                    let _ = reply.send(Err(FileError::Unsupported));
+                    return;
+                }
+                match writer.message("open-file", None, None, &payload::open_file(&folder, &path)) {
+                    Ok(id) => {
+                        self.opens.insert(id, reply);
+                    }
+                    Err(_) => {
+                        let _ = reply.send(Err(FileError::Ended));
+                    }
+                }
+            }
+            Request::Forget { handle } if has && self.folder_read => {
+                let _ = writer.message("forget", None, None, &payload::forget(&handle));
+            }
+            Request::Forget { .. } => {}
             // The others are the loop's own.
             _ => {}
         }
+    }
+
+    /// A `listed` (§8.14): the helper that listed the folder is told the page, or why there is none.
+    pub(crate) fn on_listed(&mut self, message: &Frame) {
+        let Some(reply) = message.re().and_then(|re| self.lists.remove(&re)) else {
+            return;
+        };
+        let _ = reply.send(match payload::folder_page(&message.payload) {
+            Some(Ok(page)) => Ok(page),
+            Some(Err(code)) => Err(FileError::Refused(code)),
+            None => Err(FileError::Refused("io".to_owned())),
+        });
+    }
+
+    /// An `opened-file` (§8.14): the helper that opened the file is told its handle, or why not.
+    pub(crate) fn on_opened_file(&mut self, message: &Frame) {
+        let Some(reply) = message.re().and_then(|re| self.opens.remove(&re)) else {
+            return;
+        };
+        let _ = reply.send(match payload::opened_file(&message.payload) {
+            Some(Ok(opened)) => Ok(opened),
+            Some(Err(code)) => Err(FileError::Refused(code)),
+            None => Err(FileError::Refused("io".to_owned())),
+        });
     }
 
     /// A `lent` (§8.13): the helper that lent the path is told the terminal has it, or why not.
@@ -638,14 +719,17 @@ impl Files {
 /// The parts being written, deleted on the way out if their helper did not.
 static PARTS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
-fn parts() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+pub(crate) fn parts() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
     PARTS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Deletes every part a receiving left: the terminal is being given back.
 pub(crate) fn discard_parts() {
     for part in parts().drain(..) {
-        let _ = fs::remove_file(part);
+        // A part of a folder is a folder (§8.14).
+        if fs::remove_file(&part).is_err() {
+            let _ = fs::remove_dir_all(part);
+        }
     }
 }
 
@@ -1276,6 +1360,7 @@ mod tests {
                 Request::Finish {
                     handle: "0".repeat(32),
                     cancel,
+                    left: vec![],
                     reply,
                 },
                 true,
@@ -1288,7 +1373,7 @@ mod tests {
         let answer = make(&mut files, &mut writer, true);
         assert!(matches!(answer.try_recv(), Ok(Err(FileError::Unsupported))));
         assert!(files.makes.is_empty());
-        files.offer(None, true, false);
+        files.offer(None, true, false, false);
         let answer = make(&mut files, &mut writer, false);
         assert!(matches!(answer.try_recv(), Ok(Err(FileError::Unsupported))));
         assert!(files.makes.is_empty());
@@ -1361,7 +1446,7 @@ mod tests {
         let answer = lend(&mut files, &mut writer, true);
         assert!(matches!(answer.try_recv(), Ok(Err(FileError::Unsupported))));
         assert!(files.lends.is_empty());
-        files.offer(None, false, true);
+        files.offer(None, false, true, false);
         let answer = lend(&mut files, &mut writer, false);
         assert!(matches!(answer.try_recv(), Ok(Err(FileError::Unsupported))));
         assert!(files.lends.is_empty());
@@ -1520,7 +1605,7 @@ mod tests {
             dir: "/a".to_owned(),
             token: "0b5d7c1e9a3f4682d0e1c7a95b3f8d24".to_owned(),
         };
-        files.offer(Some(offer.clone()), false, false);
+        files.offer(Some(offer.clone()), false, false, false);
         let (events, heard) = std::sync::mpsc::channel();
         files.on_request(
             Request::Stage {

@@ -27,6 +27,9 @@ pub(crate) const FEATURE_STAGE: &str = "stage";
 /// program to write a tree into (§8.12).
 pub(crate) const FEATURE_FOLDER_WRITE: &str = "folder-write";
 
+/// The feature a terminal lists when it makes handles of the folders the person gives (§8.14).
+pub(crate) const FEATURE_FOLDER_READ: &str = "folder-read";
+
 /// A feature a terminal lists: it tells programs of one machine apart by a token in the `welcome`
 /// and the `here` the program answers with (§4.11).
 pub(crate) const FEATURE_HERE: &str = "here";
@@ -277,15 +280,50 @@ pub(crate) fn lend(handle: &str, path: &str, mark: &str) -> String {
     wire(&Lend { handle, path, mark })
 }
 
-/// The payload of a `finish` (§8.12): the folder is whole, or (`cancel`) a place is given up.
-pub(crate) fn finish(handle: &str, cancel: bool) -> String {
+/// The payload of a `finish` (§8.12): the folder is whole, or (`cancel`) a place is given up; `left`
+/// is what of the folder the program could not send.
+pub(crate) fn finish(handle: &str, cancel: bool, left: &[pencere_wire::message::Left]) -> String {
     #[derive(Serialize)]
     struct Finish<'a> {
         handle: &'a str,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         cancel: bool,
+        #[serde(skip_serializing_if = "<[_]>::is_empty")]
+        left: &'a [pencere_wire::message::Left],
     }
-    wire(&Finish { handle, cancel })
+    wire(&Finish {
+        handle,
+        cancel,
+        left,
+    })
+}
+
+/// The payload of a `list` (§8.14): the next page of the entries of a folder the person gave.
+pub(crate) fn list(handle: &str) -> String {
+    #[derive(Serialize)]
+    struct List<'a> {
+        handle: &'a str,
+    }
+    wire(&List { handle })
+}
+
+/// The payload of an `open-file` (§8.14): a file of a folder the person gave, by its path inside it.
+pub(crate) fn open_file(handle: &str, path: &str) -> String {
+    #[derive(Serialize)]
+    struct Open<'a> {
+        handle: &'a str,
+        path: &'a str,
+    }
+    wire(&Open { handle, path })
+}
+
+/// The payload of a `forget` (§8.14): a handle the program lets go of.
+pub(crate) fn forget(handle: &str) -> String {
+    #[derive(Serialize)]
+    struct Forget<'a> {
+        handle: &'a str,
+    }
+    wire(&Forget { handle })
 }
 
 /// The payload of a `read` (§8.9).
@@ -715,6 +753,67 @@ pub(crate) fn made(payload: &str) -> Option<Result<Option<String>, String>> {
     }
 }
 
+/// A page of the entries of a folder, as a terminal says it (§8.14).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct Page {
+    pub(crate) entries: Vec<pencere_wire::message::Listed>,
+    pub(crate) end: bool,
+    pub(crate) left: Vec<pencere_wire::message::Left>,
+}
+
+/// What a terminal says of a `list` (§8.14): the page, or the code it was refused with. An entry
+/// that is not one, a size that is not a number or a target that is not a string is dropped, as a
+/// terminal drops what is not an entry.
+pub(crate) fn folder_page(payload: &str) -> Option<Result<Page, String>> {
+    let body: Value = parsed(payload)?;
+    let body = body.as_object()?;
+    if let Some(code) = body.get("code") {
+        return code.as_str().map(|code| Err(code.to_owned()));
+    }
+    let entries = body
+        .get("entries")
+        .and_then(Value::as_array)?
+        .iter()
+        .filter_map(|entry| {
+            serde_json::from_value::<pencere_wire::message::Listed>(entry.clone()).ok()
+        })
+        .collect();
+    let left = body
+        .get("left")
+        .and_then(Value::as_array)
+        .map(|left| {
+            left.iter()
+                .filter_map(|each| {
+                    serde_json::from_value::<pencere_wire::message::Left>(each.clone()).ok()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(Ok(Page {
+        entries,
+        end: body.get("end").and_then(Value::as_bool) == Some(true),
+        left,
+    }))
+}
+
+/// What a terminal says of an `open-file` (§8.14): the handle of the file and its length where the
+/// terminal knows it, or the code it was refused with.
+pub(crate) fn opened_file(payload: &str) -> Option<Result<(String, Option<u64>), String>> {
+    let body: Value = parsed(payload)?;
+    let body = body.as_object()?;
+    if let Some(code) = body.get("code") {
+        return code.as_str().map(|code| Err(code.to_owned()));
+    }
+    let handle = body
+        .get("handle")
+        .and_then(Value::as_str)
+        .filter(|handle| pencere_wire::frame::is_handle(handle))?;
+    Some(Ok((
+        handle.to_owned(),
+        body.get("size").and_then(Value::as_u64),
+    )))
+}
+
 /// What a terminal says of a `lend` (§8.13): none for a path it has, or the code it was refused with.
 pub(crate) fn lent(payload: &str) -> Option<Option<String>> {
     let body: Value = parsed(payload)?;
@@ -913,6 +1012,70 @@ mod tests {
     }
 
     #[test]
+    fn the_listing_and_the_opening_of_a_folder_are_written_as_the_fixtures_are_and_their_answers_read()
+     {
+        if fixtures().is_none() {
+            return;
+        }
+        let folder = "664de63fcac3e6e61bd577ba1ea4b4be";
+        assert_eq!(list(folder), payload_of("to-host/list.frame"));
+        assert_eq!(
+            open_file(folder, "src/main.rs"),
+            payload_of("to-host/open-file.frame")
+        );
+        assert_eq!(forget(folder), payload_of("to-host/forget.frame"));
+        let left = [pencere_wire::message::Left {
+            path: "secret".to_owned(),
+            reason: "unreadable".to_owned(),
+        }];
+        assert_eq!(
+            finish(folder, false, &left),
+            payload_of("to-host/finish-left.frame")
+        );
+        let Some(Ok(page)) = folder_page(&payload_of("to-program/listed.frame")) else {
+            panic!("a page");
+        };
+        let paths: Vec<_> = page
+            .entries
+            .iter()
+            .map(|entry| (entry.path.as_str(), entry.kind.as_str(), entry.size))
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                ("src", "folder", None),
+                ("src/main.rs", "file", Some(12)),
+                ("src/current", "link", None),
+            ]
+        );
+        assert_eq!(page.entries[2].target.as_deref(), Some("main.rs"));
+        assert!(!page.end && page.left.is_empty());
+        let Some(Ok(page)) = folder_page(&payload_of("to-program/listed-end.frame")) else {
+            panic!("the last page");
+        };
+        assert!(page.end);
+        assert_eq!(page.left, left);
+        assert_eq!(
+            folder_page(&payload_of("to-program/listed-error.frame")),
+            Some(Err("gone".to_owned()))
+        );
+        assert_eq!(
+            opened_file(&payload_of("to-program/opened-file.frame")),
+            Some(Ok((
+                "1e7e71436c138fc55bd1870bac4e1a32".to_owned(),
+                Some(12)
+            )))
+        );
+        assert_eq!(
+            opened_file(&payload_of("to-program/opened-file-error.frame")),
+            Some(Err("link".to_owned()))
+        );
+        // What is not a handle is not one, and what is not a page is none.
+        assert_eq!(opened_file(r#"{"handle":"nope"}"#), None);
+        assert_eq!(folder_page(r#"{"entries":5}"#), None);
+    }
+
+    #[test]
     fn the_make_and_the_finish_are_written_as_the_fixtures_are_and_their_answers_read() {
         if fixtures().is_none() {
             return;
@@ -930,9 +1093,12 @@ mod tests {
             make(folder, "src/current", "link", Some("main.rs")),
             payload_of("to-host/make-link.frame")
         );
-        assert_eq!(finish(folder, false), payload_of("to-host/finish.frame"));
         assert_eq!(
-            finish("1e7e71436c138fc55bd1870bac4e1a32", true),
+            finish(folder, false, &[]),
+            payload_of("to-host/finish.frame")
+        );
+        assert_eq!(
+            finish("1e7e71436c138fc55bd1870bac4e1a32", true, &[]),
             payload_of("to-host/finish-cancel.frame")
         );
         assert_eq!(
@@ -1346,6 +1512,10 @@ mod tests {
                         "probe" => assert!(probe(&payload).is_some(), "{label}"),
                         // What the host hands a program that runs for it (§10.9).
                         "take" => assert!(Take::parse(&payload).is_some(), "{label}"),
+                        // A page of the entries of a folder the person gave, and the opening of a
+                        // file of it (§8.14).
+                        "listed" => assert!(folder_page(&payload).is_some(), "{label}"),
+                        "opened-file" => assert!(opened_file(&payload).is_some(), "{label}"),
                         // The words of a page, as the host passes them on.
                         "msg" => {
                             assert!(crate::handlers::read_message(&payload).is_some(), "{label}")

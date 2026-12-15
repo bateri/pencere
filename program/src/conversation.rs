@@ -84,6 +84,15 @@ pub enum Said {
     /// The program ends the folder, or gives up a place in it (§8.12, [`crate::ViewControl::finish`]),
     /// and waits to hear what came of it.
     Finish(Finishing),
+    /// The program asks for the next page of the entries of a folder the person gave (§8.14,
+    /// [`crate::ViewControl::list_folder`]), and waits to be given it.
+    List(Listing),
+    /// The program opens a file of a folder the person gave (§8.14,
+    /// [`crate::ViewControl::open_in_folder`]), and waits to be given its handle.
+    OpenFile(OpeningFile),
+    /// The program let go of this handle of a file or a folder the person gave (§8.14,
+    /// [`crate::ViewControl::forget`]), and of what it opened of it: the holder lets go of them.
+    Forgot(String),
 }
 
 /// A piece of a file the person gave, which the program asks for in a [`Conversation`] by the file's
@@ -296,10 +305,19 @@ impl Drop for Making {
 pub struct Finishing {
     handle: String,
     cancel: bool,
+    left: Vec<(String, String)>,
     reply: Option<SyncSender<Result<(), FileError>>>,
 }
 
 impl Finishing {
+    /// What of the folder the program could not send, each by its path and the word that says why
+    /// (`unreadable`, `special`, `name` or a code of the terminal's): for a holder that tells whoever
+    /// takes the folder (§8.12).
+    #[must_use]
+    pub fn left_out(&self) -> &[(String, String)] {
+        &self.left
+    }
+
     /// The handle of the folder's place, or of the place of one of its files.
     #[must_use]
     pub fn handle(&self) -> &str {
@@ -331,6 +349,124 @@ impl Finishing {
 }
 
 impl Drop for Finishing {
+    fn drop(&mut self) {
+        self.answer(Err(FileError::Unsupported));
+    }
+}
+
+/// A page of the entries of a folder the person gave, which the program asks for in a
+/// [`Conversation`] (§8.14): the holder says it with [`Listing::page`], or says why there is none
+/// with [`Listing::refused`] (`handle`, `busy`, `gone`, `io`). Dropped without either, the program is
+/// told that no view holds files ([`FileError::Unsupported`]).
+#[derive(Debug)]
+pub struct Listing {
+    folder: String,
+    reply: Option<SyncSender<Result<crate::payload::Page, FileError>>>,
+}
+
+impl Listing {
+    /// The handle of the folder, which the holder made when the person gave it.
+    #[must_use]
+    pub fn folder(&self) -> &str {
+        &self.folder
+    }
+
+    /// Says the next entries: each a path, what it is, the bytes of a file where they are known and a
+    /// link's target; `end` when there are no more, and `left_out`, with the last page, what the
+    /// folder has that did not come, each by its path and the word that says why.
+    pub fn page(
+        mut self,
+        entries: &[(&str, EntryKind, Option<u64>, Option<&str>)],
+        end: bool,
+        left_out: &[(&str, &str)],
+    ) {
+        let entries = entries
+            .iter()
+            .map(|(path, kind, size, target)| pencere_wire::message::Listed {
+                path: (*path).to_owned(),
+                kind: match kind {
+                    EntryKind::File => "file",
+                    EntryKind::Link => "link",
+                    _ => "folder",
+                }
+                .to_owned(),
+                size: *size,
+                target: target.map(str::to_owned),
+            })
+            .collect();
+        let left = left_out
+            .iter()
+            .map(|(path, reason)| pencere_wire::message::Left {
+                path: (*path).to_owned(),
+                reason: (*reason).to_owned(),
+            })
+            .collect();
+        self.answer(Ok(crate::payload::Page { entries, end, left }));
+    }
+
+    /// Says why there is no page, by the code (§8.14).
+    pub fn refused(mut self, code: &str) {
+        self.answer(Err(FileError::Refused(code.to_owned())));
+    }
+
+    fn answer(&mut self, result: Result<crate::payload::Page, FileError>) {
+        if let Some(reply) = self.reply.take() {
+            let _ = reply.send(result);
+        }
+    }
+}
+
+impl Drop for Listing {
+    fn drop(&mut self) {
+        self.answer(Err(FileError::Unsupported));
+    }
+}
+
+/// A file of a folder the person gave, which the program opens in a [`Conversation`] by the folder's
+/// handle and the path inside it (§8.14): the holder says the handle the file is read by with
+/// [`OpeningFile::opened`], or why it cannot with [`OpeningFile::refused`] (`handle`, `path`, `link`,
+/// `kind`, `gone`, `busy`, `io`). Dropped without either, the program is told that no view holds
+/// files ([`FileError::Unsupported`]).
+#[derive(Debug)]
+pub struct OpeningFile {
+    folder: String,
+    path: String,
+    reply: Option<SyncSender<crate::control::OpenedFile>>,
+}
+
+impl OpeningFile {
+    /// The handle of the folder.
+    #[must_use]
+    pub fn folder(&self) -> &str {
+        &self.folder
+    }
+
+    /// Where in the folder the file is: parts joined with `/`, as the program said it. The holder
+    /// holds it to the rule of the specification before it opens anything.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// Says the file is open: the program reads it by `handle`, and `size` is its length where the
+    /// holder knows it.
+    pub fn opened(mut self, handle: &str, size: Option<u64>) {
+        self.answer(Ok((handle.to_owned(), size)));
+    }
+
+    /// Says why the file is not open, by the code (§8.14).
+    pub fn refused(mut self, code: &str) {
+        self.answer(Err(FileError::Refused(code.to_owned())));
+    }
+
+    fn answer(&mut self, result: crate::control::OpenedFile) {
+        if let Some(reply) = self.reply.take() {
+            let _ = reply.send(result);
+        }
+    }
+}
+
+impl Drop for OpeningFile {
     fn drop(&mut self) {
         self.answer(Err(FileError::Unsupported));
     }
@@ -811,13 +947,45 @@ impl Conversation {
             Request::Finish {
                 handle,
                 cancel,
+                left,
                 reply,
             } if self.up() => {
                 self.said.push_back(Said::Finish(Finishing {
                     handle,
                     cancel,
+                    left: left
+                        .into_iter()
+                        .map(|left| (left.path, left.reason))
+                        .collect(),
                     reply: Some(reply),
                 }));
+            }
+            Request::List { folder, reply } if self.up() => {
+                self.said.push_back(Said::List(Listing {
+                    folder,
+                    reply: Some(reply),
+                }));
+            }
+            Request::OpenFile {
+                folder,
+                path,
+                reply,
+            } if self.up() => {
+                self.said.push_back(Said::OpenFile(OpeningFile {
+                    folder,
+                    path,
+                    reply: Some(reply),
+                }));
+            }
+            Request::Forget { handle } if self.up() => {
+                self.said.push_back(Said::Forgot(handle));
+            }
+            Request::Forget { .. } => {}
+            Request::List { reply, .. } => {
+                let _ = reply.send(Err(FileError::Unsupported));
+            }
+            Request::OpenFile { reply, .. } => {
+                let _ = reply.send(Err(FileError::Unsupported));
             }
             // With no view up the program has no files to read or write.
             Request::Attach { reply, .. } | Request::Write { reply, .. } => {

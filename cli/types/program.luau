@@ -642,6 +642,29 @@ export type FilesReceiveOptions = {
 	size: number?,
 }
 
+export type FilesReceiveFolderOptions = {
+	--- Where the terminal handed the page the folder (a program on the person's machine): the tree is
+	--- copied from there where the program can show it reads the person's files, and no byte of it
+	--- crosses the terminal.
+	path: string?,
+	--- Told how far the folder has come, before each entry and between the pieces of a file;
+	--- answering `false` gives the folder up.
+	progress: ((far: FilesFolderProgress) -> boolean?)?,
+}
+
+--- How far a folder being received has come.
+export type FilesFolderProgress = {
+	--- Files that are in.
+	files: number,
+	--- Bytes of files that are in, those of the file that is coming included.
+	bytes: number,
+	--- Files the terminal has listed so far, and their bytes where it said them.
+	listed_files: number,
+	listed_bytes: number,
+	--- The listing is at its end: the two above are the folder's.
+	listed_all: boolean,
+}
+
 export type FilesSendOptions = {
 	--- Told how many bytes have gone; it cannot stop the saving.
 	progress: ((bytes: number) -> ...any)?,
@@ -674,6 +697,27 @@ export type FilesSentFolder = {
 	--- What did not go, in the order the walk met it.
 	left_out: { FilesLeftOut },
 }
+
+--- Receives the folder the person gave (the `handle` of an entry of a `files` event that is a folder,
+--- `pencere.has("element.carry_folders")` and a terminal that lists `folder-read`) into `to`: the tree
+--- is built in a hidden folder beside it and given its name when whole, in one step; a `to` that is
+--- taken raises `exists` and nothing is read. Where `path` (what the page was handed with the folder)
+--- is one the program can show it reads, the tree is copied from there; any other way, it is read from
+--- the terminal. What cannot be read or made is left out and listed in `left_out`, those the terminal
+--- says it left out too; the rest of the folder lands, a link as a link, never followed. A `progress`
+--- that answers `false` gives the folder up (nothing is kept) and `ended` is raised.
+--- @yields
+--- @error Failure -- `exists`, `ended`, `io` where `to` cannot be written in, `handle` or `gone` where
+--- the folder is no more, `unsupported` for a terminal that does not list `folder-read`
+function files.receive_folder(handle: any, to: string, options: FilesReceiveFolderOptions?): FilesSentFolder
+	return nothing
+end
+
+--- Lets go of a `handle` of a file or a folder the person gave, and of the files opened of the
+--- folder: the terminal drops what it holds for them and refuses them from then on. Nothing is
+--- answered; a terminal that does not list `folder-read` is told nothing.
+function files.forget(handle: any)
+end
 
 --- Gives the view a file to draw, read once, and returns the name it draws it by (`"sha256:…"`),
 --- once the terminal holds it. A file the view has already is not sent again.

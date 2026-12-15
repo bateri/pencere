@@ -38,6 +38,10 @@ pub const FEATURE_STAGE: &str = "stage";
 /// (specification §8.12).
 pub const FEATURE_FOLDER_WRITE: &str = "folder-write";
 
+/// A feature a host may list in its `welcome`: it makes a handle of a folder the person gave the view
+/// and lets the program list it and open its files, with `list` and `open` (specification §8.14).
+pub const FEATURE_FOLDER_READ: &str = "folder-read";
+
 /// A feature a host may list in its `welcome`: it proves its own route to the program's machine with
 /// a `probe`, and the program answers with a `probed` (specification §4.10).
 pub const FEATURE_PROBE: &str = "probe";
@@ -321,6 +325,85 @@ pub fn made_failed(code: &str) -> String {
     wire(&Made { code })
 }
 
+/// What a host says of one entry of a folder it lists (specification §8.14).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Listed {
+    /// Where in the folder the entry is: parts joined with `/` ([`crate::tree::parts`]).
+    pub path: String,
+    /// What it is: `file`, `folder` or `link` ([`crate::tree::Kind`]).
+    pub kind: String,
+    /// The bytes of a file, when the host knows them: the host does not know them of a file that is
+    /// still being written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    /// What a link points at, as the link says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+}
+
+/// An entry of a folder that did not come (specification §8.12, §8.14): where it is, and why in a
+/// word.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Left {
+    /// Where in the folder it is: parts joined with `/`; empty for a folder's own entries that could
+    /// not be listed.
+    pub path: String,
+    /// Why: `unreadable`, `special`, `name`, or the code a host refused it with.
+    pub reason: String,
+}
+
+/// The most entries a `finish` or a `listed` says were left out.
+pub const MAX_LEFT: usize = 1000;
+
+/// The most bytes of the payload of one `listed` (the host holds each `listed` to it): a program that
+/// reads a folder asks again for the rest.
+pub const MAX_LISTED_BYTES: usize = 512 * 1024;
+
+/// The host's `listed`: a page of the entries of a folder, in the order the host found them, and
+/// whether the listing is at its end; `left` is what the folder had that did not come, which a host
+/// says with the last page only (specification §8.14).
+pub fn listed(entries: &[Listed], end: bool, left: &[Left]) -> String {
+    #[derive(Serialize)]
+    struct Page<'a> {
+        entries: &'a [Listed],
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        end: bool,
+        #[serde(skip_serializing_if = "<[Left]>::is_empty")]
+        left: &'a [Left],
+    }
+    wire(&Page { entries, end, left })
+}
+
+/// The host's `listed` that has a `code`: nothing was listed (specification §8.14).
+pub fn listed_failed(code: &str) -> String {
+    #[derive(Serialize)]
+    struct Page<'a> {
+        code: &'a str,
+    }
+    wire(&Page { code })
+}
+
+/// The host's `opened`: the file is open, and the program reads it by `handle`; `size` where the host
+/// knows it (specification §8.14).
+pub fn opened(handle: &str, size: Option<u64>) -> String {
+    #[derive(Serialize)]
+    struct Opened<'a> {
+        handle: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        size: Option<u64>,
+    }
+    wire(&Opened { handle, size })
+}
+
+/// The host's `opened` that has a `code`: nothing was opened (specification §8.14).
+pub fn opened_failed(code: &str) -> String {
+    #[derive(Serialize)]
+    struct Opened<'a> {
+        code: &'a str,
+    }
+    wire(&Opened { code })
+}
+
 /// The host's `finished`: the end of what the program said of a folder it made, or why it did not
 /// end that way, by `code` (specification §8.12).
 pub fn finished(code: Option<&str>) -> String {
@@ -476,6 +559,36 @@ pub struct Finish {
     /// The program gives it up: nothing of it is kept.
     #[serde(default)]
     pub cancel: bool,
+    /// What of the folder the program could not send, for a host that tells whoever takes the folder
+    /// (§8.12): a member that is not a list of `{ path, reason }` is none, and an entry that is not
+    /// one is dropped.
+    #[serde(default, deserialize_with = "left_or_none")]
+    pub left: Vec<Left>,
+}
+
+/// The program's `list`: the next page of the entries of a folder the person gave (specification
+/// §8.14).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct List {
+    /// The handle of the folder, as the view passed it on.
+    pub handle: String,
+}
+
+/// The program's `open`: a file of a folder the person gave (specification §8.14).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Open {
+    /// The handle of the folder.
+    pub handle: String,
+    /// Where in the folder the file is: parts joined with `/`.
+    pub path: String,
+}
+
+/// The program's `forget`: it lets go of a handle of a file or a folder the person gave, and of the
+/// files it opened in the folder (specification §8.14). Nobody answers it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Forget {
+    /// The handle to let go of.
+    pub handle: String,
 }
 
 /// The program's `unstage`: it takes back a `stage` or a `fetch` (specification §8.11).
@@ -591,6 +704,20 @@ pub fn lent(code: Option<&str>) -> String {
         code: Option<&'a str>,
     }
     wire(&Lent { code })
+}
+
+/// A list of the entries a folder left out: the entries that are not `{ path, reason }` are
+/// dropped, those past [`MAX_LEFT`] too, and what is not a list is none.
+fn left_or_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Left>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let serde_json::Value::Array(items) = value else {
+        return Ok(Vec::new());
+    };
+    Ok(items
+        .into_iter()
+        .filter_map(|item| serde_json::from_value::<Left>(item).ok())
+        .take(MAX_LEFT)
+        .collect())
 }
 
 /// A member that is a string, or absent, or anything else, which reads as absent.

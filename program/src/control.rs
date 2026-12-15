@@ -153,6 +153,10 @@ impl HandOff {
     }
 }
 
+/// What the terminal answers an `open-file` with: the handle the file is read by and its length where
+/// the terminal knows it (specification §8.14).
+pub(crate) type OpenedFile = Result<(String, Option<u64>), FileError>;
+
 /// What the loop is asked.
 pub(crate) enum Request {
     Reopen {
@@ -222,11 +226,29 @@ pub(crate) enum Request {
         target: Option<String>,
         reply: SyncSender<Result<Option<String>, FileError>>,
     },
-    /// The end of a folder's place, or (`cancel`) a place the program gives up (§8.12).
+    /// The end of a folder's place, or (`cancel`) a place the program gives up (§8.12); `left` is what
+    /// of the folder the program could not send.
     Finish {
         handle: String,
         cancel: bool,
+        left: Vec<pencere_wire::message::Left>,
         reply: SyncSender<Result<(), FileError>>,
+    },
+    /// The next page of the entries of a folder the person gave (§8.14).
+    List {
+        folder: String,
+        reply: SyncSender<Result<crate::payload::Page, FileError>>,
+    },
+    /// A file of a folder the person gave, by its path inside it (§8.14): its handle and its length
+    /// where the terminal knows it.
+    OpenFile {
+        folder: String,
+        path: String,
+        reply: SyncSender<OpenedFile>,
+    },
+    /// A handle of a file or a folder the person gave, which the program lets go of (§8.14).
+    Forget {
+        handle: String,
     },
     /// Where a handle's file or folder is on the program's machine (§8.13).
     Lend {

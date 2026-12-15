@@ -138,11 +138,28 @@ impl ViewControl {
     /// [`FileError::Refused`] with the terminal's code (`handle`, `busy`, `space`, `io`, and
     /// `cancelled` where the person gave the folder up), and as for `make`.
     pub fn finish(&self, handle: &str, cancel: bool) -> Result<(), FileError> {
+        self.finish_telling(handle, cancel, &[])
+    }
+
+    /// [`ViewControl::finish`], telling the terminal what of the folder the program could not send
+    /// (specification §8.12): a terminal that tells whoever takes the folder says it with the last
+    /// of the folder's entries; one that does not has no use for it.
+    fn finish_telling(
+        &self,
+        handle: &str,
+        cancel: bool,
+        left_out: &[LeftOut],
+    ) -> Result<(), FileError> {
         let handle = handle.to_owned();
+        let left = crate::folder_read::left_of(left_out)
+            .into_iter()
+            .take(pencere_wire::message::MAX_LEFT)
+            .collect();
         let answer = self
             .ask(|reply| crate::control::Request::Finish {
                 handle,
                 cancel,
+                left,
                 reply,
             })
             .recv()
@@ -205,7 +222,7 @@ impl ViewControl {
         let sent = walk.sent;
         match went {
             Ok(()) => {
-                self.finish(handle, false)?;
+                self.finish_telling(handle, false, &sent.left_out)?;
                 Ok(sent)
             }
             Err(why) => {

@@ -57,7 +57,8 @@
 --       of a file another pane lent, with its `path`: the page passes the three on to its program,
 --       which asks `files.is_lent`): the page draws one as
 --       `pencere.image("file:" .. handle)` and passes the handle on to its program, which reads
---       the file by it; a folder has no handle; `path` only where the host knows the program reads
+--       the file by it; a folder has one only where the host reads folders (its program receives the
+--       folder by it); `path` only where the host knows the program reads
 --       the same files as the person, and `paths` the paths there are. The name is the person's
 --       and the type the host's guess: words, never a path. "files_over" (x, y and the `count` of
 --       files dragged over the page from outside it) and "files_left" (they went without being

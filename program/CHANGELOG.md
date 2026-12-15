@@ -8,6 +8,7 @@ All notable changes to the `pencere` crate are recorded here. The format follows
 
 ### Added
 
+- **`ViewControl::receive_folder`, `list_folder`, `open_in_folder` and `forget`, `FolderPage`, `FolderEntry`, `FolderProgress`, `FolderReceived`, `Said::List`, `Said::OpenFile`, `Said::Forgot` and `Finishing::left_out`**: the program receives the folder the person gave (specification §8.14): it asks the terminal for the entries a page at a time and opens each file by a handle of its own, builds the tree in a hidden folder beside the place it is to have (never beneath a link it made, a path that is not inside the folder refused), and names it in one step; where the page was handed a path and the program has shown it reads the same files, the tree is copied from there instead. `send_folder` tells the terminal what it left out with the last `finish` (`left`).
 - **`here`, `ViewControl::lend_file` and `is_lent`**: the program makes the pipe that shows the programs of one machine to each other, says what it found (`here`), says where a file the terminal asked for is (`lend`, with a mark of what is there) and proves, before it moves what another view lent, that the lender is on its machine and what is at the path is what was lent (§4.11 and §8.13). `PENCERE_HERE_DIR` names another folder, which makes another machine.
 - **`ViewControl::send_folder`, `make` and `finish`** write a folder into the place of a folder the terminal made, and say what was left out (`FolderSent`, `LeftOut`); `Conversation` hears them as `Said::Make` and `Said::Finish`.
 

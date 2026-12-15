@@ -234,38 +234,43 @@ the frame as written: `ESC _ pencere;`, kind, `;`, control, `;`, payload,
 
 ### 4.5 Message kinds
 
-| Kind       | Direction    | Payload                                         | First-chunk parameters                            | Section  |
-| ---------- | ------------ | ----------------------------------------------- | ------------------------------------------------- | -------- |
-| `hello`    | `to-host`    | JSON `Hello`                                    | none                                              | 5        |
-| `welcome`  | `to-program` | JSON `Welcome`                                  | `re`: the hello answered; none when unsolicited   | 5, 10.7  |
-| `open`     | `to-host`    | JSON `Open`                                     | none                                              | 6        |
-| `need`     | `to-program` | JSON `Need`                                     | `re`: the open or the attach answered             | 8.3, 8.8 |
-| `file`     | `to-host`    | base64 (RFC 4648 § 4, with padding) of one file | `d`: its digest                                   | 8.4, 8.8 |
-| `attach`   | `to-host`    | JSON `Attach`                                   | none (answered by a `need`)                       | 8.8      |
-| `detach`   | `to-host`    | JSON `Detach`                                   | none                                              | 8.8      |
-| `read`     | `to-host`    | JSON `Read`                                     | none (answered by a `data`)                       | 8.9      |
-| `data`     | `to-program` | base64 of bytes of a file the person gave       | `re`: the read answered; `e` when there are none  | 8.9      |
-| `write`    | `to-host`    | base64 of bytes for a place to save in          | `h`: the handle; `o`: the offset; `end`           | 8.10     |
-| `wrote`    | `to-program` | JSON `Wrote`                                    | `re`: the write answered                          | 8.10     |
-| `stage`    | `to-host`    | JSON `Stage`                                    | none (answered by two `staged`)                   | 8.11     |
-| `staged`   | `to-program` | JSON `Staged`                                   | `re`: the stage answered                          | 8.11     |
-| `fetch`    | `to-host`    | JSON `Fetch`                                    | none (answered by two `fetched`)                  | 8.11     |
-| `fetched`  | `to-program` | JSON `Fetched`                                  | `re`: the fetch answered                          | 8.11     |
-| `unstage`  | `to-host`    | JSON `Unstage`                                  | none (answered by a `staged` or a `fetched`)      | 8.11     |
-| `make`     | `to-host`    | JSON `Make`                                     | none (answered by a `made`)                       | 8.12     |
-| `made`     | `to-program` | JSON `Made`                                     | `re`: the make answered                           | 8.12     |
-| `finish`   | `to-host`    | JSON `Finish`                                   | none (answered by a `finished`)                   | 8.12     |
-| `finished` | `to-program` | JSON `Finished`                                 | `re`: the finish answered                         | 8.12     |
-| `probe`    | `to-program` | JSON `Probe`                                    | none (answered by a `probed`)                     | 4.10     |
-| `probed`   | `to-host`    | JSON `Probed`                                   | `re`: the probe answered                          | 4.10     |
-| `here`     | `to-host`    | JSON `Here`                                     | none                                              | 4.11     |
-| `lend`     | `to-host`    | JSON `Lend`                                     | none (answered by a `lent`)                       | 8.13     |
-| `lent`     | `to-program` | JSON `Lent`                                     | `re`: the lend answered                           | 8.13     |
-| `msg`      | both         | one JSON object: a view message (9.2)           | none                                              | 9        |
-| `closed`   | `to-program` | JSON `Closed`                                   | `re`: the open, dismiss or bye it answers, if any | 6.4, 10  |
-| `bye`      | `to-host`    | JSON `Bye`                                      | none (answered by a `closed`, 10.3)               | 10.3     |
-| `dismiss`  | `to-host`    | JSON `Dismiss`                                  | none                                              | 10.8     |
-| `take`     | `to-program` | JSON `Take`                                     | none                                              | 10.9     |
+| Kind          | Direction    | Payload                                         | First-chunk parameters                            | Section  |
+| ------------- | ------------ | ----------------------------------------------- | ------------------------------------------------- | -------- |
+| `hello`       | `to-host`    | JSON `Hello`                                    | none                                              | 5        |
+| `welcome`     | `to-program` | JSON `Welcome`                                  | `re`: the hello answered; none when unsolicited   | 5, 10.7  |
+| `open`        | `to-host`    | JSON `Open`                                     | none                                              | 6        |
+| `need`        | `to-program` | JSON `Need`                                     | `re`: the open or the attach answered             | 8.3, 8.8 |
+| `file`        | `to-host`    | base64 (RFC 4648 § 4, with padding) of one file | `d`: its digest                                   | 8.4, 8.8 |
+| `attach`      | `to-host`    | JSON `Attach`                                   | none (answered by a `need`)                       | 8.8      |
+| `detach`      | `to-host`    | JSON `Detach`                                   | none                                              | 8.8      |
+| `read`        | `to-host`    | JSON `Read`                                     | none (answered by a `data`)                       | 8.9      |
+| `data`        | `to-program` | base64 of bytes of a file the person gave       | `re`: the read answered; `e` when there are none  | 8.9      |
+| `write`       | `to-host`    | base64 of bytes for a place to save in          | `h`: the handle; `o`: the offset; `end`           | 8.10     |
+| `wrote`       | `to-program` | JSON `Wrote`                                    | `re`: the write answered                          | 8.10     |
+| `stage`       | `to-host`    | JSON `Stage`                                    | none (answered by two `staged`)                   | 8.11     |
+| `staged`      | `to-program` | JSON `Staged`                                   | `re`: the stage answered                          | 8.11     |
+| `fetch`       | `to-host`    | JSON `Fetch`                                    | none (answered by two `fetched`)                  | 8.11     |
+| `fetched`     | `to-program` | JSON `Fetched`                                  | `re`: the fetch answered                          | 8.11     |
+| `unstage`     | `to-host`    | JSON `Unstage`                                  | none (answered by a `staged` or a `fetched`)      | 8.11     |
+| `make`        | `to-host`    | JSON `Make`                                     | none (answered by a `made`)                       | 8.12     |
+| `made`        | `to-program` | JSON `Made`                                     | `re`: the make answered                           | 8.12     |
+| `finish`      | `to-host`    | JSON `Finish`                                   | none (answered by a `finished`)                   | 8.12     |
+| `finished`    | `to-program` | JSON `Finished`                                 | `re`: the finish answered                         | 8.12     |
+| `probe`       | `to-program` | JSON `Probe`                                    | none (answered by a `probed`)                     | 4.10     |
+| `probed`      | `to-host`    | JSON `Probed`                                   | `re`: the probe answered                          | 4.10     |
+| `here`        | `to-host`    | JSON `Here`                                     | none                                              | 4.11     |
+| `lend`        | `to-host`    | JSON `Lend`                                     | none (answered by a `lent`)                       | 8.13     |
+| `lent`        | `to-program` | JSON `Lent`                                     | `re`: the lend answered                           | 8.13     |
+| `list`        | `to-host`    | JSON `List`                                     | none (answered by a `listed`)                     | 8.14     |
+| `listed`      | `to-program` | JSON `Listed`                                   | `re`: the list answered                           | 8.14     |
+| `open-file`   | `to-host`    | JSON `OpenFile`                                 | none (answered by an `opened-file`)               | 8.14     |
+| `opened-file` | `to-program` | JSON `OpenedFile`                               | `re`: the open-file answered                      | 8.14     |
+| `forget`      | `to-host`    | JSON `Forget`                                   | none                                              | 8.14     |
+| `msg`         | both         | one JSON object: a view message (9.2)           | none                                              | 9        |
+| `closed`      | `to-program` | JSON `Closed`                                   | `re`: the open, dismiss or bye it answers, if any | 6.4, 10  |
+| `bye`         | `to-host`    | JSON `Bye`                                      | none (answered by a `closed`, 10.3)               | 10.3     |
+| `dismiss`     | `to-host`    | JSON `Dismiss`                                  | none                                              | 10.8     |
+| `take`        | `to-program` | JSON `Take`                                     | none                                              | 10.9     |
 
 The JSON types are in Appendix A. A sender MUST NOT send a kind in a direction
 the table does not list. A receiver MUST ignore a message of a kind it does not
@@ -585,7 +590,7 @@ and `host` only.
 
 `features` lists the optional parts of this document the host supports: `dismiss`
 (Section 10.8), `stage` (Section 8.11), `probe` (Section 4.10), `folder-write` (Section 8.12), `here`
-(Section 4.11) and `lend` (Section 8.13). A program uses only what is
+(Section 4.11), `lend` (Section 8.13) and `folder-read` (Section 8.14). A program uses only what is
 listed and ignores a name it does not know. (Every view arrives as a bundle, Section 8, so that is no feature.) A host
 that lists `stage` says where its folder on the program's machine is in `stage`, a member next to
 `features` with the `dir` of the folder and the `token` its `marker` file holds; a `stage` without
@@ -593,10 +598,15 @@ the feature, or the feature without a `stage` that is well formed, is no offer. 
 `here` says its `token` in `here`, a member next to `features`: 32 lowercase hex digits, new for each
 `welcome` (Section 4.11); a `here` without the feature, or the feature without a `here` that is well formed,
 is no offer either. The feature `lend` is a host that asks programs for the paths of what the person carried
-from a view to another (Section 8.13), and has no member of its own.
+from a view to another (Section 8.13), and has no member of its own; so is `folder-read`, a host that
+lets a program read a folder the person gave (Section 8.14).
 
 ```frame fixtures/to-program/welcome-folder-write.frame
 <ESC>_pencere;welcome;id=1,re=1;{"version":1,"token":"q7Vh2sB0xJm9kLw4TzN1cA","host":{"name":"pencere-test","version":"0.0.0"},"features":["dismiss","folder-write"],"views":[{"kind":"lua","versions":["0.1"]}]}<ESC>\
+```
+
+```frame fixtures/to-program/welcome-folder-read.frame
+<ESC>_pencere;welcome;id=1,re=1;{"version":1,"token":"q7Vh2sB0xJm9kLw4TzN1cA","host":{"name":"pencere-test","version":"0.0.0"},"features":["dismiss","folder-read"],"views":[{"kind":"lua","versions":["0.1"]}]}<ESC>\
 ```
 
 ```frame fixtures/to-program/welcome-here.frame
@@ -1208,6 +1218,12 @@ either: the host was wrong about where the program is. A file that came from ano
 terminal, which the first view's program lent (Section 8.13), has a path in the same way and a `mark`
 and a token with it, and the program that takes it acts on the path only by the proof of that section.
 
+A **folder** the person gives (by dropping or pasting it; an Open panel gives files) is a handle in the same
+way where the host lists `folder-read` (Section 8.14): a kit view is handed it with the folder's name
+and no size, and the program lists what is in it and opens the files it wants by that handle, never
+by a path. A host that does not list it hands the view no handle for a folder, and the program has
+none to read.
+
 The program reads the file by its handle, a piece at a time: it sends a `read` with the handle, an
 `offset` and a `length` of at most 1 MiB (1 048 576 bytes). The host answers each `read` with one
 `data` whose `re` is the read's id: the bytes, in base64, as many as were asked for unless the file
@@ -1240,8 +1256,9 @@ A piece is 1 MiB at most so that a `data`, whose chunks go out with nothing betw
 does not hold up for long what the view says to the program behind it. A `data` is held and dropped as
 what the view says is (Section 4.8): a signal character drops a `data` that was waiting, and a `read` may
 be sent again for the same bytes. The host reads only the file of the handle, and only what was asked
-for; it never reads a path that a view or a program wrote, and on the program's machine it touches
-nothing but its own folder (Section 8.11).
+for; it never reads a path that a view or a program wrote (but for the relative path inside a folder
+the person gave, which it reads only to find the entry or to refuse it, Section 8.14), and on the
+program's machine it touches nothing but its own folder (Section 8.11).
 
 ### 8.10 Saving
 
@@ -1650,7 +1667,16 @@ Section 8.10), and nothing else.
 **What is left out.** A program that cannot read an entry (it is not allowed to, the entry went away,
 it changed while the program read it, a name that this section does not take) does not make it, or
 gives its place up with `cancel`, and says so to the person in its own words: the host does not
-know it was ever there. The rest of the folder is made and lands.
+know it was ever there. The rest of the folder is made and lands. A host that tells whoever takes
+the folder what the program left out reads the `left` of the `finish` (at most 1000 entries, each
+a `path` by the rule above and a `reason` of one word: `unreadable`, `special`, `name`, or a code of
+the program's) and passes it on; one that does not has no use for it, and the person's own words in the
+application are the program's. A `left` that is not a list is none, an entry that is not a path and a
+word is dropped, and nothing of it is a reason to refuse the `finish`.
+
+```frame fixtures/to-host/finish-left.frame
+<ESC>_pencere;finish;id=12;{"handle":"664de63fcac3e6e61bd577ba1ea4b4be","left":[{"path":"secret","reason":"unreadable"}]}<ESC>\
+```
 
 **Quiet.** A host that gives up on a place that stays silent (Section 8.10) counts the time of a
 folder from the last byte that came for any place of it, or the last `make`: a folder whose program
@@ -1666,7 +1692,7 @@ bytes of the file are, as ever, for the program that wants them to read by a han
 **program of the first view**, as the person's act, where the first view carried it. That is what a
 program on another machine gets.
 
-A program that runs on the machine of the first, and the person moves the file, has no use for the bytes:
+A program that runs on the machine of the first, when the person moves the file, has no use for the bytes:
 it takes the file where it is. A host that asks the first program for the path of the file lists `lend` in
 the `features` of its `welcome` (Section 5.2), with `here` (Section 4.11), and the program sends a `lend`.
 
@@ -1708,8 +1734,124 @@ false reads the file by its handle (Section 8.9), as a program on another machin
 only as good as the program that wrote it: a lent path is a path of the same user's own machine, and
 moves nothing the user could not move.
 
-**What the host reads.** Nothing: it takes the program's words and gives them on. It never reads a path
-a program or a view wrote (Section 12.3), and a program that does not list `lend` is asked for none.
+**What the host reads.** Nothing of a lend: it takes the program's words and gives them on, and never
+reads the path a program or a view wrote (Section 12.3; the one path it reads is the relative path inside a
+folder the person gave, Section 8.14). A program that does not list `lend` is asked for none.
+
+### 8.14 A folder to read
+
+The person may give the view a **folder**, as the person gives it a file (Section 8.9): by dropping it on
+the view or pasting it. A host that lets the program read it lists `folder-read` in the `features` of its
+`welcome` (Section 5.2) and makes the folder a **handle**, as it makes a file's: 128 bits of the terminal's
+randomness, 32 lowercase hex digits, the folder's for as long as the view runs. A kit view is handed it with
+the folder's name, and the view passes it on to its program in its own messages (Section 9.2). What is in
+the folder is sent to nobody: the program asks for it a page at a time, and reads the files it wants a
+piece at a time, so that a folder of a hundred thousand files costs what the program asks for and no more.
+A program sends a `list`, an `open-file` or a `forget` only to a host that lists the feature, and a host
+that does not list it ignores them (Section 4.5).
+
+**Listing: `list`.** The program sends a `list` with the `handle` of the folder, and the host answers with a
+`listed` whose `re` is the list's id: the next page of the folder's entries, in `entries`, each with the
+`path` of the entry inside the folder, its `kind` (`file`, `folder` or `link`), for a file its `size` in
+bytes where the host knows it, and for a link its `target`. The last page has `end` set to `true`.
+
+```frame fixtures/to-host/list.frame
+<ESC>_pencere;list;id=3;{"handle":"664de63fcac3e6e61bd577ba1ea4b4be"}<ESC>\
+```
+
+```frame fixtures/to-program/listed.frame
+<ESC>_pencere;listed;id=3,re=3;{"entries":[{"path":"src","kind":"folder"},{"path":"src/main.rs","kind":"file","size":12},{"path":"src/current","kind":"link","target":"main.rs"}]}<ESC>\
+```
+
+- A page is at most 512 KiB of payload; a page that is not the last has at least one entry. A `list` that
+  comes after the page that said `end` is answered with no entries and `end` again.
+- The order is the order the host walked the folder in, depth first: a folder is listed before what is in
+  it, so that a program that makes the tree as it reads it always has the folder it is making an entry in.
+  The same entry is listed once.
+- Every `path` is a path by the rule of Section 8.12 (parts joined with `/`, none empty, `.` or `..`, at most
+  1024 bytes in all), and every `target` is a target by the same section's rule (1 to 4096 bytes, no
+  control character): what the host cannot say by the rule is not listed, and is left out (below).
+- A link is a link: the host lists it with the target the link has, and follows it nowhere. A program that
+  makes the tree makes the link as the link it is (Section 8.12), and never reads a file through it.
+- `size` is the length of the file when the host listed it. A host that does not know it (the folder is
+  still being written by another program) leaves it out, and the program reads the file to its end.
+- One `list` of a folder is out at a time: another is answered `busy`, and the program asks again when the
+  first has been answered.
+
+The last page also says what the folder has that did not come, in `left` (at most 1000 entries): each a
+`path` and a `reason` of one word, `unreadable` (the host may not read it, it went away or it changed while
+it was walked; a folder it cannot list is one entry, not the entries in it), `special` (a socket, a pipe, a
+device) or `name` (the rule of Section 8.12 refuses its name or its link's target). A program tells the
+person what it did not get, in its own words, as it does for what it could not send (Section 8.12).
+
+```frame fixtures/to-program/listed-end.frame
+<ESC>_pencere;listed;id=4,re=4;{"entries":[{"path":"README.md","kind":"file","size":7}],"end":true,"left":[{"path":"secret","reason":"unreadable"}]}<ESC>\
+```
+
+A `listed` that carries no page says why in its `code`:
+
+- `handle`: the handle is not the one of a folder of the view that runs (it was forgotten, or the view ended
+  and began anew);
+- `busy`: a `list` of the folder is out already;
+- `gone`: the folder is not what it was when the person gave it (it was removed, or replaced by another);
+- `io`: listing it failed otherwise.
+
+```frame fixtures/to-program/listed-error.frame
+<ESC>_pencere;listed;id=5,re=5;{"code":"gone"}<ESC>\
+```
+
+**Opening a file: `open-file`.** The program sends an `open-file` with the `handle` of the folder and the
+`path` of the file inside it, and the host answers with an `opened-file` whose `re` is the open's id: the
+`handle` the program reads the file by, as it reads any file the person gave (Section 8.9: a `read` and a
+`data`), and its `size` where the host knows it. A `read` of a file that has no `size` ends where a `data`
+carries fewer bytes than were asked for.
+
+```frame fixtures/to-host/open-file.frame
+<ESC>_pencere;open-file;id=6;{"handle":"664de63fcac3e6e61bd577ba1ea4b4be","path":"src/main.rs"}<ESC>\
+```
+
+```frame fixtures/to-program/opened-file.frame
+<ESC>_pencere;opened-file;id=6,re=6;{"handle":"1e7e71436c138fc55bd1870bac4e1a32","size":12}<ESC>\
+```
+
+The `path` is held to the rule of Section 8.12, and the host **refuses a path that breaks it, never cleans it**
+(`path`). It finds the file relative to the folder it holds open, one part at a time, and never
+follows a link: a link in the path, or at its end, is `link`; an entry that is not a file is `kind`; one that
+is not there, or is not what the host listed, is `gone`. The codes of an `opened-file` that opened nothing are
+`handle` (as for a `listed`), `path`, `link`, `kind`, `gone`, `busy` (more files of the folder are open than
+the host allows, at least 8, or more `open-file`s of the view are out than it allows, at least 32; the program
+reads one and lets it go, and asks again) and `io`.
+
+```frame fixtures/to-program/opened-file-error.frame
+<ESC>_pencere;opened-file;id=7,re=7;{"code":"link"}<ESC>\
+```
+
+**Letting go: `forget`.** The program sends a `forget` with a handle of a file or a folder the person gave, or
+of a file it opened of a folder. It is not answered. The host lets go of what it holds for it: for a folder,
+the folder and every file the program opened of it; and a `list`, an `open-file` or a `read` for what it let
+go of is answered `handle` from then on, and one that was out is answered so at once, not left waiting. A
+program forgets a file when it has read it and a folder when it has what it wants of it, so that a
+host that keeps a folder open or a file of it does not keep it for as long as the view runs; the host lets go
+of all of them when the view ends (Section 10.2), and a handle is nothing in a view that is opened again
+(Section 10.7). A `forget` of a handle the host does not hold, and one that is not a handle, is ignored.
+
+```frame fixtures/to-host/forget.frame
+<ESC>_pencere;forget;id=8;{"handle":"664de63fcac3e6e61bd577ba1ea4b4be"}<ESC>\
+```
+
+**What the host reads.** The host reads one thing of a program's words here, the relative `path` of an
+`open-file`, and reads it to find the entry or to refuse it (Section 12.3): never as a path of its own, never
+beyond the folder the person gave, never through a link. Where it reads the folder is the host's alone (it
+holds the folder open from when the person gave it, and a folder that moves or goes is `gone`), and what
+the host reads of the person's machine is what the person gave and no more.
+
+**What the program does.** A program that makes the folder on its own disk makes it as a host makes one it
+is given (Section 8.12): it holds every path to the same rule, makes each entry beneath a folder of its own
+without following a link it made, builds the tree where the person does not see it (a hidden folder beside
+the place the folder is to have), and gives it its name in one step when it is whole, never in place of
+what is there; whatever stops it leaves nothing. Where the view was handed the folder's path (Section 8.9: only
+where the program reads the same files as the person) and the program has proved that it does, it may copy the
+tree from there and no byte of it need cross the terminal.
 
 ## 9. Messages and the bridge of a page
 
@@ -2810,8 +2952,9 @@ application is handed the files and never the words of a carry that says them.
 A file moves between the person's machine and a program only by the person's own act: a drop, a paste,
 a choice in an Open or a Save panel, a drag out of the view let go on another application. A view asks for a panel only in what it answers something the
 person did (Section 9.8), and one panel is open at a time. The host reads and writes only the files of
-the handles it made, never a path that a view or a program wrote, and on the program's machine only its
-own folder (Section 8.11); a handle is nothing once its view has ended. A **page** is given files the web platform's way (a drop, an `<input type="file">`), which is
+the handles it made (and of a folder the person gave, the files the program names by a relative path inside it,
+which the host finds without leaving the folder or following a link, Section 8.14), never a path that a view
+or a program wrote, and on the program's machine only its own folder (Section 8.11); a handle is nothing once its view has ended. A **page** is given files the web platform's way (a drop, an `<input type="file">`), which is
 the person's act too, and reaches their bytes in its own script, which may pass them on to its program
 in its messages; the messages of Sections 8.8 to 8.10 are not a page's.
 
@@ -3082,7 +3225,7 @@ interface Welcome {
   version?: number; // present with token, absent with supported
   token?: string;
   host: { name: string; version: string }; // the terminal's own product and version text (Section 5.2)
-  features?: string[]; // "dismiss" (Section 10.8), "stage" (Section 8.11), "probe" (Section 4.10), "folder-write" (Section 8.12), "here" (Section 4.11), "lend" (Section 8.13)
+  features?: string[]; // "dismiss" (Section 10.8), "stage" (Section 8.11), "probe" (Section 4.10), "folder-write" (Section 8.12), "here" (Section 4.11), "lend" (Section 8.13), "folder-read" (Section 8.14)
   stage?: { dir: string; token: string }; // with "stage" in features: the host's folder and what its marker file holds (Section 8.11)
   here?: { token: string }; // with "here" in features: 32 lowercase hex digits, new for every welcome (Section 4.11)
   views?: ViewOffer[]; // with token (always present then): the program's list cut down to what the host opens, in the program's order; may be empty (Section 5.2)
@@ -3186,10 +3329,51 @@ interface Made {
 interface Finish {
   handle: string; // 32 lowercase hex digits: the place of a folder, or of a file of one (Section 8.12)
   cancel?: boolean; // true: give it up
+  left?: Left[]; // at most 1000: what of the folder the program could not send (Section 8.12)
+}
+
+interface Left {
+  path: string; // parts joined with "/": where in the folder (Sections 8.12, 8.14)
+  reason: string; // one word: "unreadable", "special", "name", or a code
 }
 
 interface Finished {
   code?: string; // absent when the folder has its name (Section 8.12)
+}
+
+interface List {
+  handle: string; // 32 lowercase hex digits: a folder the person gave (Section 8.14)
+}
+
+// A listed has one of entries and code (Section 8.14).
+interface Listed {
+  entries?: Entry[]; // at most 512 KiB of payload
+  end?: boolean; // true: the last page
+  left?: Left[]; // at most 1000, with the last page: what did not come
+  code?: string; // why there is no page: "handle", "busy", "gone", "io"
+}
+
+interface Entry {
+  path: string; // parts joined with "/", at most 1024 bytes
+  kind: "file" | "folder" | "link";
+  size?: number; // of a file, where the host knows it
+  target?: string; // of a link: what it points at, 1 to 4096 bytes
+}
+
+interface OpenFile {
+  handle: string; // 32 lowercase hex digits: the folder
+  path: string; // parts joined with "/", at most 1024 bytes: the file inside it
+}
+
+// An opened-file has one of handle and code (Section 8.14).
+interface OpenedFile {
+  handle?: string; // 32 lowercase hex digits: read the file by it (Section 8.9)
+  size?: number; // its length, where the host knows it
+  code?: string; // why it is not open: "handle", "path", "link", "kind", "gone", "busy", "io"
+}
+
+interface Forget {
+  handle: string; // 32 lowercase hex digits: a folder or a file the person gave, or a file opened of a folder
 }
 
 interface Probe {

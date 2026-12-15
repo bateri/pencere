@@ -11,10 +11,12 @@ use std::time::{Duration, Instant};
 use pencere::{Conversation, Host, Lent, Options, Said, Take, Writing};
 
 mod folders;
+mod reading;
 
 use folders::FolderPlace;
 use pencere_wire::json;
 use pencere_wire::messages::{MAX_BYTES, Message};
+use reading::{GivenFolder, Opened};
 
 use crate::headless::numbered_name;
 
@@ -81,6 +83,10 @@ pub struct InProcess {
     /// one is refused (`handle`), where a piece for a handle the host never made a place of is
     /// nobody's (the program is told no view that has files runs).
     spent: HashSet<String>,
+    /// The folders the person gave, by handle ([`Peer::give_folder`], specification §8.14).
+    given: HashMap<String, GivenFolder>,
+    /// The files the program opened of them.
+    opened: Opened,
 }
 
 /// A place the host made for a file the program writes: where the file goes, and how far it has
@@ -258,6 +264,8 @@ impl InProcess {
             given_up: HashSet::new(),
             files_made: 0,
             spent: HashSet::new(),
+            given: HashMap::new(),
+            opened: Opened::default(),
         }
     }
 
@@ -374,6 +382,12 @@ impl InProcess {
                 // when the program says it is whole (§8.12).
                 Said::Make(making) => self.make(making),
                 Said::Finish(finishing) => self.finish(finishing),
+                // A folder the person gave: listed a page at a time, its files opened by handle and
+                // read, and let go of (§8.14).
+                Said::List(listing) => self.list(listing),
+                Said::OpenFile(opening) => self.open_file(opening),
+                Said::Read(reading) => self.read_opened(reading),
+                Said::Forgot(handle) => self.forgot(&handle),
                 // What a later version of the library says, which this one does not know.
                 _ => {}
             }
@@ -424,6 +438,7 @@ impl InProcess {
             self.spent.insert(handle);
         }
         self.end_folders();
+        self.end_reading();
         self.owed.clear();
         self.fresh = true;
         self.over.get_or_insert(why);
@@ -515,6 +530,10 @@ impl Peer for InProcess {
 
     fn place_folder(&mut self, handle: &str, target: PathBuf) {
         InProcess::place_folder(self, handle, target);
+    }
+
+    fn give_folder(&mut self, handle: &str, dir: PathBuf) {
+        InProcess::give_folder(self, handle, dir);
     }
 
     fn displace(&mut self, handle: &str) {

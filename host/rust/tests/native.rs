@@ -15,9 +15,10 @@ mod common;
 use common::{Rig, TOKENS, kit_config};
 use pencere_host::bundle::{Digest, Store as _};
 use pencere_host::frame::Message;
+use pencere_host::message;
 use pencere_host::session::{
-    Action, AttachedFiles, Config, FileError, FileGrant, MAX_VIEW_MESSAGE, State, ViewKind,
-    ViewStart,
+    Action, AttachedFiles, Config, FileError, FileGrant, FolderPage, MAX_VIEW_MESSAGE, ReadError,
+    State, ViewKind, ViewStart,
 };
 use serde_json::{Value, json};
 
@@ -1630,7 +1631,8 @@ fn a_tree_is_made_entry_by_entry_and_the_folder_has_its_name_when_the_program_fi
         acted,
         [Action::FinishFolder {
             finish: done,
-            folder: folder.handle.clone()
+            folder: folder.handle.clone(),
+            left: vec![],
         }]
     );
     rig.host.folder_finished(done, Ok(()));
@@ -2066,7 +2068,8 @@ fn a_file_of_a_folder_the_program_gives_up_is_missing_and_the_rest_of_the_folder
         acted,
         [Action::FinishFolder {
             finish: done,
-            folder: folder.handle.clone()
+            folder: folder.handle.clone(),
+            left: vec![],
         }]
     );
     rig.host.folder_finished(done, Ok(()));
@@ -2098,7 +2101,8 @@ fn a_finish_waits_for_the_writes_that_are_out_and_gives_up_the_files_that_were_n
         acted,
         [Action::FinishFolder {
             finish: done,
-            folder: folder.handle.clone()
+            folder: folder.handle.clone(),
+            left: vec![],
         }]
     );
     rig.host.folder_finished(done, Ok(()));
@@ -2295,7 +2299,8 @@ fn a_file_of_a_folder_goes_through_the_hosts_folder_like_any_place() {
         acted,
         [Action::FinishFolder {
             finish: done,
-            folder: folder.handle.clone()
+            folder: folder.handle.clone(),
+            left: vec![],
         }]
     );
     rig.host.folder_finished(done, Ok(()));
@@ -2318,7 +2323,8 @@ fn a_file_of_a_folder_goes_through_the_hosts_folder_like_any_place() {
     assert!(
         acted.contains(&Action::FinishFolder {
             finish: done,
-            folder: folder.handle.clone()
+            folder: folder.handle.clone(),
+            left: vec![],
         }),
         "{acted:?}"
     );
@@ -2477,4 +2483,447 @@ fn a_file_carried_from_another_view_is_read_and_staged_as_a_carried_one() {
         };
         assert_eq!(*carried, expected);
     }
+}
+
+// ---- a folder the person gave, read by the program (§8.14) ------------------------------------
+
+/// A view that has files, on a host that makes handles of the folders the person gives.
+fn up_reading() -> Rig {
+    let mut rig = up_with_files();
+    rig.host.offer_folder_read(true);
+    rig
+}
+
+fn folder_given(rig: &mut Rig) -> String {
+    rig.host.grant_folder().expect("a handle for a folder")
+}
+
+fn entry(path: &str, kind: &str, size: Option<u64>, target: Option<&str>) -> message::Listed {
+    message::Listed {
+        path: path.to_owned(),
+        kind: kind.to_owned(),
+        size,
+        target: target.map(str::to_owned),
+    }
+}
+
+/// The one message the host wrote, of `kind`, as `re` answered, its payload read as JSON.
+fn answered(rig: &mut Rig, kind: &str, re: u32) -> Value {
+    let (told, acted) = rig.take();
+    assert!(acted.is_empty(), "{acted:?}");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].kind, kind);
+    assert_eq!(told[0].re(), Some(re));
+    serde_json::from_str(&told[0].payload).unwrap()
+}
+
+#[test]
+fn a_host_that_reads_folders_says_so_in_a_welcome_that_holds_every_feature() {
+    let mut rig = Rig::with(kit_config(&[(ViewKind::Lua, &["0.1"])]));
+    rig.host.offer_folder_read(true);
+    let welcome = rig.hello_with(&json!([{"kind": "lua", "versions": ["0.1"]}]));
+    assert_eq!(welcome["features"], json!(["dismiss", "folder-read"]));
+
+    // Seven features are listed: none is dropped for want of room.
+    let mut rig = Rig::with(kit_config(&[(ViewKind::Lua, &["0.1"])]));
+    rig.host.offer_stage(Some(
+        pencere_host::session::StageDir::new(
+            "/home/p/.pencere/stage/1",
+            "3f9c2a7be1d84056a9c4e7b1d2f80a65",
+        )
+        .expect("a folder"),
+    ));
+    rig.host.offer_probe(true);
+    rig.host.offer_folder_write(true);
+    rig.host.offer_folder_read(true);
+    rig.host.offer_here(true);
+    rig.host.offer_lend(true);
+    let welcome = rig.hello_with(&json!([{"kind": "lua", "versions": ["0.1"]}]));
+    assert_eq!(
+        welcome["features"],
+        json!([
+            "dismiss",
+            "stage",
+            "probe",
+            "folder-write",
+            "folder-read",
+            "here",
+            "lend"
+        ])
+    );
+}
+
+#[test]
+fn a_host_that_does_not_read_folders_makes_no_handle_and_answers_none() {
+    let mut rig = up_with_files();
+    assert_eq!(rig.host.grant_folder(), None);
+    let before = rig.host.diagnostics().ignored;
+    rig.json("list", &json!({"handle": "0".repeat(32)}));
+    rig.json("open-file", &json!({"handle": "0".repeat(32), "path": "a"}));
+    rig.json("forget", &json!({"handle": "0".repeat(32)}));
+    let (told, acted) = rig.take();
+    assert!(told.is_empty() && acted.is_empty(), "{told:?} {acted:?}");
+    assert_eq!(rig.host.diagnostics().ignored, before + 3);
+}
+
+#[test]
+fn a_folder_is_listed_a_page_at_a_time_and_the_end_is_said_again_when_asked_again() {
+    let mut rig = up_reading();
+    let folder = folder_given(&mut rig);
+    let first = rig.json("list", &json!({"handle": folder}));
+    let (told, acted) = rig.take();
+    assert!(told.is_empty(), "{told:?}");
+    let [
+        Action::ListFolder {
+            list,
+            folder: asked,
+            budget,
+        },
+    ] = acted.as_slice()
+    else {
+        panic!("{acted:?}");
+    };
+    assert_eq!((*list, asked, *budget), (first, &folder, 512 * 1024));
+    // A second list while one is out is told it waits.
+    let second = rig.json("list", &json!({"handle": folder}));
+    assert_eq!(
+        answered(&mut rig, "listed", second),
+        json!({"code": "busy"})
+    );
+    rig.host.folder_listed(
+        first,
+        Ok(FolderPage {
+            entries: vec![
+                entry("src", "folder", None, None),
+                entry("src/.git", "folder", None, None),
+                entry("src/main.rs", "file", Some(12), None),
+                entry("latest", "link", None, Some("../elsewhere/1")),
+            ],
+            end: false,
+            left: vec![],
+        }),
+    );
+    assert_eq!(
+        answered(&mut rig, "listed", first),
+        json!({"entries": [
+            {"path": "src", "kind": "folder"},
+            {"path": "src/.git", "kind": "folder"},
+            {"path": "src/main.rs", "kind": "file", "size": 12},
+            {"path": "latest", "kind": "link", "target": "../elsewhere/1"},
+        ]})
+    );
+    // The last page says the end and what the folder had that did not come.
+    let next = rig.json("list", &json!({"handle": folder}));
+    let (_, acted) = rig.take();
+    assert!(matches!(acted.as_slice(), [Action::ListFolder { list, .. }] if *list == next));
+    rig.host.folder_listed(
+        next,
+        Ok(FolderPage {
+            entries: vec![entry("zz", "file", None, None)],
+            end: true,
+            left: vec![
+                message::Left {
+                    path: "secret".into(),
+                    reason: "unreadable".into(),
+                },
+                message::Left {
+                    path: "../out".into(),
+                    reason: "name".into(),
+                },
+            ],
+        }),
+    );
+    assert_eq!(
+        answered(&mut rig, "listed", next),
+        json!({
+            "entries": [{"path": "zz", "kind": "file"}],
+            "end": true,
+            "left": [{"path": "secret", "reason": "unreadable"}],
+        })
+    );
+    // Asked again after the end, it is the end again, and the host is not asked.
+    let again = rig.json("list", &json!({"handle": folder}));
+    assert_eq!(
+        answered(&mut rig, "listed", again),
+        json!({"entries": [], "end": true})
+    );
+}
+
+#[test]
+fn what_a_host_lists_that_is_no_entry_is_dropped_and_a_page_too_long_is_refused() {
+    let mut rig = up_reading();
+    let folder = folder_given(&mut rig);
+    let id = rig.json("list", &json!({"handle": folder}));
+    rig.take();
+    rig.host.folder_listed(
+        id,
+        Ok(FolderPage {
+            entries: vec![
+                entry("../up", "file", Some(1), None),
+                entry("a//b", "file", Some(1), None),
+                entry("/abs", "file", Some(1), None),
+                entry("link", "link", None, None),
+                entry("odd", "socket", None, None),
+                entry("ok", "folder", Some(9), Some("x")),
+            ],
+            end: false,
+            left: vec![],
+        }),
+    );
+    // Only the folder is one, and neither the size nor the target it came with is its own.
+    assert_eq!(
+        answered(&mut rig, "listed", id),
+        json!({"entries": [{"path": "ok", "kind": "folder"}]})
+    );
+    let id = rig.json("list", &json!({"handle": folder}));
+    rig.take();
+    let long = "a".repeat(255);
+    let entries = (0..2300)
+        .map(|n| entry(&format!("{long}/{n}"), "file", Some(1), None))
+        .collect();
+    rig.host.folder_listed(
+        id,
+        Ok(FolderPage {
+            entries,
+            end: false,
+            left: vec![],
+        }),
+    );
+    assert_eq!(answered(&mut rig, "listed", id), json!({"code": "io"}));
+    // And what the host says went wrong is said as the code.
+    let id = rig.json("list", &json!({"handle": folder}));
+    rig.take();
+    rig.host.folder_listed(id, Err(ReadError::Gone));
+    assert_eq!(answered(&mut rig, "listed", id), json!({"code": "gone"}));
+}
+
+#[test]
+fn only_a_folder_the_person_gave_is_listed() {
+    let mut rig = up_reading();
+    let file = rig
+        .host
+        .grant_file(&FileGrant { size: 3 })
+        .expect("a handle");
+    for handle in [file, "0".repeat(32), "nope".to_owned()] {
+        let id = rig.json("list", &json!({"handle": handle}));
+        assert_eq!(answered(&mut rig, "listed", id), json!({"code": "handle"}));
+    }
+}
+
+#[test]
+fn a_file_of_a_folder_is_opened_by_a_path_the_rule_holds_and_read_by_its_handle() {
+    let mut rig = up_reading();
+    let folder = folder_given(&mut rig);
+    for path in [
+        "../a",
+        "/abs",
+        "a//b",
+        "a/",
+        "a\\b",
+        "a/./b",
+        "",
+        &"a/".repeat(600),
+    ] {
+        let id = rig.json("open-file", &json!({"handle": folder, "path": path}));
+        assert_eq!(
+            answered(&mut rig, "opened-file", id),
+            json!({"code": "path"}),
+            "{path:?}"
+        );
+    }
+    let id = rig.json("open-file", &json!({"handle": "0".repeat(32), "path": "a"}));
+    assert_eq!(
+        answered(&mut rig, "opened-file", id),
+        json!({"code": "handle"})
+    );
+    // A leading dot is a name like another.
+    let id = rig.json("open-file", &json!({"handle": folder, "path": "src/.env"}));
+    let (told, acted) = rig.take();
+    assert!(told.is_empty(), "{told:?}");
+    let [
+        Action::OpenInFolder {
+            open,
+            folder: asked,
+            parts,
+            file,
+        },
+    ] = acted.as_slice()
+    else {
+        panic!("{acted:?}");
+    };
+    assert_eq!(
+        (*open, asked, parts.as_slice()),
+        (id, &folder, &["src".to_owned(), ".env".to_owned()][..])
+    );
+    let file = file.clone();
+    rig.host.folder_opened(id, Ok(Some(5)));
+    assert_eq!(
+        answered(&mut rig, "opened-file", id),
+        json!({"handle": file, "size": 5})
+    );
+    // It is read by the handle like a file the person gave, and not past its end.
+    rig.json("read", &json!({"handle": file, "offset": 2, "length": 3}));
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::ReadFile { handle, carried: false, .. }] if *handle == file)
+    );
+    let past = rig.json("read", &json!({"handle": file, "offset": 6, "length": 1}));
+    let (told, _) = rig.take();
+    assert_eq!((told[0].kind.as_str(), told[0].re()), ("data", Some(past)));
+    assert_eq!(told[0].error_code(), Some("range"));
+    // A file whose length is not known is read as far as the host has bytes.
+    let id = rig.json("open-file", &json!({"handle": folder, "path": "growing"}));
+    rig.take();
+    rig.host.folder_opened(id, Ok(None));
+    let opened = answered(&mut rig, "opened-file", id);
+    assert!(opened.get("size").is_none(), "{opened}");
+    let growing = opened["handle"].as_str().unwrap().to_owned();
+    rig.json(
+        "read",
+        &json!({"handle": growing, "offset": 5000, "length": 1}),
+    );
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::ReadFile { .. }]),
+        "{acted:?}"
+    );
+    // The host's refusals are the codes it says, and nothing is left of the file.
+    let id = rig.json("open-file", &json!({"handle": folder, "path": "link"}));
+    rig.take();
+    rig.host.folder_opened(id, Err(ReadError::Link));
+    assert_eq!(
+        answered(&mut rig, "opened-file", id),
+        json!({"code": "link"})
+    );
+}
+
+#[test]
+fn no_more_than_sixteen_files_of_a_folder_are_open_and_one_that_is_let_go_makes_room() {
+    let mut rig = up_reading();
+    let folder = folder_given(&mut rig);
+    let mut files = Vec::new();
+    for n in 0..16 {
+        let id = rig.json(
+            "open-file",
+            &json!({"handle": folder, "path": format!("f{n}")}),
+        );
+        rig.take();
+        rig.host.folder_opened(id, Ok(Some(1)));
+        files.push(
+            answered(&mut rig, "opened-file", id)["handle"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        );
+    }
+    let id = rig.json("open-file", &json!({"handle": folder, "path": "one-more"}));
+    assert_eq!(
+        answered(&mut rig, "opened-file", id),
+        json!({"code": "busy"})
+    );
+    rig.json("forget", &json!({"handle": files[3]}));
+    let (told, acted) = rig.take();
+    assert!(told.is_empty());
+    assert!(
+        matches!(acted.as_slice(), [Action::LetGo { handles }] if *handles == [files[3].clone()])
+    );
+    let id = rig.json("open-file", &json!({"handle": folder, "path": "one-more"}));
+    let (_, acted) = rig.take();
+    assert!(
+        matches!(acted.as_slice(), [Action::OpenInFolder { .. }]),
+        "{acted:?}"
+    );
+    // What is let go of is read no more.
+    let read = rig.json(
+        "read",
+        &json!({"handle": files[3], "offset": 0, "length": 1}),
+    );
+    let (told, acted) = rig.take();
+    assert!(acted.is_empty());
+    assert_eq!((told[0].kind.as_str(), told[0].re()), ("data", Some(read)));
+    assert_eq!(told[0].error_code(), Some("handle"));
+    let _ = id;
+}
+
+#[test]
+fn a_folder_that_is_let_go_of_takes_its_files_with_it_and_answers_what_waits() {
+    let mut rig = up_reading();
+    let folder = folder_given(&mut rig);
+    let id = rig.json("open-file", &json!({"handle": folder, "path": "a"}));
+    rig.take();
+    rig.host.folder_opened(id, Ok(Some(1)));
+    let file = answered(&mut rig, "opened-file", id)["handle"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let waiting = rig.json("list", &json!({"handle": folder}));
+    let opening = rig.json("open-file", &json!({"handle": folder, "path": "b"}));
+    rig.take();
+    rig.json("forget", &json!({"handle": folder}));
+    let (told, acted) = rig.take();
+    let kinds: Vec<_> = told.iter().map(|m| (m.kind.as_str(), m.re())).collect();
+    assert!(kinds.contains(&("listed", Some(waiting))), "{kinds:?}");
+    assert!(kinds.contains(&("opened-file", Some(opening))), "{kinds:?}");
+    let [Action::LetGo { handles }] = acted.as_slice() else {
+        panic!("{acted:?}");
+    };
+    let mut handles = handles.clone();
+    handles.sort();
+    let mut expected = vec![folder.clone(), file.clone()];
+    expected.sort();
+    assert_eq!(handles, expected);
+    // The host answering late is nothing, and the handles are nothing.
+    rig.host.folder_opened(opening, Ok(Some(1)));
+    rig.host.folder_listed(waiting, Ok(FolderPage::default()));
+    assert!(rig.take().0.is_empty());
+    let id = rig.json("list", &json!({"handle": folder}));
+    assert_eq!(answered(&mut rig, "listed", id), json!({"code": "handle"}));
+    // A handle that is not held is ignored; the person's file is let go of like another.
+    let given = rig
+        .host
+        .grant_file(&FileGrant { size: 3 })
+        .expect("a handle");
+    let before = rig.host.diagnostics().ignored;
+    rig.json("forget", &json!({"handle": "0".repeat(32)}));
+    assert_eq!(rig.host.diagnostics().ignored, before + 1);
+    rig.json("forget", &json!({"handle": given}));
+    let (_, acted) = rig.take();
+    assert!(matches!(acted.as_slice(), [Action::LetGo { handles }] if *handles == [given.clone()]));
+}
+
+#[test]
+fn what_the_view_held_for_reading_is_let_go_when_the_view_ends() {
+    let mut rig = up_reading();
+    let folder = folder_given(&mut rig);
+    rig.host.close_view();
+    let (_, acted) = rig.take();
+    assert!(
+        acted
+            .iter()
+            .any(|a| matches!(a, Action::LetGo { handles } if *handles == [folder.clone()])),
+        "{acted:?}"
+    );
+}
+
+#[test]
+fn what_the_program_could_not_send_is_told_to_the_host_with_the_finish() {
+    let mut rig = up_with_folders();
+    let folder = folder_in(&mut rig, "photos");
+    let id = rig.json(
+        "finish",
+        &json!({"handle": folder.handle, "left": [
+            {"path": "secret/key", "reason": "unreadable"},
+            {"path": "../x", "reason": "name"},
+            "not an entry",
+            {"path": "sock", "reason": "special"},
+        ]}),
+    );
+    let (_, acted) = rig.take();
+    let [Action::FinishFolder { finish, left, .. }] = acted.as_slice() else {
+        panic!("{acted:?}");
+    };
+    assert_eq!(*finish, id);
+    // The entries that are not entries are dropped; whether a path is one is for those who read it.
+    let paths: Vec<_> = left.iter().map(|l| l.path.as_str()).collect();
+    assert_eq!(paths, ["secret/key", "../x", "sock"]);
 }

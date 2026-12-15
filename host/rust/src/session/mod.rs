@@ -34,6 +34,7 @@ mod folders;
 mod native;
 mod page;
 mod probing;
+mod reading;
 mod staging;
 mod taking;
 
@@ -46,6 +47,7 @@ pub use files::{
 };
 pub use folders::{Entry, EntryError, MAX_OPEN_PLACES, MAX_PENDING_MAKES};
 pub use probing::MOST_TTL;
+pub use reading::{FolderPage, MAX_OPEN_FILES, MAX_PENDING_OPENS, ReadError};
 pub use staging::{FetchError, StageDir, StageError};
 
 use crate::bundle::{BundleLimits, Digest, Manifest, Received, Receiving, Store};
@@ -55,9 +57,9 @@ use crate::frame::{
 };
 use crate::icon::{self, Icon};
 use crate::message::{
-    self, Bye, Dismiss, FEATURE_DISMISS, FEATURE_FOLDER_WRITE, FEATURE_HERE, FEATURE_LEND,
-    FEATURE_PROBE, FEATURE_STAGE, Features, Hello, HostInfo, OpenBody, Reason, SUPPORTED_VERSIONS,
-    TokenProbe, ViewOffer,
+    self, Bye, Dismiss, FEATURE_DISMISS, FEATURE_FOLDER_READ, FEATURE_FOLDER_WRITE, FEATURE_HERE,
+    FEATURE_LEND, FEATURE_PROBE, FEATURE_STAGE, Features, Hello, HostInfo, OpenBody, Reason,
+    SUPPORTED_VERSIONS, TokenProbe, ViewOffer,
 };
 use crate::sandbox::{self, Access, AccessError, Consent, Grant};
 use crate::take::Kind;
@@ -571,6 +573,48 @@ pub enum Action {
         finish: u32,
         /// The handle of the folder's place.
         folder: String,
+        /// What of the folder the program could not send (§8.12): for a host that tells whoever
+        /// takes the folder, as it is listed (§8.14); one that does not has no use for it.
+        left: Vec<message::Left>,
+    },
+    /// List the folder the person gave, which has this handle ([`Session::grant_folder`]), a page at a
+    /// time, in the order the host finds the entries, depth first: a folder before what is in it.
+    /// The folder is walked relative to the folder the host holds open, one part at a time, and a
+    /// link is listed as a link and never followed. Each page comes to at most `budget` bytes of
+    /// payload ([`pencere_wire::message::MAX_LISTED_BYTES`]) and the last has `end`. A host whose
+    /// folder is still being written may wait for the next entry. Answer with
+    /// [`Session::folder_listed`] and `list`.
+    ListFolder {
+        /// Identifies the request in the answer: the id of the program's `list`.
+        list: u32,
+        /// The handle of the folder.
+        folder: String,
+        /// The most bytes the page may come to.
+        budget: usize,
+    },
+    /// Open the file of the folder the person gave (a handle from [`Session::grant_folder`]) at
+    /// this path, relative to the folder the host holds open: one part at a time, without
+    /// following a link (`openat` with `O_NOFOLLOW`; a link, or a link among the parts, is
+    /// [`ReadError::Link`], a folder is [`ReadError::Kind`]), and make `file` the handle the program
+    /// reads it by, with `ReadFile` actions that name it. Answer with [`Session::folder_opened`]
+    /// and `open`.
+    OpenInFolder {
+        /// Identifies the request in the answer: the id of the program's `open`.
+        open: u32,
+        /// The handle of the folder.
+        folder: String,
+        /// The path of the file inside the folder.
+        parts: Vec<String>,
+        /// The handle the session made for the file.
+        file: String,
+    },
+    /// Let go of these handles: the program forgot them, or the view ended. A host drops what it
+    /// holds for them (the open files, the folder it holds open, what it kept of a file that was
+    /// still being written). No answer is wanted, and a `ReadFile` that is out for one may still be
+    /// answered, which the session ignores.
+    LetGo {
+        /// The handles of folders and files.
+        handles: Vec<String>,
     },
     /// Throw away what has been built for the folder whose place has this handle, the folder and
     /// everything in it, and make nothing more of it: the person or the program gave it up, a disk
@@ -867,6 +911,9 @@ pub struct Session<S: Store, E: Entropy> {
     probe: bool,
     /// Whether the host makes a place of a folder for the program to write a tree into (§8.12).
     folder_write: bool,
+    /// Whether the host makes a handle of a folder the person gave, which the program lists and opens
+    /// (§8.14, [`Session::offer_folder_read`]).
+    folder_read: bool,
     /// Whether the host tells programs apart by machine with a `here` (§4.11).
     here_offered: bool,
     /// Whether the host asks a program for the path of what was carried from its view (§8.13).
@@ -886,7 +933,7 @@ pub struct Session<S: Store, E: Entropy> {
 
 /// The names of the features a welcome lists, as many as the host offers.
 struct FeatureNames {
-    names: [&'static str; 6],
+    names: [&'static str; 7],
     len: usize,
 }
 
@@ -921,6 +968,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
             stage: None,
             probe: false,
             folder_write: false,
+            folder_read: false,
             here_offered: false,
             lend_offered: false,
             here: None,
@@ -991,6 +1039,9 @@ impl<S: Store, E: Entropy> Session<S, E> {
             "unstage" => self.on_unstage(&message),
             "make" => self.on_make(&message),
             "finish" => self.on_finish(&message),
+            "list" => self.on_list(&message),
+            "open-file" => self.on_open_file(&message),
+            "forget" => self.on_forget(&message),
             "probed" => self.on_probed(&message),
             "here" => self.on_here(&message),
             "lend" => self.on_lend(&message),
@@ -1248,7 +1299,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
     /// if it was told to ([`Session::offer_folder_write`]), in that order.
     fn feature_names(&self) -> FeatureNames {
         let mut names = FeatureNames {
-            names: [""; 6],
+            names: [""; 7],
             len: 0,
         };
         for (listed, name) in [
@@ -1256,6 +1307,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
             (self.stage.is_some(), FEATURE_STAGE),
             (self.probe, FEATURE_PROBE),
             (self.folder_write, FEATURE_FOLDER_WRITE),
+            (self.folder_read, FEATURE_FOLDER_READ),
             (self.here_offered, FEATURE_HERE),
             (self.lend_offered, FEATURE_LEND),
         ] {
@@ -1900,6 +1952,11 @@ impl<S: Store, E: Entropy> Session<S, E> {
                 // So is a folder built and never finished (§8.12).
                 for folder in live.files.unfinished_folders() {
                     self.actions.push(Action::AbortFolder { folder });
+                }
+                // The folders the program read, and what it opened of them, go with the view (§8.14).
+                let held = live.files.reading.held();
+                if !held.is_empty() {
+                    self.actions.push(Action::LetGo { handles: held });
                 }
                 self.finish(cause, re, true);
             }

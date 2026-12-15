@@ -57,6 +57,8 @@ pub enum Event {
     FileProgress {
         id: u64,
         bytes: u64,
+        /// How far a folder has come, besides the bytes: told to the app as a table.
+        detail: Option<serde_json::Value>,
         answer: std::sync::mpsc::SyncSender<bool>,
     },
     /// A file being moved with the view is through, or failed.

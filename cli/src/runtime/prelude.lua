@@ -1492,6 +1492,32 @@ module.files = {
 			settled()
 		end)
 	end,
+	-- Receives the folder the person gave (a `handle` of a `files` event entry that is a folder,
+	-- a handle the entry has where the terminal reads folders) into `to`, which it is given the name of when it is whole.
+	receive_folder = function(handle, to, options, ...)
+		limit("files.receive_folder", 3, ...)
+		if options ~= nil then
+			check_options("files.receive_folder", options)
+		end
+		-- Cancelling gives the folder up at the next entry, as a `progress` answering `false` does.
+		local told, given_up = options and options.progress, false
+		local function progress(far)
+			if given_up then
+				return false
+			end
+			if told then
+				return told(far)
+			end
+		end
+		return moved("files.receive_folder", function(done)
+			native.file_receive_folder(handle, to, progress, options and options.path, done)
+		end, function(settled)
+			given_up = true
+			settled()
+		end)
+	end,
+	-- Lets go of a handle of a file or a folder the person gave, and of what was opened of it.
+	forget = guarded(native.file_forget, "files.forget", 1),
 	send = function(handle, from, options, ...)
 		limit("files.send", 3, ...)
 		if options ~= nil then

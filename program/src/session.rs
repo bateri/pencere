@@ -33,8 +33,8 @@ use crate::here;
 use crate::host::{self, Host};
 use crate::link::{Item, Reader, Writer};
 use crate::payload::{
-    self, ByeReason, ClosedReason, FEATURE_DISMISS, FEATURE_FOLDER_WRITE, FEATURE_LEND, Offer,
-    OpenFields, Welcome,
+    self, ByeReason, ClosedReason, FEATURE_DISMISS, FEATURE_FOLDER_READ, FEATURE_FOLDER_WRITE,
+    FEATURE_LEND, Offer, OpenFields, Welcome,
 };
 use crate::probe::Probe;
 use crate::terminal::{
@@ -848,6 +848,8 @@ impl Session<'_> {
                 "made" => self.files.on_made(message),
                 "lent" => self.files.on_lent(message),
                 "finished" => self.files.on_finished(message),
+                "listed" => self.files.on_listed(message),
+                "opened-file" => self.files.on_opened_file(message),
                 "staged" => self.files.on_transfer(message, false, &mut self.writer),
                 "fetched" => self.files.on_transfer(message, true, &mut self.writer),
                 "probe" => self.probe.on_probe(message, &mut self.writer),
@@ -907,7 +909,8 @@ impl Session<'_> {
                         self.announce_here(&offer);
                         let folders = folder_write(&offer);
                         let lends = lend(&offer);
-                        self.files.offer(offer.stage, folders, lends);
+                        let reads = folder_read(&offer);
+                        self.files.offer(offer.stage, folders, lends, reads);
                         self.open(offer.token, choice);
                     }
                 }
@@ -962,7 +965,8 @@ impl Session<'_> {
         self.announce_here(&offer);
         let folders = folder_write(&offer);
         let lends = lend(&offer);
-        self.files.offer(offer.stage, folders, lends);
+        let reads = folder_read(&offer);
+        self.files.offer(offer.stage, folders, lends, reads);
         self.open(offer.token, choice);
     }
 
@@ -1243,6 +1247,9 @@ impl Session<'_> {
             | Request::Unstage { .. }
             | Request::Make { .. }
             | Request::Finish { .. }
+            | Request::List { .. }
+            | Request::OpenFile { .. }
+            | Request::Forget { .. }
             | Request::Lend { .. }) => {
                 let has = self.has_files();
                 self.files.on_request(request, has, &mut self.writer);
@@ -1276,6 +1283,9 @@ impl Session<'_> {
             | Request::Unstage { .. }
             | Request::Make { .. }
             | Request::Finish { .. }
+            | Request::List { .. }
+            | Request::OpenFile { .. }
+            | Request::Forget { .. }
             | Request::Lend { .. } => return,
         };
         // There is a view to close only while one is opening or open and nothing else is being
@@ -1608,6 +1618,14 @@ impl Drop for Session<'_> {
 /// Whether the terminal lists `lend` (§8.13).
 fn lend(offer: &Offer) -> bool {
     offer.features.iter().any(|feature| feature == FEATURE_LEND)
+}
+
+/// Whether the terminal lists `folder-read` (§8.14).
+fn folder_read(offer: &Offer) -> bool {
+    offer
+        .features
+        .iter()
+        .any(|feature| feature == FEATURE_FOLDER_READ)
 }
 
 /// Whether the terminal lists `folder-write` (§8.12).

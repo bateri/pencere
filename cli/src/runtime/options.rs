@@ -59,6 +59,7 @@ const REMOVE: &[&str] = &["progress", "recursive"];
 const REPLACE: &[&str] = &["replace"];
 const RECEIVE: &[&str] = &["path", "progress", "replace", "size"];
 const SEND: &[&str] = &["progress"];
+const RECEIVE_FOLDER: &[&str] = &["path", "progress"];
 
 /// The functions that take an options table, and the keys of each.
 pub const FUNCTIONS: &[(&str, &[&str])] = &[
@@ -141,6 +142,7 @@ pub const FUNCTIONS: &[(&str, &[&str])] = &[
     ("files.receive", RECEIVE),
     ("files.send", SEND),
     ("files.send_folder", SEND),
+    ("files.receive_folder", RECEIVE_FOLDER),
 ];
 
 /// Fails, naming the key, when `table` has one that `what` does not read. A function whose table

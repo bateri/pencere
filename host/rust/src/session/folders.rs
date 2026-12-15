@@ -122,6 +122,8 @@ pub(super) struct Folder {
     pub(super) open: usize,
     /// How many writes of those places the terminal has not answered.
     pub(super) writing: usize,
+    /// What the program said it could not send, when it finished the folder (§8.12).
+    left: Vec<message::Left>,
 }
 
 impl Folder {
@@ -132,6 +134,7 @@ impl Folder {
             places: HashSet::new(),
             open: 0,
             writing: 0,
+            left: Vec::new(),
         }
     }
 
@@ -429,6 +432,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
                         finish: id,
                         asked: false,
                     };
+                    folder.left.clone_from(&finish.left);
                 }
                 self.pump_folder(&finish.handle);
             }
@@ -479,9 +483,15 @@ impl<S: Store, E: Entropy> Session<S, E> {
                 asked: true,
             };
         }
+        let left = self
+            .files()
+            .and_then(|files| files.folders.get(folder))
+            .map(|f| f.left.clone())
+            .unwrap_or_default();
         self.actions.push(Action::FinishFolder {
             finish,
             folder: folder.to_owned(),
+            left,
         });
     }
 

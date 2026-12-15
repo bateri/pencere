@@ -630,7 +630,9 @@ pub enum FileSource {
 /// and the type the host's guess: words, never a path to join to another.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileEntry {
-    /// 32 lowercase hex digits; `None` for a folder, which is not read.
+    /// 32 lowercase hex digits; `None` for a folder where the host does not read folders (a folder
+    /// the person gave has one where it does: its program lists it and opens its files by it,
+    /// specification §8.14).
     pub handle: Option<String>,
     pub name: String,
     /// Bytes.

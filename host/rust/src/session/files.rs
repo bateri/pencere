@@ -198,6 +198,8 @@ pub(super) enum Use {
     /// A file or folder of this view that the person carried to another, whose path the program is
     /// asked for once, with a `lend` (§8.13, [`Session::grant_lend`]).
     Lend,
+    /// A folder the person gave, which the program lists and opens the files of (§8.14).
+    Given,
 }
 
 /// Where a place to save stands.
@@ -259,6 +261,8 @@ pub(super) struct Files {
     pub(super) folders: HashMap<String, Folder>,
     /// The `make`s the terminal has not answered.
     pub(super) makes: Vec<Making>,
+    /// The folders the person gave, and the lists and opens of them that are out (§8.14).
+    pub(super) reading: super::reading::Readings,
     /// The `read`s out, by id, with the length each asked for.
     reads: Vec<(u32, u64)>,
     /// The `write`s whose result the terminal has not given, by id, with their handle and
@@ -317,6 +321,7 @@ impl Files {
             transfers: Vec::new(),
             folders: HashMap::new(),
             makes: Vec::new(),
+            reading: super::reading::Readings::default(),
             reads: Vec::new(),
             writes: Vec::new(),
             panel: None,

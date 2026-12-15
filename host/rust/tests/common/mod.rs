@@ -156,6 +156,10 @@ pub fn session_of(
     if config["folder-write"].as_bool() == Some(true) {
         session.offer_folder_write(true);
     }
+    // A host that lets a program list a folder the person gave, and open its files, says so.
+    if config["folder-read"].as_bool() == Some(true) {
+        session.offer_folder_read(true);
+    }
     session
 }
 

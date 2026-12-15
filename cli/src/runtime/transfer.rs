@@ -67,7 +67,65 @@ fn start(
                     return true;
                 }
                 let (answer, answered) = sync_channel(1);
-                loop_events.send(Event::FileProgress { id, bytes, answer });
+                loop_events.send(Event::FileProgress {
+                    id,
+                    bytes,
+                    detail: None,
+                    answer,
+                });
+                answered.recv().unwrap_or(false)
+            };
+            let result = ended(work(&control, &progress));
+            events.send(Event::FileDone { id, result });
+        });
+    if let Err(why) = started {
+        core.transfers.borrow_mut().remove(&id);
+        return Err(super::fault(format!("a file cannot be moved: {why}")));
+    }
+    Ok(())
+}
+
+/// Starts the receiving of a folder as transfer `id`: as [`start`], with a progress that tells how far
+/// the folder has come, in files and in bytes, and not the bytes alone.
+fn start_folder(
+    core: &Core,
+    progress: Option<Function>,
+    done: Function,
+    work: impl FnOnce(
+        &ViewControl,
+        &dyn Fn(&pencere::FolderProgress) -> bool,
+    ) -> Result<serde_json::Value, FileError>
+    + Send
+    + 'static,
+) -> mlua::Result<()> {
+    let id = core.id();
+    let told = progress.is_some();
+    core.transfers
+        .borrow_mut()
+        .insert(id, Transfer { progress, done });
+    let control = core.control.clone();
+    let events: Events = core.events.clone();
+    let started = std::thread::Builder::new()
+        .name("pencere-file".into())
+        .spawn(move || {
+            let loop_events = events.clone();
+            let progress = move |far: &pencere::FolderProgress| {
+                if !told {
+                    return true;
+                }
+                let (answer, answered) = sync_channel(1);
+                loop_events.send(Event::FileProgress {
+                    id,
+                    bytes: far.bytes,
+                    detail: Some(serde_json::json!({
+                        "files": far.files,
+                        "bytes": far.bytes,
+                        "listed_files": far.listed_files,
+                        "listed_bytes": far.listed_bytes,
+                        "listed_all": far.listed_all,
+                    })),
+                    answer,
+                });
                 answered.recv().unwrap_or(false)
             };
             let result = ended(work(&control, &progress));
@@ -95,6 +153,24 @@ fn folder_sent(sent: &pencere::FolderSent) -> serde_json::Value {
             .collect::<Vec<_>>(),
     })
 }
+
+/// What a folder received came to, as the app is told: as [`folder_sent`].
+fn folder_received(got: &pencere::FolderReceived) -> serde_json::Value {
+    serde_json::json!({
+        "bytes": got.bytes,
+        "files": got.files,
+        "folders": got.folders,
+        "links": got.links,
+        "left_out": got
+            .left_out
+            .iter()
+            .map(|left| serde_json::json!({ "path": left.path, "reason": left.reason.code() }))
+            .collect::<Vec<_>>(),
+    })
+}
+
+/// What `file_receive_folder` is given: the handle, where to, `progress`, `path` and `done`.
+type ReceivingFolder = (String, String, Option<Function>, Option<String>, Function);
 
 /// What `file_receive` is given: the handle, where to, `progress`, `path`, `size`, `replace` and `done`.
 type Receiving = (
@@ -164,6 +240,42 @@ pub fn natives(lua: &Lua, core: &Rc<Core>, native: &Table) -> mlua::Result<()> {
                 })
             },
         )?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "file_receive_folder",
+        lua.create_function(
+            move |_, (handle, to, progress, path, done): ReceivingFolder| {
+                let to = hold.world.path(&to);
+                // What is there is never replaced: a folder is given its name by one step that fails
+                // where a name is taken.
+                if std::fs::symlink_metadata(&to).is_ok() {
+                    return Err(Failure::new(
+                        "exists",
+                        format!("files.receive_folder: {}: already exists", to.display()),
+                    )
+                    .path(&to)
+                    .raise());
+                }
+                start_folder(&hold, progress, done, move |control, progress| {
+                    let got = control.receive_folder(
+                        &handle,
+                        &to,
+                        path.as_deref().map(Path::new),
+                        |far| progress(far),
+                    )?;
+                    Ok(folder_received(&got))
+                })
+            },
+        )?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "file_forget",
+        lua.create_function(move |_, handle: String| {
+            hold.control.forget(&handle);
+            Ok(())
+        })?,
     )?;
     let hold = Rc::clone(core);
     native.set(
@@ -252,13 +364,29 @@ pub fn natives(lua: &Lua, core: &Rc<Core>, native: &Table) -> mlua::Result<()> {
 
 /// A transfer got `bytes` far: its `progress` is told, and the helper waits for its answer: `false`
 /// (or an error in it) gives a receiving up.
-pub fn on_progress(core: &Core, id: u64, bytes: u64, answer: &SyncSender<bool>) {
+pub fn on_progress(
+    core: &Core,
+    lua: &Lua,
+    id: u64,
+    bytes: u64,
+    detail: Option<&serde_json::Value>,
+    answer: &SyncSender<bool>,
+) {
     let progress = core
         .transfers
         .borrow()
         .get(&id)
         .and_then(|transfer| transfer.progress.clone());
-    let go_on = match progress.map(|progress| progress.call::<Value>(bytes)) {
+    // A folder is told how far it is as a table; a file, as the bytes.
+    let told = match detail.map(|detail| super::convert::from_json(lua, detail)) {
+        Some(Ok(table)) => progress.map(|progress| progress.call::<Value>(table)),
+        Some(Err(why)) => {
+            core.log.error(&format!("pencere: {why}"));
+            None
+        }
+        None => progress.map(|progress| progress.call::<Value>(bytes)),
+    };
+    let go_on = match told {
         None => false,
         Some(Ok(Value::Boolean(false))) => false,
         Some(Ok(_)) => true,

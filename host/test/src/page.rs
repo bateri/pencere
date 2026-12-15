@@ -1181,6 +1181,32 @@ impl UserData for Handle {
                 this.act(|page| page.give_files(&name, source, &files))
             },
         );
+        // A folder the person gives the page (specification §8.14): the real directory `dir` (a path
+        // of this machine) dropped on the element named `name` (`source` "drop", the default) or
+        // pasted ("paste"). The program lists it and opens its files by the handle the host made, which
+        // is given.
+        methods.add_method(
+            "give_folder",
+            |_, this, (name, dir, source): (String, String, Option<String>)| {
+                let source = match source.as_deref() {
+                    None | Some("drop") => pencere_view::FileSource::Drop,
+                    Some("paste") => pencere_view::FileSource::Paste,
+                    Some(other) => {
+                        return Err(words(format!(
+                            "give_folder: a folder is given by \"drop\" or \"paste\", not {other:?}"
+                        )));
+                    }
+                };
+                let dir = std::path::PathBuf::from(dir);
+                if !dir.is_dir() {
+                    return Err(words(format!(
+                        "give_folder: {} is no directory",
+                        dir.display()
+                    )));
+                }
+                this.act(|page| page.give_folder(&name, source, &dir))
+            },
+        );
         // Files another pane of the application lent (specification §8.13): `{ { name =, size =, path =,
         // mark =, token =, handle = }, ... }` given on the element named `name`, `move` as the person
         // moves them (the way the pane that received them was told). A file with no `path` has only the

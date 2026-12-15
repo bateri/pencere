@@ -91,6 +91,7 @@ mod conversation;
 mod exchange;
 mod files;
 mod folder;
+mod folder_read;
 #[allow(unsafe_code)]
 mod foreground;
 mod handlers;
@@ -123,13 +124,17 @@ pub use app::{App, DEV_VARIABLE, build};
 pub use bundle::{Bundle, BundleError, File};
 pub use control::{CloseResult, HandOff, HandOffResult, ReopenResult, ViewControl};
 pub use conversation::{
-    Attached, Conversation, EntryKind, Finishing, Lent, Making, Reading, Said, Writing,
+    Attached, Conversation, EntryKind, Finishing, Lent, Listing, Making, OpeningFile, Reading,
+    Said, Writing,
 };
 pub use files::{
     FileError, MAX_ATTACHED_FILE, MAX_ATTACHED_FILES, MAX_ATTACHED_TOTAL, MAX_PIECE, is_lent,
     safe_name,
 };
 pub use folder::{Entry, FolderSent, LeftOut, LeftOutReason};
+pub use folder_read::{
+    FolderEntry, FolderPage, FolderProgress, FolderReceived, ListedKind, OpenedFile,
+};
 pub use handlers::{Answer, Call, Subscription, ViewError};
 pub use host::Host;
 pub use log::{LogLevel, RESERVED_PREFIX};

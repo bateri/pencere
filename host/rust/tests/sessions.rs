@@ -15,8 +15,8 @@ mod common;
 use pencere_host::bundle::Store;
 use pencere_host::sandbox::{Consent, Grant};
 use pencere_host::session::{
-    Action, EntryError, FetchError, FileError, FileGrant, Observed, Session, Size, StageError,
-    State,
+    Action, EntryError, FetchError, FileError, FileGrant, FolderPage, Observed, ReadError, Session,
+    Size, StageError, State,
 };
 use pencere_host::take::Take;
 use pencere_host::token::Entropy;
@@ -112,6 +112,9 @@ fn name_of(action: &Action) -> Option<&'static str> {
         Action::Pick { .. } => Some("pick"),
         Action::Save { .. } => Some("save"),
         Action::Lent { .. } => Some("lent"),
+        Action::ListFolder { .. } => Some("list-folder"),
+        Action::OpenInFolder { .. } => Some("open-in-folder"),
+        Action::LetGo { .. } => Some("let-go"),
         other => panic!("an action the fixtures do not name: {other:?}"),
     }
 }
@@ -185,6 +188,33 @@ fn happen<S: Store, E: Entropy>(
         "grant-dropped-folder" => {
             let view = host.view_id().expect("a view that has files");
             let _ = host.grant_dropped_folder(view, event["name"].as_str().unwrap());
+        }
+        // The person gave the view a folder, which the program may list and open the files of
+        // (§8.14): the handle is the next value of the host's randomness.
+        "grant-folder" => {
+            let _ = host.grant_folder();
+        }
+        // What the terminal listed of it, by the id of the program's `list`: a page, or why none.
+        "folder-listed" => {
+            let list = event["list"].as_u64().unwrap() as u32;
+            let result = match event["error"].as_str() {
+                Some(code) => Err(read_error(code)),
+                None => Ok(FolderPage {
+                    entries: serde_json::from_value(event["entries"].clone()).unwrap(),
+                    end: event["end"].as_bool().unwrap_or(false),
+                    left: serde_json::from_value(event["left"].clone()).unwrap_or_default(),
+                }),
+            };
+            host.folder_listed(list, result);
+        }
+        // What came of the program's `open-file`, by its id: the file is open, or why not.
+        "folder-opened" => {
+            let open = event["open"].as_u64().unwrap() as u32;
+            let result = match event["error"].as_str() {
+                Some(code) => Err(read_error(code)),
+                None => Ok(event["size"].as_u64()),
+            };
+            host.folder_opened(open, result);
         }
         // The person gave a place up (the application's own progress, closed).
         "abandon" => host.abandon_save(event["handle"].as_str().unwrap()),
@@ -303,6 +333,16 @@ fn entry_error(code: &str) -> EntryError {
     }
 }
 
+fn read_error(code: &str) -> ReadError {
+    match code {
+        "gone" => ReadError::Gone,
+        "link" => ReadError::Link,
+        "kind" => ReadError::Kind,
+        "io" => ReadError::Io,
+        other => panic!("a read error called {other}"),
+    }
+}
+
 fn file_error(code: &str) -> FileError {
     match code {
         "gone" => FileError::Gone,
@@ -385,7 +425,7 @@ fn run(session: &Value, how: impl Fn(usize) -> Feed) {
 fn every_session_gives_the_bytes_the_fixtures_name() {
     let manifest = common::manifest();
     let sessions = manifest["session"].as_array().unwrap();
-    assert_eq!(sessions.len(), 55);
+    assert_eq!(sessions.len(), 56);
     for session in sessions {
         run(session, |_| Feed::Whole);
         run(session, |_| Feed::OneByOne);

@@ -413,6 +413,31 @@ describe("every session of the manifest", () => {
                 ).toBe(true);
                 break;
               }
+              case "listed": {
+                // A page of a folder the person gave, or why there is none (§8.14): this library
+                // reads no folders, and reads no more of it than that it is what the specification
+                // says.
+                const told = json(payload);
+                expect(
+                  Object.keys(told).every((k) => ["entries", "end", "left", "code"].includes(k)),
+                  label,
+                ).toBe(true);
+                if (told.entries !== undefined)
+                  expect(Array.isArray(told.entries), label).toBe(true);
+                if (told.code !== undefined) expect(typeof told.code, label).toBe("string");
+                break;
+              }
+              case "opened-file": {
+                // The answer to the opening of a file of such a folder (§8.14).
+                const told = json(payload);
+                expect(
+                  Object.keys(told).every((k) => ["handle", "size", "code"].includes(k)),
+                  label,
+                ).toBe(true);
+                if (told.handle !== undefined) expect(told.handle, label).toMatch(/^[0-9a-f]{32}$/);
+                if (told.code !== undefined) expect(typeof told.code, label).toBe("string");
+                break;
+              }
               case "made":
               case "finished": {
                 // The answers about a folder the host builds (§8.12): this library does not send

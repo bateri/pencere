@@ -823,6 +823,19 @@ function Locator:give_files(files, options)
 	return self.page.raw:give_files(item.id, files, options and options.source)
 end
 
+-- locator:give_folder(dir[, { source = }]): the person gives the page the folder at `dir`, a directory
+-- of this machine (§8.14), on the element's middle (found by its id), by `source` "drop" (default) or
+-- "paste"; gives back the handle made. The app's program lists it a page at a time and opens its files
+-- by that handle (`files.receive_folder`). Not by id, out of reach, another source or a `dir` that is
+-- no directory fails.
+function Locator:give_folder(dir, options)
+	local item = the_one(self, "give_folder")
+	if item.role ~= "id" then
+		fail("give_folder: the thing a folder is given on is found by its id (get_by_id)")
+	end
+	return self.page.raw:give_folder(item.id, dir, options and options.source)
+end
+
 -- locator:give_pane_files(files[, { move = }]): another pane of the application lent files (§8.13),
 -- given on the element's middle (found by its id): each `{ name =, size =, path =, mark =, token =,
 -- handle = }`, with a `path`, a `mark` and a `token` where the other pane's program lent it and this
@@ -1137,6 +1150,10 @@ for _, name in ipairs({
 	-- on the middle of the element named `name`, `source` "drop" (the default) or "paste"; gives the
 	-- handles made, in order. No such element, one not reached, or another source fails the test.
 	"give_files",
+	-- page:give_folder(name, dir[, source]): the person gives the page the folder at `dir` (a directory
+	-- of this machine), on the middle of the element named `name`, `source` "drop" (the default) or
+	-- "paste"; gives the handle made. The program lists it and opens its files by that handle.
+	"give_folder",
 	-- page:drag_files_over(name, count): `count` files are dragged from outside over the middle of the
 	-- element named `name` (`count` is needed: only the locator's form defaults to 1); an element there
 	-- is not, or one a press there does not reach, fails the test.

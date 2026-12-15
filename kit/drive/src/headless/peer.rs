@@ -48,6 +48,10 @@ pub trait Peer {
     /// folder has the name of `target` once the program says it is whole, never in place of what is
     /// there. A peer that does not write files holds none.
     fn place_folder(&mut self, _handle: &str, _target: std::path::PathBuf) {}
+    /// The person gave the page a **folder** (specification §8.14): the program lists it a page at a
+    /// time and opens its files by handle, and the host reads the real directory `dir` for it. A
+    /// peer that does not read folders holds none.
+    fn give_folder(&mut self, _handle: &str, _dir: std::path::PathBuf) {}
     /// The host took the place of `handle` back (the person gave the file or the folder up): what
     /// was written to it is thrown away, and a piece that comes for it is refused.
     fn displace(&mut self, _handle: &str) {}

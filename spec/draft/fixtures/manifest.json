@@ -1918,6 +1918,178 @@
         }
       ],
       "errors": []
+    },
+    {
+      "file": "to-host/list.frame",
+      "direction": "to-host",
+      "note": "list: the program asks for the next page of the entries of a folder the person gave",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "list",
+          "id": 3,
+          "control": {},
+          "payload": "{\"handle\":\"664de63fcac3e6e61bd577ba1ea4b4be\"}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/listed.frame",
+      "direction": "to-program",
+      "note": "listed: a page of the entries of a folder, a folder before what is in it, a file with its bytes and a link with its target",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "listed",
+          "id": 3,
+          "control": {
+            "re": "3"
+          },
+          "payload": "{\"entries\":[{\"path\":\"src\",\"kind\":\"folder\"},{\"path\":\"src/main.rs\",\"kind\":\"file\",\"size\":12},{\"path\":\"src/current\",\"kind\":\"link\",\"target\":\"main.rs\"}]}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/listed-end.frame",
+      "direction": "to-program",
+      "note": "listed: the last page, and what the folder has that did not come",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "listed",
+          "id": 4,
+          "control": {
+            "re": "4"
+          },
+          "payload": "{\"entries\":[{\"path\":\"README.md\",\"kind\":\"file\",\"size\":7}],\"end\":true,\"left\":[{\"path\":\"secret\",\"reason\":\"unreadable\"}]}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/listed-error.frame",
+      "direction": "to-program",
+      "note": "listed: no page, and why (the folder is not what it was)",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "listed",
+          "id": 5,
+          "control": {
+            "re": "5"
+          },
+          "payload": "{\"code\":\"gone\"}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-host/open-file.frame",
+      "direction": "to-host",
+      "note": "open-file: the program opens a file of a folder the person gave, by its path in the folder",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "open-file",
+          "id": 6,
+          "control": {},
+          "payload": "{\"handle\":\"664de63fcac3e6e61bd577ba1ea4b4be\",\"path\":\"src/main.rs\"}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/opened-file.frame",
+      "direction": "to-program",
+      "note": "opened-file: the file is open, the handle to read it by and its length",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "opened-file",
+          "id": 6,
+          "control": {
+            "re": "6"
+          },
+          "payload": "{\"handle\":\"1e7e71436c138fc55bd1870bac4e1a32\",\"size\":12}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/opened-file-error.frame",
+      "direction": "to-program",
+      "note": "opened-file: the file is not open, and why (the entry is a link)",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "opened-file",
+          "id": 7,
+          "control": {
+            "re": "7"
+          },
+          "payload": "{\"code\":\"link\"}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-host/forget.frame",
+      "direction": "to-host",
+      "note": "forget: the program lets go of a folder the person gave, and of the files it opened in it",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "forget",
+          "id": 8,
+          "control": {},
+          "payload": "{\"handle\":\"664de63fcac3e6e61bd577ba1ea4b4be\"}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-host/finish-left.frame",
+      "direction": "to-host",
+      "note": "finish: the program says the folder is whole, and what it could not send of it",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "finish",
+          "id": 12,
+          "control": {},
+          "payload": "{\"handle\":\"664de63fcac3e6e61bd577ba1ea4b4be\",\"left\":[{\"path\":\"secret\",\"reason\":\"unreadable\"}]}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/welcome-folder-read.frame",
+      "direction": "to-program",
+      "note": "the answer to a hello of a host that lets a program list a folder the person gave and open its files: the feature",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "welcome",
+          "id": 1,
+          "control": {
+            "re": "1"
+          },
+          "payload": "{\"version\":1,\"token\":\"q7Vh2sB0xJm9kLw4TzN1cA\",\"host\":{\"name\":\"pencere-test\",\"version\":\"0.0.0\"},\"features\":[\"dismiss\",\"folder-read\"],\"views\":[{\"kind\":\"lua\",\"versions\":[\"0.1\"]}]}"
+        }
+      ],
+      "errors": []
     }
   ],
   "session": [
@@ -5873,6 +6045,183 @@
         },
         {
           "out": null,
+          "acted": []
+        }
+      ]
+    },
+    {
+      "name": "folder-read",
+      "note": "the person gives the view a folder and the program reads it: it lists the entries a page at a time (a folder before what is in it, a link as a link, what could not be read said with the last page) and opens a file by its path in the folder, which it reads as any file the person gave; a path that breaks the rule is refused, never cleaned; after the program lets go of the folder, a list, an open and the read of what it opened are told `handle`",
+      "config": {
+        "host": {
+          "name": "pencere-test",
+          "version": "0.0.0"
+        },
+        "tokens": ["q7Vh2sB0xJm9kLw4TzN1cA", "Zk3mP8rD5uYb1Xe6HqS0vg", "Hn5xQ2wTj8Vb0YcLrE4aMg"],
+        "store": ["ef637abb8c8f9fe8f2156cb68d0243c868cb75775ea98f8c43de85fcf3fc9c24"],
+        "views": [
+          {
+            "kind": "lua",
+            "versions": ["0.1"]
+          }
+        ],
+        "folder-read": true
+      },
+      "steps": [
+        {
+          "in": "session/folder-read/01-in.frame"
+        },
+        {
+          "out": "session/folder-read/02-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-read/03-in.frame"
+        },
+        {
+          "out": "session/folder-read/04-out.frame",
+          "acted": ["start-view"]
+        },
+        {
+          "event": "grant-folder"
+        },
+        {
+          "out": null,
+          "acted": []
+        },
+        {
+          "in": "session/folder-read/07-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["list-folder"]
+        },
+        {
+          "event": "folder-listed",
+          "list": 3,
+          "entries": [
+            {
+              "path": "src",
+              "kind": "folder"
+            },
+            {
+              "path": "src/main.rs",
+              "kind": "file",
+              "size": 12
+            },
+            {
+              "path": "src/current",
+              "kind": "link",
+              "target": "main.rs"
+            }
+          ],
+          "end": false
+        },
+        {
+          "out": "session/folder-read/10-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-read/11-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["list-folder"]
+        },
+        {
+          "event": "folder-listed",
+          "list": 4,
+          "entries": [
+            {
+              "path": "README.md",
+              "kind": "file",
+              "size": 7
+            }
+          ],
+          "end": true,
+          "left": [
+            {
+              "path": "secret",
+              "reason": "unreadable"
+            }
+          ]
+        },
+        {
+          "out": "session/folder-read/14-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-read/15-in.frame"
+        },
+        {
+          "out": "session/folder-read/16-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-read/17-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["open-in-folder"]
+        },
+        {
+          "event": "folder-opened",
+          "open": 6,
+          "size": 12
+        },
+        {
+          "out": "session/folder-read/20-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-read/21-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["read-file"]
+        },
+        {
+          "event": "file-read",
+          "read": 7,
+          "bytes": "fn main() {}"
+        },
+        {
+          "out": "session/folder-read/24-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-read/25-in.frame"
+        },
+        {
+          "out": "session/folder-read/26-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-read/27-in.frame"
+        },
+        {
+          "out": "session/folder-read/28-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-read/29-in.frame"
+        },
+        {
+          "out": null,
+          "acted": ["let-go"]
+        },
+        {
+          "in": "session/folder-read/31-in.frame"
+        },
+        {
+          "out": "session/folder-read/32-out.frame",
+          "acted": []
+        },
+        {
+          "in": "session/folder-read/33-in.frame"
+        },
+        {
+          "out": "session/folder-read/34-out.frame",
           "acted": []
         }
       ]

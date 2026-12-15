@@ -2112,6 +2112,114 @@ end)
 
 #[test]
 #[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_test_lets_the_person_give_a_real_folder_that_the_program_receives_by_listing_it_and_reading_its_files()
+ {
+    let app = App::template("deliver");
+    app.write(
+        "src/program/app.luau",
+        r#"local pencere = require("pencere")
+pencere.serve({
+	calls = {
+		-- The folder the person gave, built under its name in the folder the program runs in.
+		take_folder = function(params)
+			local got = pencere.files.receive_folder(params.handle, params.name)
+			pencere.files.forget(params.handle)
+			return got
+		end,
+	},
+})
+"#,
+    );
+    app.write(
+        "src/view/page.lua",
+        r#"local heard = {}
+local function say(words)
+	table.insert(heard, words)
+end
+return {
+	render = function()
+		local page = pencere.div():size_full():col()
+			:child(pencere.div():id("zone"):size(100, 50))
+		for _, words in ipairs(heard) do
+			page:child(pencere.text(words))
+		end
+		return page
+	end,
+	handle = function(e)
+		if e.type == "files" then
+			for _, file in ipairs(e.files) do
+				say("given " .. file.kind .. " " .. file.name .. " " .. tostring(file.handle ~= nil))
+				if file.kind == "folder" and file.handle then
+					pencere.call("take_folder", { handle = file.handle, name = file.name }, function(result, err)
+						if err then
+							say("failed " .. tostring(err.code))
+						else
+							say("received " .. result.files .. " files " .. result.folders .. " folders " .. result.links .. " links " .. result.bytes .. " bytes " .. #result.left_out .. " left out")
+						end
+						return true
+					end)
+				end
+			end
+		end
+		return true
+	end,
+}
+"#,
+    );
+    app.write(
+        "test/page_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+local pencere = require("pencere")
+
+local function names(dir)
+	local found = {}
+	for _, entry in ipairs(pencere.fs.list(dir, { hidden = true })) do
+		table.insert(found, entry.name)
+	end
+	table.sort(found)
+	return found
+end
+
+test("the person gives a folder of the disk, and the program builds the tree under its name as it is", function()
+	local from = test.temp_dir()
+	local photos = pencere.path.join(from, "photos")
+	pencere.fs.mkdir(pencere.path.join(photos, "sub"))
+	pencere.fs.mkdir(pencere.path.join(photos, "empty"))
+	pencere.fs.mkdir(pencere.path.join(photos, ".git"))
+	pencere.fs.write(pencere.path.join(photos, "a.txt"), "hello")
+	pencere.fs.write(pencere.path.join(photos, "sub", "b.bin"), "\0\1\2")
+	pencere.fs.write(pencere.path.join(photos, ".git", "config"), "[core]")
+	pencere.fs.symlink("a.txt", pencere.path.join(photos, "link"))
+	pencere.fs.symlink("/nowhere/at/all", pencere.path.join(photos, "broken"))
+	local into = test.temp_dir()
+	local page = test.open({ cwd = into })
+	local handle = page:get_by_id("zone"):give_folder(photos)
+	expect(#handle):to_be(32)
+	expect(page):to_say("given folder photos true")
+	expect(page):to_say("received 3 files 3 folders 2 links 14 bytes 0 left out")
+	local got = pencere.path.join(into, "photos")
+	expect(names(into)):to_equal({ "photos" })
+	expect(names(got)):to_equal({ ".git", "a.txt", "broken", "empty", "link", "sub" })
+	expect(pencere.fs.read(pencere.path.join(got, "sub", "b.bin"))):to_equal("\0\1\2")
+	expect(pencere.fs.read(pencere.path.join(got, ".git", "config"))):to_equal("[core]")
+	expect(pencere.fs.stat(pencere.path.join(got, "empty")).kind):to_equal("dir")
+	expect(pencere.fs.readlink(pencere.path.join(got, "link"))):to_equal("a.txt")
+	expect(pencere.fs.readlink(pencere.path.join(got, "broken"))):to_equal("/nowhere/at/all")
+	-- The source is as it was, and a name that is taken is no place to receive into: nothing is written.
+	expect(names(photos)):to_equal({ ".git", "a.txt", "broken", "empty", "link", "sub" })
+	page:get_by_id("zone"):give_folder(photos)
+	expect(page):to_say("failed exists")
+	expect(names(into)):to_equal({ "photos" })
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
 fn the_app_runs_in_its_own_environment_and_the_process_of_the_test_is_never_touched() {
     let app = App::template("world");
     let _ = std::fs::remove_file(app.dir.join("test/page_test.lua"));

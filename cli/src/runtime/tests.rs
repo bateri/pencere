@@ -2779,6 +2779,92 @@ fn a_folder_is_sent_entry_by_entry_to_the_place_of_a_folder_and_what_is_left_out
 }
 
 #[test]
+fn a_folder_the_person_gave_is_received_by_listing_it_and_is_named_when_it_is_whole() {
+    let to_dir = directory("receive-folder");
+    let to = to_dir.join("project");
+    let mut app = Talk::start(&format!(
+        r#"
+        local pencere = require("pencere")
+        pencere.serve {{
+            page = "page.lua",
+            calls = {{ receive = function()
+                local told = nil
+                local got = pencere.files.receive_folder("d1", {to:?}, {{
+                    progress = function(far) told = far end,
+                }})
+                got.last = told
+                pencere.files.forget("d1")
+                return got
+            end }},
+        }}
+        "#,
+        to = to.to_str().expect("text")
+    ));
+    app.say(&serde_json::json!({ "call": { "id": 1, "method": "receive" } }));
+    let mut said = Vec::new();
+    loop {
+        match app.said() {
+            Some(pencere::Said::List(listing)) => {
+                said.push("list".to_owned());
+                listing.page(
+                    &[
+                        ("src", pencere::EntryKind::Folder, None, None),
+                        ("src/a.txt", pencere::EntryKind::File, Some(2), None),
+                        ("link", pencere::EntryKind::Link, None, Some("src/a.txt")),
+                    ],
+                    true,
+                    &[("secret", "unreadable")],
+                );
+            }
+            Some(pencere::Said::OpenFile(opening)) => {
+                said.push(format!("open {}", opening.path()));
+                opening.opened("f2", Some(2));
+            }
+            Some(pencere::Said::Read(reading)) => {
+                let wanted = usize::try_from(reading.length()).expect("a length");
+                let mut bytes = b"hi".to_vec();
+                bytes.truncate(wanted);
+                reading.bytes(bytes);
+            }
+            Some(pencere::Said::Forgot(handle)) => {
+                said.push(format!("forget {handle}"));
+                if handle == "d1" {
+                    break;
+                }
+            }
+            other => panic!("something else: {other:?}"),
+        }
+    }
+    assert_eq!(said, ["list", "open src/a.txt", "forget f2", "forget d1"]);
+    assert_eq!(
+        std::fs::read_to_string(to.join("src/a.txt")).expect("a file"),
+        "hi"
+    );
+    assert_eq!(
+        std::fs::read_link(to.join("link")).expect("a link"),
+        std::path::Path::new("src/a.txt")
+    );
+    let answered = app.response(1);
+    assert_eq!(answered["result"]["files"], 1, "{answered}");
+    assert_eq!(
+        answered["result"]["left_out"][0]["path"], "secret",
+        "{answered}"
+    );
+    assert_eq!(answered["result"]["last"]["listed_all"], true, "{answered}");
+    // A name that is taken is no place to receive into: `exists`, and nothing is asked of the terminal.
+    let (exit, printed) = run(&format!(
+        r#"
+        local pencere = require("pencere")
+        local ok, err = pcall(pencere.files.receive_folder, "d1", {to:?})
+        print(ok, err.code)
+        "#,
+        to = to.to_str().expect("text")
+    ));
+    assert_eq!(exit, Exit::Done(0), "{printed}");
+    assert!(printed.starts_with("false\texists"), "{printed}");
+}
+
+#[test]
 fn bytes_are_saved_where_the_person_chose_and_a_file_is_not_received_over_one_that_is_there() {
     let mut app = Talk::start(
         r#"

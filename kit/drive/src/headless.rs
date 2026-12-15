@@ -2493,6 +2493,41 @@ impl<P: Peer> Headless<P> {
             .collect()
     }
 
+    /// The person gives the page the folder at `dir` (a real directory), as `source` says, on the
+    /// middle of the element named `name`: the host makes a handle of it, and the program lists it a
+    /// page at a time and opens its files by that handle (specification §8.14), as a terminal that
+    /// reads folders does ([`Peer::give_folder`]). The handle.
+    ///
+    /// # Errors
+    ///
+    /// As [`Headless::click`].
+    pub fn give_folder(
+        &mut self,
+        name: &str,
+        source: FileSource,
+        dir: &std::path::Path,
+    ) -> Result<String, Error> {
+        let at = self.reach(name)?;
+        let handle = self.beside.handle();
+        self.peer.give_folder(&handle, dir.to_owned());
+        let entry = FileEntry {
+            handle: Some(handle.clone()),
+            name: dir
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            size: 0,
+            media_type: String::new(),
+            path: None,
+            folder: true,
+            mark: None,
+            token: None,
+        };
+        self.page.give(at, source, vec![entry]);
+        self.settle()?;
+        Ok(handle)
+    }
+
     /// The host gives the page `entries` as it made them (a pane's, with a path and a mark of what
     /// another view lent, or a handle only), as `source` says, on the middle of the element named
     /// `name`; `moving` says whether they are to be moved.

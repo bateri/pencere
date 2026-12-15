@@ -593,8 +593,13 @@ pub fn handle(core: &Core, event: Event) {
         Event::Served(result) => on_served(core, lua, result),
         Event::Restart => core.end(super::core::Exit::Restart),
         Event::Watched { id, changes } => on_watched(core, lua, id, &changes),
-        Event::FileProgress { id, bytes, answer } => {
-            super::transfer::on_progress(core, id, bytes, &answer);
+        Event::FileProgress {
+            id,
+            bytes,
+            detail,
+            answer,
+        } => {
+            super::transfer::on_progress(core, lua, id, bytes, detail.as_ref(), &answer);
         }
         Event::FileDone { id, result } => super::transfer::on_done(core, lua, id, result),
         Event::Work { id, ended } => super::work::on_done(core, lua, id, ended),
