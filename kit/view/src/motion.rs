@@ -1064,6 +1064,8 @@ struct Look {
     /// laid against the page (an overlay) and one that nothing with a name held are.
     chain: Vec<Link>,
     exit: Shift,
+    /// How it goes over its time: the ease its motion says.
+    ease: Ease,
 }
 
 /// A box that held what went, and where its content started when it was last drawn.
@@ -1329,13 +1331,18 @@ impl Motions {
                 .map_or((0.0, 0.0), content_origin);
             let place = (corner.0 - origin.0, corner.1 - origin.1);
             let quiet = still || in_scrolled(&laid.nodes, index);
+            // A box that is there and that a box around it cuts off whole is not seen to come: the
+            // row of a long list that is built past the end of the view comes at rest.
+            let shown = Laid::shown(node);
+            let cut_off =
+                node.rect.w > 0.0 && node.rect.h > 0.0 && (shown.w <= 0.0 || shown.h <= 0.0);
             let Some(track) = self.tracks.get_mut(&id) else {
                 index += 1;
                 continue;
             };
             if fresh.contains(&id) {
                 track.place = place;
-                if let Some(enter) = motion.enter.filter(|_| !quiet && !first) {
+                if let Some(enter) = motion.enter.filter(|_| !quiet && !first && !cut_off) {
                     track.enter = Some((
                         enter,
                         Leg::new(now, enter.seconds, motion.ease, motion.bounce),
@@ -1414,7 +1421,7 @@ impl Motions {
                 continue;
             }
             self.ghosts.push(Ghost {
-                leg: Leg::new(now, look.exit.seconds, Ease::Out, 0.0),
+                leg: Leg::new(now, look.exit.seconds, look.ease, 0.0),
                 look,
             });
         }
@@ -1535,6 +1542,7 @@ impl Motions {
                         .collect(),
                     chain: holders(&laid.nodes, index),
                     exit,
+                    ease: motion.ease,
                 }
             });
         }

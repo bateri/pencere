@@ -2306,3 +2306,64 @@ fn what_is_inside_an_overlay_that_goes_of_its_own_is_drawn_once() {
         "the overlay and the card in it, once each"
     );
 }
+
+#[test]
+fn a_row_built_past_the_end_of_the_view_does_not_come_in_where_it_is_not_seen() {
+    let ids: Vec<u64> = (1..=10).collect();
+    let mut motions = Motions::default();
+    lay(&mut motions, list(&ids[0..3], 0.0), 0.0);
+    // The page gives more rows without the list scrolling: the view (100 points) shows five.
+    let laid = lay(&mut motions, list(&ids, 0.0), 1.0);
+    let opacity = |n: u64| node_of(&laid, row_id(n)).opacity;
+    assert!(opacity(4) < 1.0, "a row in the view comes: {}", opacity(4));
+    assert_eq!(opacity(5), opacity(4));
+    assert_eq!(opacity(6), 1.0, "one past the view is there");
+    assert_eq!(opacity(10), 1.0);
+    // Scrolled into view in the time it has, it is not faint at the start of coming.
+    let later = lay(&mut motions, list(&ids, 60.0), 1.05);
+    assert_eq!(node_of(&later, row_id(7)).opacity, 1.0);
+}
+
+#[test]
+fn what_goes_out_goes_as_its_motion_eases_it() {
+    let row = |ease: Ease| {
+        move |open: bool| {
+            let page = div().id(LIST).col();
+            if open {
+                page.child(
+                    div()
+                        .id(BOX)
+                        .h(20.0)
+                        .bg(Role::Accent)
+                        .motion(Motion::new(0.2).ease(ease).exit(Shift::fade(1.0))),
+                )
+            } else {
+                page
+            }
+        }
+    };
+    let faintness = |ease: Ease| {
+        let page = row(ease);
+        let mut motions = Motions::default();
+        lay(&mut motions, page(true), 0.0);
+        lay(&mut motions, page(true), 1.0);
+        lay(&mut motions, page(false), 2.0);
+        let halfway = lay(&mut motions, page(false), 2.5);
+        halfway
+            .nodes
+            .iter()
+            .find(|node| node.exiting)
+            .expect("it goes")
+            .opacity
+    };
+    assert!((faintness(Ease::Linear) - 0.5).abs() < 1.0e-4);
+    assert!(
+        faintness(Ease::Out) < 0.5,
+        "an ease out is further on at half its time: {}",
+        faintness(Ease::Out)
+    );
+    assert!(
+        faintness(Ease::InOut) > faintness(Ease::Out),
+        "slow at the start, where an ease out is quick"
+    );
+}
