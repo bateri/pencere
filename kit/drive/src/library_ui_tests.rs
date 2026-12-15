@@ -9576,8 +9576,14 @@ fn a_dialog_opened_again_while_the_last_goes_is_the_one_there_is() -> Result<(),
         "one dialog is read: {text}"
     );
     assert_eq!(keys_at(&page), "keys at unsaved/action/save in page");
+    assert_eq!(
+        going(&mut page),
+        0,
+        "the one that went is not drawn beside the new: one scrim and one card"
+    );
     page.advance(0.6)?;
     assert_eq!(going(&mut page), 0, "nothing of the first is left");
+    assert_eq!(opacity_of(&mut page, "unsaved/card"), 1.0);
     assert!(page.says("Don't Save"), "the new one stays");
     page.press("enter")?;
     page.step()?;
@@ -9589,6 +9595,116 @@ fn a_dialog_opened_again_while_the_last_goes_is_the_one_there_is() -> Result<(),
             "open press",
             "unsaved answer key=save"
         ]
+    );
+    Ok(())
+}
+
+/// A list of forty files the page reads six of when it is asked to: the rest are placeholders.
+const LAZY_FILES: &str = r#"
+S.items = {}
+S.count = 40
+view = function(u)
+    return pencere.div():h(300):w(300):gap(4)
+        :child(u:button("read", { title = "Read" }))
+        :child(u:button("other", { title = "Other" }))
+        :child(u:list("files", { count = S.count, items = S.items, motion = true }))
+end
+on_action = function(act)
+    if act.from == "read" then
+        for i = 1, 6 do
+            S.items[i] = { key = "k" .. i, title = "File " .. i }
+        end
+    elseif act.from == "other" then
+        -- Another list: fewer rows, and the first six read.
+        S.count = 30
+        for i = 1, 6 do
+            S.items[i] = { key = "k" .. i, title = "File " .. i }
+        end
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_row_that_takes_the_place_of_one_not_read_yet_is_there_and_does_not_come_in()
+-> Result<(), Error> {
+    let mut page = open(LAZY_FILES)?;
+    page.advance(0.6)?;
+    assert!(
+        page.bounds("files/row/k1").is_none(),
+        "nothing is read yet: placeholders"
+    );
+    page.click("read")?;
+    page.step()?;
+    for n in 1..=3 {
+        let name = format!("files/row/k{n}");
+        assert!(page.bounds(&name).is_some(), "{name} is read");
+        assert_eq!(
+            opacity_of(&mut page, &name),
+            1.0,
+            "{name} was there as a placeholder: it is not new"
+        );
+    }
+    assert_eq!(going(&mut page), 0);
+    // Drawn again a little later, in the time a second render may be drawn in, it is still there.
+    page.advance(0.1)?;
+    assert_eq!(opacity_of(&mut page, "files/row/k1"), 1.0);
+    Ok(())
+}
+
+/// A modal with a list in it whose rows go out over half a second, longer than the modal does.
+const MODAL_LIST: &str = r#"
+S.asking = false
+S.items = { { key = "a", title = "A" }, { key = "b", title = "B" }, { key = "c", title = "C" } }
+view = function(u)
+    local root = pencere.div():child(u:button("open", { title = "Open" }))
+    if S.asking then
+        root:child(u:modal("m", { label = "Files" },
+            pencere.div():w(240):h(120):child(u:list("files", { items = S.items, motion = { seconds = 0.5 } }))))
+    end
+    return root
+end
+on_action = function(act)
+    if act.from == "open" then
+        S.asking = true
+    elseif act.from == "m" and act.kind == "dismiss" then
+        S.asking = false
+    end
+end
+"#;
+
+// What the library draws holds a row's going in the card's, so this holds on the old code too: it guards what
+// the person sees (the view's tests have the box that goes with a row directly in it, which did not).
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_modal_with_a_list_that_moves_has_nothing_left_going_once_it_has_gone() -> Result<(), Error> {
+    let mut page = open(MODAL_LIST)?;
+    page.click("open")?;
+    page.advance(0.8)?;
+    assert!(page.bounds("files/row/a").is_some());
+    page.press("escape")?;
+    page.step()?;
+    assert!(going(&mut page) > 0, "the modal goes");
+    page.advance(0.3)?;
+    assert_eq!(
+        going(&mut page),
+        0,
+        "the rows have no half second of their own once the modal has gone"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_lazy_list_that_has_other_rows_has_them_come_in_where_it_had_placeholders() -> Result<(), Error>
+{
+    let mut page = open(LAZY_FILES)?;
+    page.advance(0.6)?;
+    page.click("other")?;
+    page.step()?;
+    assert!(
+        opacity_of(&mut page, "files/row/k1") < 1.0,
+        "a list of another size is not the one that was read in: its rows are new"
     );
     Ok(())
 }

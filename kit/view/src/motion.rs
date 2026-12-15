@@ -1081,6 +1081,11 @@ struct Link {
 struct Ghost {
     look: Look,
     leg: Leg,
+    /// The box that went with it and goes out of its own, whose going has this one in it: it is drawn
+    /// by that, and goes with it, never past it.
+    covered: Option<Id>,
+    /// Whether it was drawn in the last frame: what was not seen has nothing to take over from.
+    drawn: bool,
 }
 
 /// What the host keeps between the frames of a page for its motion: where each element that moves
@@ -1350,7 +1355,40 @@ impl Motions {
             };
             if fresh.contains(&id) {
                 track.place = place;
-                if let Some(enter) = motion.enter.filter(|_| !quiet && !first && !cut_off) {
+                // What comes back while it goes takes over from where it has got to, as it was drawn
+                // (how faint and how far off, with the way it came in that it had not finished): the
+                // one that went is not drawn beside it. What was in the going of a box that comes
+                // back with it is in that box's coming: it has no coming of its own.
+                let mut within = false;
+                let carried = self
+                    .ghosts
+                    .iter()
+                    .position(|ghost| ghost.look.id == id)
+                    .map(|at| self.ghosts.remove(at))
+                    .and_then(|ghost| {
+                        within = ghost.covered.is_some_and(|holder| {
+                            laid.nodes.iter().any(|node| node.meta.id == Some(holder))
+                        });
+                        if ghost.covered.is_some() || !ghost.drawn || ghost.leg.done(now) {
+                            return None;
+                        }
+                        let first = ghost.look.nodes.first()?;
+                        let (exit, t) = (ghost.look.exit, ghost.leg.at(now));
+                        Some(Shift {
+                            opacity: (first.opacity / node.opacity.max(f32::EPSILON)
+                                * (1.0 + (exit.opacity - 1.0) * t))
+                                .clamp(0.0, 1.0),
+                            dx: (first.rect.x - node.rect.x) / scale + exit.dx * t,
+                            dy: (first.rect.y - node.rect.y) / scale + exit.dy * t,
+                            rotate: exit.rotate * t,
+                            scale: 1.0 + (exit.scale - 1.0) * t,
+                            seconds: motion.enter.map_or(exit.seconds, |enter| enter.seconds),
+                        })
+                    });
+                if let Some(enter) = carried
+                    .or(motion.enter.filter(|_| !within))
+                    .filter(|_| !quiet && !first && !cut_off)
+                {
                     track.enter = Some((
                         enter,
                         Leg::new(now, enter.seconds, motion.ease, motion.bounce),
@@ -1431,14 +1469,38 @@ impl Motions {
             self.ghosts.push(Ghost {
                 leg: Leg::new(now, look.exit.seconds, look.ease, 0.0),
                 look,
+                covered: None,
+                drawn: false,
             });
         }
         if still {
             self.ghosts.clear();
         }
         self.ghosts.retain(|ghost| !ghost.leg.done(now));
-        let going: HashSet<Id> = self.ghosts.iter().map(|ghost| ghost.look.id).collect();
-        for ghost in &self.ghosts {
+        // What came back with a way of its own took over from the one that went (above); one that came
+        // back with none is not drawn beside it either.
+        let present: HashSet<Id> = if self.ghosts.is_empty() {
+            HashSet::new()
+        } else {
+            laid.nodes.iter().filter_map(|node| node.meta.id).collect()
+        };
+        self.ghosts
+            .retain(|ghost| !present.contains(&ghost.look.id));
+        // What a box that goes out of its own has in its going ends with it, though its own going
+        // is longer, or goes when the box comes back (without it, as the page says).
+        let going = loop {
+            let going: HashSet<Id> = self.ghosts.iter().map(|ghost| ghost.look.id).collect();
+            let before = self.ghosts.len();
+            self.ghosts
+                .retain(|ghost| ghost.covered.is_none_or(|holder| going.contains(&holder)));
+            if self.ghosts.len() == before {
+                break going;
+            }
+        };
+        let mut covered = Vec::new();
+        let mut lost = Vec::new();
+        let mut shown = vec![false; self.ghosts.len()];
+        for (which, ghost) in self.ghosts.iter().enumerate() {
             // Where it goes from is where it was against the nearest box that held it and is still
             // on the page. One that went too, and goes out of its own, has what was inside it in its
             // going: what is in it is not drawn twice, and nor is what went before it (it is where
@@ -1456,6 +1518,7 @@ impl Motions {
                     break;
                 }
                 if going.contains(&id) {
+                    covered.push((which, id));
                     break;
                 }
                 // A box that went and does not go out takes what was in it with it, as a page that
@@ -1465,8 +1528,16 @@ impl Motions {
                 }
             }
             let Some((holder, link)) = held else {
+                // One that nothing holds, and that no box going out of its own has in its going, is
+                // seen by nobody: it is not kept.
+                if !covered.last().is_some_and(|(at, _)| *at == which) {
+                    lost.push(which);
+                }
                 continue;
             };
+            if let Some(shown) = shown.get_mut(which) {
+                *shown = true;
+            }
             // What the box that held it cuts now, not as it did where it went from. A box that
             // follows its size cuts what went from it at rest too: that is not the page's. The page
             // cuts as it did.
@@ -1520,6 +1591,19 @@ impl Motions {
             }
             pace.finite = true;
         }
+        for (which, holder) in covered {
+            if let Some(ghost) = self.ghosts.get_mut(which) {
+                ghost.covered = Some(holder);
+            }
+        }
+        for (ghost, shown) in self.ghosts.iter_mut().zip(shown) {
+            ghost.drawn = shown;
+        }
+        let mut which = 0;
+        self.ghosts.retain(|_| {
+            which += 1;
+            !lost.contains(&(which - 1))
+        });
         self.scrolls = scrolls;
     }
 

@@ -311,11 +311,15 @@ local function motion_check(props, what)
 	return nil
 end
 
+-- How long, seconds, the row that took the place of a placeholder is one that was there.
+local UNREAD_FOR = 0.5
+
 -- How a row of a list that moves does it (`motion`), as the `motion` of an element, or nil where the list does
 -- not: the theme's `moves` for how long and how, and a row that comes fades in from above by half the
 -- `rise`, one that goes fades out below by as much, the others slide to their place, and the ground of a
--- row (what is chosen, marked or under the pointer) follows the change as the row does.
-local function row_motion(t, props)
+-- row (what is chosen, marked or under the pointer) follows the change as the row does. `settled` is a row
+-- that takes the place of one the page had not read yet: it does not come in, it was there.
+local function row_motion(t, props, settled)
 	local motion = props.motion
 	if motion == nil or motion == false then
 		return nil
@@ -334,7 +338,7 @@ local function row_motion(t, props)
 	end
 	local moves = theme.moves(t, over, 3)
 	local made = { seconds = moves.seconds, ease = moves.ease, color = parts.color, place = parts.place }
-	if parts.enter then
+	if parts.enter and not settled then
 		made.enter = { opacity = 0, dy = -moves.rise / 2, seconds = moves.seconds }
 	end
 	if parts.exit then
@@ -836,8 +840,34 @@ local List = core.component("list", {
 			box:focusable()
 		end
 		local moves = row_motion(t, props)
+		local rows_count = count_of(props)
+		-- The places where a placeholder was drawn: `true` while it is one, and the time the row that took its
+		-- place was first drawn after it, for as long as more than one render may be drawn of it (half a second):
+		-- a row read in a placeholder's place was there, and does not come in as one that is new.
+		local unread, settled, now = state.unread, nil, u.now
+		if moves ~= nil and (unread == nil or state.unread_of ~= rows_count) then
+			-- (A list that has more or fewer rows is another list: what was a placeholder is not where it was.)
+			unread = {}
+			state.unread, state.unread_of = unread, rows_count
+		end
 		return box:list(rows, function(index)
 			local item = props.items[index]
+			local arrived = false
+			if unread ~= nil then
+				local mark = unread[index]
+				if item == nil then
+					unread[index] = true
+				elseif mark == true then
+					unread[index] = now
+					arrived = true
+				elseif mark ~= nil then
+					if now - mark > UNREAD_FOR then
+						unread[index] = nil
+					else
+						arrived = true
+					end
+				end
+			end
 			if item == nil then
 				-- A row the page has not read yet.
 				return pencere.div():h(height):px(8):items_center():child(
@@ -959,7 +989,12 @@ local List = core.component("list", {
 			end
 			u:tip(row, item.tip)
 			if moves ~= nil then
-				row:motion(moves)
+				if arrived then
+					settled = settled or row_motion(t, props, true)
+					row:motion(settled)
+				else
+					row:motion(moves)
+				end
 			end
 			return row
 		end, { content_width = props.content_width })

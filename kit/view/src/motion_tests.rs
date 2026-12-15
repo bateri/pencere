@@ -2410,6 +2410,346 @@ fn what_is_in_a_box_that_goes_and_is_no_overlay_goes_with_it_and_is_not_drawn_ap
     assert_eq!(going(&halfway), 1);
 }
 
+const ROW: Id = Id::new(53);
+
+/// An overlay that goes out of its own (0.2 seconds) with a row directly in it that goes out over longer.
+fn overlay_with_a_row(open: bool) -> Element {
+    let page = div()
+        .col()
+        .child(div().id(BOX).h(20.0).bg(Role::Accent).press(BOX));
+    if !open {
+        return page;
+    }
+    page.child(
+        div()
+            .overlay()
+            .inset(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .id(MODAL)
+            .motion(modal_motion())
+            .child(
+                div()
+                    .id(ROW)
+                    .h(10.0)
+                    .bg(Role::Accent)
+                    .motion(Motion::new(0.6).exit(Shift::fade(0.6))),
+            ),
+    )
+}
+
+#[test]
+fn what_is_in_a_box_that_goes_out_of_its_own_goes_with_it_though_its_own_going_is_longer() {
+    let mut motions = Motions::default();
+    lay(&mut motions, overlay_with_a_row(false), 0.0);
+    lay(&mut motions, overlay_with_a_row(true), 1.0);
+    lay(&mut motions, overlay_with_a_row(true), 2.0);
+    lay(&mut motions, overlay_with_a_row(false), 3.0);
+    let during = lay(&mut motions, overlay_with_a_row(false), 3.1);
+    let drawn = |laid: &Laid| laid.nodes.iter().filter(|node| node.exiting).count();
+    let at_first = drawn(&during);
+    assert!(at_first > 0, "the card and the scrim go");
+    // The card's going is 0.2 seconds and the row's 0.6: when the card has gone, so has the row.
+    let after = lay(&mut motions, overlay_with_a_row(false), 3.3);
+    assert_eq!(drawn(&after), 0, "the row does not outlive the card");
+    let later = lay(&mut motions, overlay_with_a_row(false), 3.4);
+    assert_eq!(drawn(&later), 0);
+    assert!(!motions.moving(), "and nothing is left to wait for");
+}
+
+#[test]
+fn a_modal_that_comes_back_while_it_goes_takes_over_from_where_it_has_got_to() {
+    let mut motions = Motions::default();
+    lay(&mut motions, modal_page(false, modal_motion()), 0.0);
+    lay(&mut motions, modal_page(true, modal_motion()), 1.0);
+    let open = lay(&mut motions, modal_page(true, modal_motion()), 2.0);
+    let card = open.bounds(CARD).expect("the card");
+    lay(&mut motions, modal_page(false, modal_motion()), 3.0);
+    let going = lay(&mut motions, modal_page(false, modal_motion()), 3.1);
+    let ghost = going
+        .nodes
+        .iter()
+        .filter(|node| node.exiting)
+        .find(|node| node.rect.w == card.w && node.rect.h == card.h)
+        .expect("the card is going");
+    let (was_faint, was_at) = (ghost.opacity, ghost.rect.y);
+    assert!(was_faint > 0.0 && was_faint < 1.0);
+    // Asked for again, it is the one card and the one scrim, from where the old one had got to.
+    let back = lay(&mut motions, modal_page(true, modal_motion()), 3.1);
+    assert_eq!(
+        back.nodes.iter().filter(|node| node.exiting).count(),
+        0,
+        "the one that went is not drawn beside the new"
+    );
+    let new_card = node_of(&back, CARD);
+    assert!(
+        (new_card.opacity - was_faint).abs() < 0.01,
+        "no jump in how faint: {} from {was_faint}",
+        new_card.opacity
+    );
+    assert!(
+        (new_card.rect.y - was_at).abs() < 0.01,
+        "no jump in where: {} from {was_at}",
+        new_card.rect.y
+    );
+    let scrims = back
+        .nodes
+        .iter()
+        .filter(|node| node.meta.id == Some(SCRIM))
+        .count();
+    assert_eq!(scrims, 1);
+    let mut was = new_card.opacity;
+    for step in 1..=20 {
+        let laid = lay(
+            &mut motions,
+            modal_page(true, modal_motion()),
+            3.1 + f64::from(step) * 0.02,
+        );
+        assert_eq!(laid.nodes.iter().filter(|node| node.exiting).count(), 0);
+        let faint = node_of(&laid, CARD).opacity;
+        assert!(
+            faint >= was - 0.001,
+            "it comes in and does not go back: {was} then {faint}"
+        );
+        was = faint;
+    }
+    assert_eq!(was, 1.0, "and comes to rest");
+    assert!(!motions.moving());
+}
+
+/// A modal with a scrim and a card that has no motion of its own: only ids.
+fn modal_plain(open: bool) -> Element {
+    let page = div()
+        .col()
+        .child(div().id(BOX).h(20.0).bg(Role::Accent).press(BOX));
+    if !open {
+        return page;
+    }
+    page.child(
+        div()
+            .overlay()
+            .inset(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .items_center()
+            .id(MODAL)
+            .child(
+                div()
+                    .absolute()
+                    .inset(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .id(SCRIM)
+                    .bg(Role::Accent.alpha(0.25)),
+            )
+            .child(div().id(CARD).w(80.0).h(40.0).bg(Role::Accent)),
+    )
+}
+
+/// A modal whose card moves as `modal_motion` says and holds a row that comes and goes of its own.
+fn modal_with_a_row_in_its_card(open: bool, row: bool) -> Element {
+    let page = div()
+        .col()
+        .child(div().id(BOX).h(20.0).bg(Role::Accent).press(BOX));
+    if !open {
+        return page;
+    }
+    let mut card = div()
+        .id(CARD)
+        .col()
+        .w(80.0)
+        .h(40.0)
+        .bg(Role::Accent)
+        .motion(modal_motion());
+    if row {
+        card = card.child(
+            div().id(ROW).h(10.0).bg(Role::Accent).motion(
+                Motion::new(0.2)
+                    .enter(Shift::fade(0.2))
+                    .exit(Shift::fade(0.2)),
+            ),
+        );
+    }
+    page.child(
+        div()
+            .overlay()
+            .inset(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .items_center()
+            .id(MODAL)
+            .child(card),
+    )
+}
+
+fn going_count(laid: &Laid) -> usize {
+    laid.nodes.iter().filter(|node| node.exiting).count()
+}
+
+#[test]
+fn what_comes_back_with_no_motion_of_its_own_is_not_drawn_beside_the_one_that_went() {
+    let mut motions = Motions::default();
+    lay(&mut motions, modal_page(false, modal_motion()), 0.0);
+    lay(&mut motions, modal_page(true, modal_motion()), 1.0);
+    lay(&mut motions, modal_page(true, modal_motion()), 2.0);
+    lay(&mut motions, modal_page(false, modal_motion()), 3.0);
+    let going = lay(&mut motions, modal_page(false, modal_motion()), 3.1);
+    assert!(going_count(&going) > 0);
+    let back = lay(&mut motions, modal_plain(true), 3.1);
+    assert_eq!(
+        going_count(&back),
+        0,
+        "the going one is not drawn beside it"
+    );
+    assert!(!motions.moving());
+}
+
+#[test]
+fn what_is_closed_before_it_has_come_in_goes_from_how_far_it_had_come_and_a_return_takes_over_from_there()
+ {
+    let mut motions = Motions::default();
+    lay(&mut motions, modal_page(false, modal_motion()), 0.0);
+    lay(&mut motions, modal_page(true, modal_motion()), 1.0);
+    let rest = lay(&mut motions, modal_page(true, modal_motion()), 1.05);
+    let rest_y = rest.bounds(CARD).expect("the card").y;
+    lay(&mut motions, modal_page(false, modal_motion()), 1.06);
+    let going = lay(&mut motions, modal_page(false, modal_motion()), 1.1);
+    let ghost = going
+        .nodes
+        .iter()
+        .filter(|node| node.exiting)
+        .find(|node| node.rect.w == 80.0 && node.rect.h == 40.0)
+        .expect("the card goes");
+    let (was_faint, was_at) = (ghost.opacity, ghost.rect.y);
+    assert!(was_faint > 0.0 && was_faint < 0.9, "{was_faint}");
+    let back = lay(&mut motions, modal_page(true, modal_motion()), 1.1);
+    let card = node_of(&back, CARD);
+    assert!(
+        (card.opacity - was_faint).abs() < 0.02,
+        "no jump in how faint: {} from {was_faint}",
+        card.opacity
+    );
+    assert!(
+        (card.rect.y - was_at).abs() < 0.2,
+        "no jump in where: {} from {was_at} (rest {rest_y})",
+        card.rect.y
+    );
+}
+
+#[test]
+fn what_went_with_a_box_and_was_never_drawn_is_not_taken_over_when_it_comes_back() {
+    const ROOT: Id = Id::new(60);
+    const TAB: Id = Id::new(61);
+    let page = |tab: bool| {
+        let content = if tab {
+            div().id(TAB).col().child(
+                div()
+                    .id(BOX)
+                    .h(20.0)
+                    .bg(Role::Accent)
+                    .motion(Motion::new(0.2).exit(Shift::fade(1.0))),
+            )
+        } else {
+            div().h(20.0)
+        };
+        div().id(ROOT).col().child(content)
+    };
+    let mut motions = Motions::default();
+    lay(&mut motions, page(true), 0.0);
+    lay(&mut motions, page(true), 1.0);
+    lay(&mut motions, page(false), 2.0);
+    lay(&mut motions, page(false), 2.05);
+    let back = lay(&mut motions, page(true), 2.1);
+    assert_eq!(
+        node_of(&back, BOX).opacity,
+        1.0,
+        "it was not seen to go: it is there"
+    );
+}
+
+#[test]
+fn what_was_in_the_going_of_a_box_that_comes_back_with_it_has_no_coming_of_its_own() {
+    let mut motions = Motions::default();
+    lay(&mut motions, modal_with_a_row_in_its_card(false, true), 0.0);
+    lay(&mut motions, modal_with_a_row_in_its_card(true, true), 1.0);
+    lay(&mut motions, modal_with_a_row_in_its_card(true, true), 2.0);
+    lay(&mut motions, modal_with_a_row_in_its_card(false, true), 3.0);
+    lay(&mut motions, modal_with_a_row_in_its_card(false, true), 3.1);
+    let back = lay(&mut motions, modal_with_a_row_in_its_card(true, true), 3.1);
+    let (card, row) = (node_of(&back, CARD).opacity, node_of(&back, ROW).opacity);
+    assert!(card > 0.02 && card < 0.95, "{card}");
+    assert!(
+        (row - card).abs() < 0.02,
+        "the row is as faint as the card it is in, not faint again of its own: {row} in {card}"
+    );
+    assert_eq!(going_count(&back), 0);
+}
+
+#[test]
+fn what_was_in_the_going_of_a_box_that_comes_back_without_it_is_gone_with_that_going() {
+    let mut motions = Motions::default();
+    lay(&mut motions, modal_with_a_row_in_its_card(false, true), 0.0);
+    lay(&mut motions, modal_with_a_row_in_its_card(true, true), 1.0);
+    lay(&mut motions, modal_with_a_row_in_its_card(true, true), 2.0);
+    lay(&mut motions, modal_with_a_row_in_its_card(false, true), 3.0);
+    lay(
+        &mut motions,
+        modal_with_a_row_in_its_card(false, true),
+        3.05,
+    );
+    lay(
+        &mut motions,
+        modal_with_a_row_in_its_card(true, false),
+        3.06,
+    );
+    let later = lay(&mut motions, modal_with_a_row_in_its_card(true, false), 3.1);
+    assert_eq!(
+        going_count(&later),
+        0,
+        "the box is there without the row, and the row is not drawn fading by itself over it"
+    );
+}
+
+#[test]
+fn what_goes_in_the_going_of_a_box_and_comes_somewhere_else_comes_in_as_it_does() {
+    let mut motions = Motions::default();
+    lay(&mut motions, modal_with_a_row_in_its_card(false, true), 0.0);
+    lay(&mut motions, modal_with_a_row_in_its_card(true, true), 1.0);
+    lay(&mut motions, modal_with_a_row_in_its_card(true, true), 2.0);
+    lay(&mut motions, modal_with_a_row_in_its_card(false, true), 3.0);
+    // The row is on the page itself while the card it was in is still going.
+    let elsewhere = |_: ()| {
+        modal_with_a_row_in_its_card(false, true).child(
+            div().id(ROW).h(10.0).bg(Role::Accent).motion(
+                Motion::new(0.2)
+                    .enter(Shift::fade(0.2))
+                    .exit(Shift::fade(0.2)),
+            ),
+        )
+    };
+    let laid = lay(&mut motions, elsewhere(()), 3.05);
+    assert!(
+        node_of(&laid, ROW).opacity < 1.0,
+        "it comes in: {}",
+        node_of(&laid, ROW).opacity
+    );
+}
+
+#[test]
+fn what_has_gone_all_its_way_is_not_taken_over_by_what_comes_back_that_frame() {
+    let mut motions = Motions::default();
+    lay(&mut motions, modal_page(false, modal_motion()), 0.0);
+    lay(&mut motions, modal_page(true, modal_motion()), 1.0);
+    let open = lay(&mut motions, modal_page(true, modal_motion()), 2.0);
+    let rest = open.bounds(CARD).expect("the card");
+    lay(&mut motions, modal_page(false, modal_motion()), 3.0);
+    let back = lay(&mut motions, modal_page(true, modal_motion()), 3.25);
+    let card = node_of(&back, CARD);
+    assert!(
+        card.opacity < 0.05,
+        "it comes in as it does: {}",
+        card.opacity
+    );
+    assert!(
+        card.rect.y <= rest.y,
+        "from above as it comes in, not from below as it went: {} for {}",
+        card.rect.y,
+        rest.y
+    );
+}
+
 #[test]
 fn what_goes_out_goes_as_its_motion_eases_it() {
     let row = |ease: Ease| {
