@@ -22,7 +22,7 @@ local DENSITIES = {
 
 -- The tokens that are tables of their own, which a page changes a member at a time; every other
 -- token is one colour (and a colour made by `pencere.alpha` or `pencere.mix` is a table too).
-local GROUPS = { size = true, text = true, radius = true, tones = true, elevation = true }
+local GROUPS = { size = true, text = true, radius = true, tones = true, elevation = true, moves = true }
 
 local function defaults(density)
 	return {
@@ -33,6 +33,15 @@ local function defaults(density)
 		radius = { control = 6, card = 10, chip = 4 },
 		-- How long a change of colour takes, seconds: the host moves it (`motion`).
 		motion = 0.12,
+		-- How a coming in, a going out and a slide go (the host moves them, and none moves where motion is
+		-- reduced): `seconds` they take, `ease` ("out", "linear", "in-out" or "spring") and `rise`, how
+		-- far a card stands off where it comes to rest while it comes and goes, points (0: it only
+		-- fades). A modal, a dialog and a palette, a list that moves (`motion`) and a bar of progress
+		-- that does are moved by it; a page says it otherwise for one of them with its own `motion`.
+		moves = { seconds = 0.24, ease = "out", rise = 8 },
+		-- How far in from the end of its box the words of a name that is cut are whole, points: 0 is the
+		-- kit's own, two of the letters' widths.
+		fade = 0,
 
 		-- Grounds.
 		surface = "raised1", -- a bar, a side panel
@@ -108,6 +117,33 @@ function theme.make(changes, density, level)
 		end
 	end
 	return tokens
+end
+
+-- How a thing that comes, goes and slides moves: the theme's `moves`, and what `over` says in place
+-- of any of it (`motion = true` for the theme's own, or a table with `seconds`, `ease` or `rise`).
+-- An error at the caller's `level` for what is not one.
+function theme.moves(tokens, over, level)
+	local moves = tokens.moves
+	if over == nil or over == true then
+		return moves
+	end
+	if type(over) ~= "table" then
+		error("a motion is true or a table of how it goes (seconds, ease, rise), not " .. tostring(over), (level or 1) + 1)
+	end
+	local merged = table.clone(moves)
+	for name, value in over do
+		if moves[name] == nil then
+			error("a motion has no " .. tostring(name) .. ": it is seconds, ease or rise", (level or 1) + 1)
+		end
+		merged[name] = value
+	end
+	if type(merged.seconds) ~= "number" or not (merged.seconds >= 0) or merged.seconds == math.huge then
+		error("the seconds of a motion are a number, none or more, not " .. tostring(merged.seconds), (level or 1) + 1)
+	end
+	if type(merged.rise) ~= "number" or merged.rise ~= merged.rise or math.abs(merged.rise) == math.huge then
+		error("the rise of a motion is a number of points, not " .. tostring(merged.rise), (level or 1) + 1)
+	end
+	return merged
 end
 
 -- The role a tone names (`"warn"` is `"warning"`), or the role itself where it is one.

@@ -354,9 +354,9 @@ controls.tabs = core.component("tabs", {
 			if item.icon ~= nil then
 				tab:child(look.icon(item.icon, t.size.icon - 1, ink))
 			end
-			tab:child(pencere.text(item.title):truncate():max_w(TAB_WIDTH):weight(on and 600 or 400))
+			tab:child(pencere.text(item.title):truncate("fade", look.fade(t)):max_w(TAB_WIDTH):weight(on and 600 or 400))
 			if item.hint ~= nil then
-				tab:child(pencere.text(item.hint):text_size(t.text.small):color(t.ink_quiet):truncate():max_w(TAB_WIDTH))
+				tab:child(pencere.text(item.hint):text_size(t.text.small):color(t.ink_quiet):truncate("fade", look.fade(t)):max_w(TAB_WIDTH))
 			end
 			if item.trail ~= nil then
 				tab:child(look.icon(item.trail, t.size.icon - 1, ink))

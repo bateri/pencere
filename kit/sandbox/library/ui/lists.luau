@@ -280,6 +280,68 @@ local function range_after(props, state, event, was)
 	return { kind = "mark", marked = marked_in_order(props, state), key = state.cursor, how = "range" }
 end
 
+-- The parts of a list's `motion` that say whether a row does one thing or not.
+local ROW_MOVES = { color = true, place = true, enter = true, exit = true }
+
+-- The mistake of a list's `motion`, in words, or nil: `false` (the default) or `true` (the theme's `moves`),
+-- or a table of `seconds`, `ease` and `rise` and, each true or false, `color`, `place`, `enter` and `exit`.
+local function motion_check(props, what)
+	local motion = props.motion
+	if motion == nil or type(motion) == "boolean" then
+		return nil
+	end
+	local say = " (" .. what .. "'s motion is false, true or a table: { seconds =, ease =, rise =, color =, place =, enter =, exit = })"
+	if type(motion) ~= "table" then
+		return "a motion is not " .. type(motion) .. say
+	end
+	for name, value in motion do
+		if ROW_MOVES[name] then
+			if type(value) ~= "boolean" then
+				return "the " .. name .. " of a motion is true or false, not " .. type(value) .. say
+			end
+		elseif name == "seconds" or name == "rise" then
+			if type(value) ~= "number" then
+				return "the " .. name .. " of a motion is a number, not " .. type(value) .. say
+			end
+		elseif name ~= "ease" then
+			return "a motion has no " .. tostring(name) .. say
+		end
+	end
+	return nil
+end
+
+-- How a row of a list that moves does it (`motion`), as the `motion` of an element, or nil where the list does
+-- not: the theme's `moves` for how long and how, and a row that comes fades in from above by half the
+-- `rise`, one that goes fades out below by as much, the others slide to their place, and the ground of a
+-- row (what is chosen, marked or under the pointer) follows the change as the row does.
+local function row_motion(t, props)
+	local motion = props.motion
+	if motion == nil or motion == false then
+		return nil
+	end
+	local parts = { color = true, place = true, enter = true, exit = true }
+	local over = nil
+	if motion ~= true then
+		over = {}
+		for name, value in motion do
+			if ROW_MOVES[name] then
+				parts[name] = value
+			else
+				over[name] = value
+			end
+		end
+	end
+	local moves = theme.moves(t, over, 3)
+	local made = { seconds = moves.seconds, ease = moves.ease, color = parts.color, place = parts.place }
+	if parts.enter then
+		made.enter = { opacity = 0, dy = -moves.rise / 2, seconds = moves.seconds }
+	end
+	if parts.exit then
+		made.exit = { opacity = 0, dy = moves.rise / 2, seconds = moves.seconds }
+	end
+	return made
+end
+
 -- The mistake of a page's `drag` and `drop`, in words, or nil.
 local function drag_check(props, what)
 	if props.drag ~= nil and type(props.drag) ~= "boolean" then
@@ -551,7 +613,7 @@ end
 
 -- What a row that is a heading says where the page's `row` does not: its title, quiet and small.
 local function heading_words(t, item)
-	return pencere.text(item.title or tostring(item.key)):text_size(t.text.small):color(t.ink_quiet):truncate():grow(1):min_w(0)
+	return pencere.text(item.title or tostring(item.key)):text_size(t.text.small):color(t.ink_quiet):truncate("fade", glyphs.fade(t)):grow(1):min_w(0)
 end
 lists.heading_words = heading_words
 
@@ -704,6 +766,14 @@ lists.move = move
 -- default: a row is as wide as the list is, and what is wider is cut where the row cuts it) or `"widest"`: a
 -- row is as wide as it is, the list goes across to the end of the widest row it has made (and is no narrower
 -- as rows come and go), and the ground of every row goes as far as the list does.
+-- `motion` is `false` (the default: a row is there at once and its ground is as it is), `true` or a table:
+-- a row added comes in (it fades in, from above by half the theme's `moves.rise`), a row taken goes out (it
+-- fades, below, and is drawn while it goes) and the others slide to their place, and the ground of a row
+-- that is chosen, marked or under the pointer follows. It is the theme's `moves` (0.24 seconds, out), or
+-- the page's own `{ seconds =, ease =, rise = }` (the one `seconds` is the slide's and the ground's too),
+-- and `color`, `place`, `enter` and `exit` say `false` for a part that is not wanted. What scrolling brings
+-- into view or takes out of it, and the first time the page is drawn, do not move; nor does a row past the
+-- end of the view.
 local List = core.component("list", {
 	state = function()
 		return { cursor = nil, marks = {} }
@@ -723,7 +793,7 @@ local List = core.component("list", {
 		if bad then
 			return bad
 		end
-		bad = drag_check(props, "a list")
+		bad = drag_check(props, "a list") or motion_check(props, "a list")
 		if bad then
 			return bad
 		end
@@ -764,6 +834,7 @@ local List = core.component("list", {
 		if props.focusable ~= false then
 			box:focusable()
 		end
+		local moves = row_motion(t, props)
 		return box:list(rows, function(index)
 			local item = props.items[index]
 			if item == nil then
@@ -802,7 +873,7 @@ local List = core.component("list", {
 				if item.icon ~= nil then
 					content:child(glyphs.icon(item.icon, t.size.icon - 2, t.ink))
 				end
-				content:child(pencere.text(item.title or tostring(key)):truncate():grow(1):min_w(0))
+				content:child(pencere.text(item.title or tostring(key)):truncate("fade", glyphs.fade(t)):grow(1):min_w(0))
 				if item.detail ~= nil then
 					content:child(pencere.text(item.detail):text_size(t.text.small):color(t.ink_quiet):no_shrink())
 				end
@@ -886,6 +957,9 @@ local List = core.component("list", {
 				row:carry(item.carry)
 			end
 			u:tip(row, item.tip)
+			if moves ~= nil then
+				row:motion(moves)
+			end
 			return row
 		end, { content_width = props.content_width })
 	end,
@@ -1094,7 +1168,7 @@ local function tile_words(t, item)
 	if item.icon ~= nil then
 		box:child(glyphs.icon(item.icon, 32, t.ink))
 	end
-	box:child(pencere.text(item.title or tostring(item.key)):text_size(t.text.small):align("center"):truncate():w_full())
+	box:child(pencere.text(item.title or tostring(item.key)):text_size(t.text.small):align("center"):truncate("fade", glyphs.fade(t)):w_full())
 	return box
 end
 
@@ -1461,8 +1535,9 @@ end
 -- points around the rows (4). On the cells of a terminal (`pencere.draws().cells`) a row is the theme's
 -- row, which is one, and there is no inset, unless the page says: a row of 32 points is two rows of
 -- cells, and four points are none.
+-- `motion` is a modal's (`{ seconds =, ease =, rise = }` or `false`: the card comes and goes as the theme's `moves` say).
 -- `width` is how wide the card is (560 points). `searching` says the page is still finding what it will
--- give (`true`, or the words that say so): a palette with no rows says "Searching…" or those words, in place
+-- give (`true`, or the words that say so): a palette with no rows says "Searching" or those words, in place
 -- of the "No results" (or `empty`) that it says of a search that is done, and the page gives its results as
 -- it finds them (another `version` of its items, or another `filter`). `scrollbar` is `"auto"` (the system's) or `"none"`: a palette with no bar. `row(item, index, look)`
 -- makes what is in a row as a list's does (`item` is the page's, `look.positions` where the query is in
@@ -1487,6 +1562,7 @@ local Palette = core.component("palette", {
 		end
 		return core.words_check(props.empty, "a palette's empty")
 			or core.scrollbar_check(props, "a palette")
+			or layers.motion_check(props, "a palette")
 			or icons_check(props.items)
 	end,
 	view = function(u, id, props, state)
@@ -1527,7 +1603,7 @@ local Palette = core.component("palette", {
 		if #rows == 0 then
 			local words = props.empty or "No results"
 			if props.searching == true then
-				words = "Searching…"
+				words = "Searching"
 			elseif type(props.searching) == "string" then
 				words = props.searching
 			end
@@ -1568,10 +1644,10 @@ local Palette = core.component("palette", {
 					elseif source.selectable == false then
 						return heading_words(t, source)
 					end
-					local title = pencere.text(source.title):truncate():grow(1):min_w(0)
+					local title = pencere.text(source.title):truncate("fade", glyphs.fade(t)):grow(1):min_w(0)
 					if item.positions ~= nil then
 						title = pencere.rich(fuzzy.spans(source.title, item.positions, { color = "accent", weight = 700 }))
-							:truncate()
+							:truncate("fade", glyphs.fade(t))
 							:grow(1)
 							:min_w(0)
 					end
@@ -1612,6 +1688,7 @@ local Palette = core.component("palette", {
 			width = props.width or 560,
 			label = props.label,
 			initial = u:name(u:part(id, "input"), "field"),
+			motion = props.motion,
 		}, body)
 	end,
 	click = function(u, id, _, _, part, _, event)
@@ -1859,10 +1936,10 @@ local Picker = core.component("picker", {
 					if source.icon ~= nil then
 						row:child(glyphs.icon(source.icon, t.size.icon - 2, ink))
 					end
-					local title = pencere.text(source.title):color(ink):truncate():grow(1):min_w(0)
+					local title = pencere.text(source.title):color(ink):truncate("fade", glyphs.fade(t)):grow(1):min_w(0)
 					if item.positions ~= nil then
 						title = pencere.rich(fuzzy.spans(source.title, item.positions, { color = "accent", weight = 700 }))
-							:truncate()
+							:truncate("fade", glyphs.fade(t))
 							:grow(1)
 							:min_w(0)
 					end

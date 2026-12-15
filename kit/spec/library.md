@@ -594,6 +594,15 @@ A press of the right button on a tab, a row, a cell or a line of a tree is the a
 
 `list`, `tree`, `palette`, `picker` and `completions` take `key_map = { j = "down" }` for keys of their own, and a shortcut for keys held with a modifier (`["ctrl+n"] = "down"`). A list with `multi` says `mark { marked }`.
 
+### What moves
+
+What the library moves is the host's to move ([Motion](motion.md)), and none of it moves under Reduce Motion or on the first frame of a page. How it goes is the page's: the theme's `moves` are `seconds` (0.24), `ease` (`"out"`) and `rise` (8 points, how far a card stands off where it rests while it comes and goes), `ui.new({ theme = { moves = { seconds = 0.3 } } })`. A component that says its own `motion` (`{ seconds =, ease =, rise = }`) does it over that instead. `pencere.has("ui.theme.moves")`.
+
+- A **modal**, a **dialog** and a **palette** fade their scrim in and out and fade and sink their card as it comes and goes: it is drawn while it goes, and takes neither the pointer nor the keyboard. `motion = false` is at once. `pencere.has("ui.modal.exit")`.
+- A **list** moves its rows with `motion = true` (or `{ seconds =, ease =, rise =, color =, place =, enter =, exit = }`, each of the last four `false` for a part not wanted): a row added fades in, a row taken fades out where it was and the others slide to their place, and the ground of a row that is chosen, marked or under the pointer follows. What scrolling brings into view, a row built past the end of the view and the first frame do not move, so a long list built as it scrolls moves the same way. The one `seconds` is the slide's and the ground's. A list with no `motion` is as it was. `pencere.has("ui.list.motion")`.
+- A **progress** with `motion = true` (or `{ seconds =, ease = }`) and an `id` has its fill follow its value (the fill is `<id>/fill`). `pencere.has("ui.progress.motion")`.
+- The words of a name that is cut fade at the end of their room (`truncate("fade")`, no "…"), over two of the letters' widths, or over the theme's `fade` points (`ui.new({ theme = { fade = 22 } })`). `pencere.has("ui.theme.fade")`.
+
 ### A range, a drag of rows and tiles
 
 Where a `list`, a `tree` or `tiles` has `multi`, a press with shift held marks the rows from the anchor to the one pressed, and only those: `mark { marked, key, how = "range" }`, `key` being the row the cursor is on now. The anchor is the row last pressed, marked with control or the space bar, or reached by a key with no shift; shift with a key that moves the cursor moves it on and marks the rows between. A press with no modifier marks and unmarks nothing, and a page that wants the marks gone clears `state.marks` itself. A page asks `pencere.has("ui.list.range")` first, and `pencere.has("ui.tree.multi")` for a tree.

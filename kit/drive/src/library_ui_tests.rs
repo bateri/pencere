@@ -543,7 +543,8 @@ fn a_layer_takes_the_keyboard_holds_it_and_gives_it_back_when_it_closes() -> Res
     page.press("escape")?;
     page.step()?;
     assert_eq!(log(&page), ["open press", "sheet dismiss"]);
-    assert!(!page.says("First"));
+    page.advance(0.5)?;
+    assert!(!page.says("First"), "it is gone once it has gone out");
     assert_eq!(keys_at(&page), "keys at open in page", "back where it was");
     assert_eq!(page.focus(), Focus::Page);
     Ok(())
@@ -1101,7 +1102,8 @@ end
     page.click("settings/scrim")?;
     page.step()?;
     assert_eq!(log(&page), ["open press", "settings dismiss"]);
-    assert!(!page.says("Settings"));
+    page.advance(0.5)?;
+    assert!(!page.says("Settings"), "it is gone once it has gone out");
     assert_eq!(page.focus(), Focus::Page, "back where it was");
     page.click("open")?;
     page.step()?;
@@ -1155,7 +1157,8 @@ fn a_dialog_is_answered_by_a_button_by_enter_and_by_giving_up() -> Result<(), Er
     page.press("enter")?;
     page.step()?;
     assert_eq!(log(&page), ["open press", "unsaved answer key=save"]);
-    assert!(!page.says("Don't Save"));
+    page.advance(0.5)?;
+    assert!(!page.says("Don't Save"), "it is gone once it has gone out");
     page.click("open")?;
     page.step()?;
     page.click("unsaved/action/drop")?;
@@ -1189,6 +1192,7 @@ fn a_layer_lists_its_way_out_and_is_given_up_by_it_as_by_escape() -> Result<(), 
         log(&page).last().map(String::as_str),
         Some("unsaved answer")
     );
+    page.advance(0.5)?;
     assert!(!page.says("Don't Save"), "the dialog is gone");
     // The same "Close", done with no element named, as a terminal's list of commands does it where the keyboard
     // is in the card: it gives up the layer in front.
@@ -1216,6 +1220,7 @@ end
     assert!(kept.says("Inside"));
     kept.command("ui.dismiss")?;
     kept.step()?;
+    kept.advance(0.5)?;
     assert!(!kept.says("Inside"), "the layer is given up");
     // A modal that cannot be given up lists no way out.
     let mut modal = open(
@@ -6676,7 +6681,7 @@ fn a_palettes_filter_says_where_the_query_is_in_the_items_it_gives_and_the_page_
     // Still searching, with nothing yet: it says so in place of "No results".
     let mut page = open(&PALETTE_SEARCH.replace("OPTIONS", "searching = true,"))?;
     page.advance(0.3)?;
-    assert!(said(&page, "Searching…"), "{:?}", page.words());
+    assert!(said(&page, "Searching"), "{:?}", page.words());
     assert!(!said(&page, "No results"));
     let mut page = open(&PALETTE_SEARCH.replace("OPTIONS", "searching = 'Looking in the files',"))?;
     page.advance(0.3)?;
@@ -9028,4 +9033,441 @@ end
         )
         .contains("drop")
     );
+}
+
+// --- What moves ---------------------------------------------------------------------------------------
+
+/// The boxes of the page that are going out: drawn, and answering nothing.
+fn going(page: &mut Headless) -> usize {
+    page.inspect(true);
+    page.inspection()
+        .expect("an inspection")
+        .items
+        .iter()
+        .filter(|item| item.element.exiting)
+        .count()
+}
+
+/// The alpha of the ground the page draws in the box of the element named `name`.
+fn ground_of(page: &Headless, name: &str) -> f32 {
+    let at = bounds_of(page, name);
+    page.list()
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Paint::Quad(quad)
+                if (quad.rect.x - at.x).abs() < 0.5
+                    && (quad.rect.y - at.y).abs() < 0.5
+                    && (quad.rect.w - at.w).abs() < 0.5 =>
+            {
+                quad.fill.map(|fill| fill.alpha)
+            }
+            _ => None,
+        })
+        .unwrap_or(0.0)
+}
+
+fn a_dialog_page(options: &str) -> String {
+    DIALOG.replace(
+        "title = \"Save changes to a.lua?\",",
+        &format!("title = \"Save changes to a.lua?\", {options}"),
+    )
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_dialog_goes_out_as_it_comes_in_over_the_themes_moves_and_the_card_sinks() -> Result<(), Error>
+{
+    let mut page = open(&a_dialog_page(""))?;
+    page.click("open")?;
+    page.advance(0.6)?;
+    let card = bounds_of(&page, "unsaved/card");
+    assert_eq!(going(&mut page), 0);
+    page.press("enter")?;
+    page.step()?;
+    assert!(!page.says("Don't Save") || going(&mut page) > 0);
+    assert!(
+        page.bounds("unsaved/card").is_none(),
+        "the page does not draw it: it is going"
+    );
+    assert!(
+        going(&mut page) >= 2,
+        "the scrim and the card are drawn while they go: {}",
+        going(&mut page)
+    );
+    page.advance(0.12)?;
+    assert!(going(&mut page) >= 2, "half the theme's 0.24 seconds on");
+    page.inspect(true);
+    let inspection = page.inspection().expect("an inspection");
+    let ghosts: Vec<_> = inspection
+        .items
+        .iter()
+        .filter(|item| item.element.exiting)
+        .collect();
+    let sunk = ghosts
+        .iter()
+        .filter(|item| {
+            (item.element.rect.w - card.w).abs() < 0.5 && (item.element.rect.h - card.h).abs() < 0.5
+        })
+        .map(|item| item.element.rect.y)
+        .next()
+        .expect("the card, drawn as large as it was");
+    assert!(sunk > card.y, "it sinks as it goes: {sunk} from {}", card.y);
+    assert!(
+        ghosts
+            .iter()
+            .all(|item| item.element.opacity < 1.0 && item.element.id.is_none())
+    );
+    page.advance(0.4)?;
+    assert_eq!(going(&mut page), 0, "and it is gone after its seconds");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_dialog_goes_at_once_where_its_motion_is_false_and_over_its_own_seconds_where_it_says()
+-> Result<(), Error> {
+    let mut page = open(&a_dialog_page("motion = false,"))?;
+    page.click("open")?;
+    page.advance(0.6)?;
+    page.press("enter")?;
+    page.step()?;
+    assert_eq!(going(&mut page), 0, "motion = false: at once");
+    assert!(!page.says("Don't Save"));
+    let mut page = open(&a_dialog_page("motion = { seconds = 1, rise = 0 },"))?;
+    page.click("open")?;
+    page.advance(1.5)?;
+    page.press("enter")?;
+    page.step()?;
+    page.advance(0.8)?;
+    assert!(going(&mut page) >= 2, "the page's own seconds: still going");
+    page.advance(0.4)?;
+    assert_eq!(going(&mut page), 0);
+    // A motion that is not one is the page's mistake.
+    let why = failing(
+        &a_dialog_page("motion = { seconds = 'long' },")
+            .replace("S.asking = false", "S.asking = true"),
+    );
+    assert!(why.contains("motion"), "{why}");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_dialog_goes_at_once_where_motion_is_reduced() -> Result<(), Error> {
+    let mut page = Headless::script(page_of(&a_dialog_page("")))
+        .size(800.0, 500.0)
+        .reduce_motion(true)
+        .open()?;
+    page.click("open")?;
+    page.advance(0.6)?;
+    page.press("enter")?;
+    page.step()?;
+    assert_eq!(going(&mut page), 0);
+    Ok(())
+}
+
+/// A list of files with buttons that add and remove one, its motion as `OPTIONS` says.
+const FILES: &str = r#"
+S.items = { { key = "a", title = "Alpha" }, { key = "b", title = "Beta" }, { key = "c", title = "Gamma" } }
+S.count = 0
+view = function(u)
+    return pencere.div():h(300):w(300):gap(4)
+        :child(u:button("add", { title = "Add" }))
+        :child(u:button("drop", { title = "Drop" }))
+        :child(u:list("files", { items = S.items, OPTIONS }))
+end
+on_action = function(act)
+    if act.from == "add" then
+        S.count += 1
+        table.insert(S.items, 1, { key = "n" .. S.count, title = "New " .. S.count })
+    elseif act.from == "drop" then
+        table.remove(S.items, 1)
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_that_moves_has_a_row_added_come_in_and_the_others_slide_and_one_taken_go_out()
+-> Result<(), Error> {
+    let mut page = open(&FILES.replace("OPTIONS", "motion = true,"))?;
+    page.advance(0.6)?;
+    let at_rest = bounds_of(&page, "files/row/a");
+    assert_eq!(
+        going(&mut page),
+        0,
+        "the page as it first is drawn does not move"
+    );
+    page.click("add")?;
+    page.step()?;
+    assert!(
+        opacity_of(&mut page, "files/row/n1") < 1.0,
+        "the row added comes in"
+    );
+    assert!(
+        bounds_of(&page, "files/row/a").y < at_rest.y + 8.0,
+        "the others are where they were, to slide: {:?} {:?}",
+        bounds_of(&page, "files/row/a"),
+        at_rest
+    );
+    page.advance(0.12)?;
+    let sliding = bounds_of(&page, "files/row/a").y;
+    assert!(
+        sliding > at_rest.y && sliding < at_rest.y + at_rest.h,
+        "{sliding} {at_rest:?}"
+    );
+    page.advance(0.6)?;
+    assert_eq!(opacity_of(&mut page, "files/row/n1"), 1.0);
+    let moved = bounds_of(&page, "files/row/a");
+    assert!(
+        (moved.y - (at_rest.y + at_rest.h)).abs() < 0.5,
+        "{moved:?} from {at_rest:?}"
+    );
+    // One taken goes out where it was, fainter, while the rest come up.
+    page.click("drop")?;
+    page.step()?;
+    assert!(page.bounds("files/row/n1").is_none());
+    assert_eq!(going(&mut page) >= 1, true, "the row that went is drawn");
+    page.advance(0.12)?;
+    assert!(going(&mut page) >= 1);
+    page.advance(0.6)?;
+    assert_eq!(going(&mut page), 0);
+    assert!((bounds_of(&page, "files/row/a").y - at_rest.y).abs() < 0.5);
+    assert_eq!(page.audit(), [], "{}", crate::audit::report(&page.audit()));
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_has_its_rows_there_at_once_where_it_does_not_say_motion() -> Result<(), Error> {
+    let mut page = open(&FILES.replace("OPTIONS", ""))?;
+    page.advance(0.6)?;
+    let at_rest = bounds_of(&page, "files/row/a");
+    page.click("add")?;
+    page.step()?;
+    assert_eq!(opacity_of(&mut page, "files/row/n1"), 1.0);
+    assert!((bounds_of(&page, "files/row/a").y - (at_rest.y + at_rest.h)).abs() < 0.5);
+    page.hover("files/row/b")?;
+    page.step()?;
+    assert!(
+        ground_of(&page, "files/row/b") >= 0.05 - 1.0e-4,
+        "the ground is there at once"
+    );
+    page.click("drop")?;
+    page.step()?;
+    assert_eq!(going(&mut page), 0);
+    let mut page = open(&FILES.replace("OPTIONS", "motion = false,"))?;
+    page.advance(0.6)?;
+    page.click("add")?;
+    page.step()?;
+    assert_eq!(opacity_of(&mut page, "files/row/n1"), 1.0);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_ground_of_a_row_follows_the_pointer_and_the_page_can_take_each_part_of_the_motion_off()
+-> Result<(), Error> {
+    let mut page = open(&FILES.replace("OPTIONS", "motion = true,"))?;
+    page.advance(0.6)?;
+    page.hover("files/row/b")?;
+    page.step()?;
+    let first = ground_of(&page, "files/row/b");
+    page.advance(0.1)?;
+    let between = ground_of(&page, "files/row/b");
+    page.advance(0.6)?;
+    let rest = ground_of(&page, "files/row/b");
+    assert!(rest > 0.0, "{rest}");
+    assert!(
+        first < between && between < rest,
+        "{first} < {between} < {rest}"
+    );
+    // Without `color` the ground is there at once; without `place` the others do not slide; without
+    // `enter` or `exit` a row is there and gone at once.
+    let mut page = open(&FILES.replace(
+        "OPTIONS",
+        "motion = { color = false, place = false, enter = false, exit = false },",
+    ))?;
+    page.advance(0.6)?;
+    let at_rest = bounds_of(&page, "files/row/a");
+    page.hover("files/row/b")?;
+    page.step()?;
+    assert!(ground_of(&page, "files/row/b") >= 0.05 - 1.0e-4);
+    page.click("add")?;
+    page.step()?;
+    assert_eq!(opacity_of(&mut page, "files/row/n1"), 1.0);
+    assert!((bounds_of(&page, "files/row/a").y - (at_rest.y + at_rest.h)).abs() < 0.5);
+    page.click("drop")?;
+    page.step()?;
+    assert_eq!(going(&mut page), 0);
+    // A motion that is not one is the page's mistake.
+    let why = failing(&FILES.replace("OPTIONS", "motion = { seconds = 'long' },"));
+    assert!(why.contains("motion"), "{why}");
+    let why = failing(&FILES.replace("OPTIONS", "motion = { speed = 1 },"));
+    assert!(why.contains("speed"), "{why}");
+    Ok(())
+}
+
+const PROGRESS: &str = r#"
+S.value = 0.2
+view = function(u)
+    return pencere.div():w(200):gap(4)
+        :child(u:button("go", { title = "Go" }))
+        :child(u:progress(S.value, { OPTIONS }))
+end
+on_action = function(act)
+    if act.from == "go" then
+        S.value = 0.8
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_progress_that_says_motion_has_its_fill_follow_its_value_and_one_that_does_not_jumps()
+-> Result<(), Error> {
+    let mut page = open(&PROGRESS.replace("OPTIONS", "id = 'up', motion = true"))?;
+    page.advance(0.6)?;
+    assert!((bounds_of(&page, "up/fill").w - 40.0).abs() < 0.5);
+    page.click("go")?;
+    page.step()?;
+    let first = bounds_of(&page, "up/fill").w;
+    assert!(
+        first >= 40.0 && first < 80.0,
+        "it starts where it was: {first}"
+    );
+    page.advance(0.1)?;
+    let between = bounds_of(&page, "up/fill").w;
+    assert!(between > 40.5 && between < 159.5, "{between}");
+    page.advance(0.6)?;
+    assert!((bounds_of(&page, "up/fill").w - 160.0).abs() < 0.5);
+    // Without motion it is at its value at once, as it was.
+    let mut page = open(&PROGRESS.replace("OPTIONS", ""))?;
+    page.advance(0.6)?;
+    page.click("go")?;
+    page.step()?;
+    let accessible = page
+        .outline()
+        .accessible
+        .iter()
+        .find(|item| item.role == AccessibleRole::Progress)
+        .expect("a progress")
+        .state
+        .value
+        .clone();
+    assert_eq!(accessible.as_deref(), Some("80%"));
+    // It goes over the page's own seconds, and a progress that moves is named.
+    let mut page = open(&PROGRESS.replace("OPTIONS", "id = 'up', motion = { seconds = 2 }"))?;
+    page.advance(0.6)?;
+    page.click("go")?;
+    page.step()?;
+    page.advance(1.0)?;
+    assert!(bounds_of(&page, "up/fill").w < 159.0, "still on its way");
+    let why = failing(&PROGRESS.replace("OPTIONS", "motion = true"));
+    assert!(why.contains("named"), "{why}");
+    Ok(())
+}
+
+/// A list of one row whose title does not fit, in a theme that says how far the names fade.
+const LONG_NAME: &str = r#"
+options = { theme = { THEME } }
+view = function(u)
+    return pencere.div():w(200):h(100):child(u:list("files", { items = {
+        { key = "a", title = "A name much longer than the room that it has in a list of files" } } }))
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_name_that_does_not_fit_a_row_thins_out_over_the_themes_fade_and_has_no_ellipsis()
+-> Result<(), Error> {
+    let fade_of = |theme: &str| -> Result<(f32, String), Error> {
+        let page = open(&LONG_NAME.replace("THEME", theme))?;
+        let run = page
+            .list()
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Paint::Text(run) if run.text.starts_with("A name") => Some(run.clone()),
+                _ => None,
+            })
+            .expect("the name is drawn");
+        let fade = run.clip.fade.expect("it thins out at its end");
+        Ok((fade.widths[2], run.text))
+    };
+    let (own, words) = fade_of("")?;
+    assert!(!words.contains('…'), "{words}");
+    assert!(
+        own > 0.0 && (own - 22.0).abs() > 0.5,
+        "the kit's own, two letters' widths: {own}"
+    );
+    assert_eq!(fade_of("fade = 22")?.0, 22.0);
+    assert_eq!(fade_of("fade = 40")?.0, 40.0);
+    Ok(())
+}
+
+/// A list of three hundred files, built as the person scrolls, with a button to drop the first.
+const LONG_FILES: &str = r#"
+S.items = {}
+for i = 1, 300 do
+    S.items[i] = { key = "k" .. i, title = "File " .. i }
+end
+view = function(u)
+    return pencere.div():h(300):w(300):gap(4)
+        :child(u:button("drop", { title = "Drop" }))
+        :child(u:list("files", { items = S.items, motion = true }))
+end
+on_action = function(act)
+    if act.from == "drop" then
+        table.remove(S.items, 1)
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_long_list_that_moves_has_a_row_taken_go_out_and_the_rest_slide_and_scrolling_moves_nothing()
+-> Result<(), Error> {
+    let mut page = open(LONG_FILES)?;
+    page.advance(0.6)?;
+    assert!(
+        page.bounds("files/row/k300").is_none(),
+        "only the rows near the view are built"
+    );
+    let second = bounds_of(&page, "files/row/k2");
+    page.click("drop")?;
+    page.step()?;
+    assert!(going(&mut page) >= 1, "the row taken goes out where it was");
+    assert!(
+        bounds_of(&page, "files/row/k2").y > second.y - second.h,
+        "the next slides up from where it was"
+    );
+    page.advance(0.6)?;
+    assert_eq!(going(&mut page), 0);
+    assert!((bounds_of(&page, "files/row/k2").y - (second.y - second.h)).abs() < 0.5);
+    // Scrolled a long way, the rows that come into view and the rows that went are not moved, in the
+    // frames the page is built again for it either.
+    page.scroll_to("files", 2000.0)?;
+    page.step()?;
+    assert!(
+        page.bounds("files/row/k90").is_some() && page.bounds("files/row/k2").is_none(),
+        "it is scrolled far"
+    );
+    for _ in 0..12 {
+        page.step()?;
+        assert_eq!(going(&mut page), 0, "nothing goes out for scrolling");
+        let faint: Vec<String> = (1..=300)
+            .filter_map(|n| {
+                let name = format!("files/row/k{n}");
+                page.bounds(&name)?;
+                (opacity_of(&mut page, &name) < 1.0).then_some(name)
+            })
+            .collect();
+        assert!(
+            faint.is_empty(),
+            "nothing comes in for scrolling: {faint:?}"
+        );
+    }
+    Ok(())
 }

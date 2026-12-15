@@ -6,8 +6,16 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ## [Unreleased]
 
+### Changed
+
+- **A modal, a dialog and a palette go out as they come in**, over the theme's `moves` (0.24 seconds; they came in over 0.14 and went at once): the card fades and sinks, the scrim fades, both are drawn while they go, and `motion` (`{ seconds =, ease =, rise = }` or `false`) says otherwise for one (`pencere.has("ui.modal.exit")`). A page that reads the words of a dialog right after it was answered finds them there until they have gone.
+- **The names a list, a tree, a palette, a picker, tiles, a grid and tabs cut fade** (`truncate("fade")`) in place of ending in "…", and a palette that is searching says "Searching".
+
 ### Added
 
+- **A list moves its rows** with `motion = true` or `{ seconds =, ease =, rise =, color =, place =, enter =, exit = }`: a row added comes in, a row taken goes out, the others slide to their place and the ground of a row follows the pointer and the cursor (`pencere.has("ui.list.motion")`). A list with no `motion` is as it was.
+- **A progress follows its value** with an `id` and `motion = true` or `{ seconds =, ease = }`: the fill (`<id>/fill`) moves instead of jumping (`pencere.has("ui.progress.motion")`).
+- **The theme's `moves`** (`seconds`, `ease`, `rise`) and **`fade`** (how far in from the end of its room a cut name is whole, points): what the library moves and fades by (`pencere.has("ui.theme.moves")`, `pencere.has("ui.theme.fade")`).
 - **`truncate("fade", points)`**: how far in from the end of its box a text that thins out is whole (two of its letters' widths where it says none; `pencere.has("text.truncate_fade_width")`). The interface's `style` has `fade`.
 - **A page lends, copies files and asks for a paste**: `carry({ lends = true })` and the event `lending { carry, index, entry, drag, handle }` (`pencere.has("element.carry_lends")`), a `files` event with `source = "pane"`, `move` and, per file, `mark` and `token`, `delivering` with `drag` and `pane`, `copy = { text =, files =, id =, cut = }` and `paste = true | { move = true }` (`pencere.has("reply.copy_files")`). The interface has `lending`, `copy-files`, `paste-panel` and the new fields.
 - **A dialog's guard**: no key answers a dialog in the first `guard` seconds it is on the page (0.4 unless `u:dialog` says another; `pencere.has("ui.dialog.guard")`).

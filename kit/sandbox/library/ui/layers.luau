@@ -32,9 +32,16 @@ local DIALOG_GUARD = 0.4
 -- opens), `dismiss` (false: the layer is not given up, and its card lists no way out). The layer is `id`'s: while it is in front the keyboard steps among what is in it. The card is
 -- no taller than the page has under its top, less the page's edge: what is in it that scrolls has
 -- what the rest leaves, so that a page need not work out how tall its list may be (a sum of the
--- card's parts in points is not their sum on the cells of a terminal).
+-- card's parts in points is not their sum on the cells of a terminal). The scrim fades in and out and
+-- the card fades and sinks as it comes and goes, as the theme's `moves` say (0.24 seconds, 8 points, out):
+-- `motion` says another for this layer (`{ seconds =, ease =, rise = }`), `false` that it comes and goes
+-- at once. The layer is drawn while it goes, and takes neither the pointer nor the keyboard.
 function layers.shell(u, id, options, body)
 	local t = u.theme
+	local moves = nil
+	if options.motion ~= false then
+		moves = theme.moves(t, options.motion, 2)
+	end
 	u:layer(id, { initial = options.initial })
 	local width = math.min(options.width or 480, math.max(u.size.w - 2 * EDGE, 120))
 	local top = options.top or math.max(math.min(u.size.h * 0.18, 140), EDGE)
@@ -52,8 +59,15 @@ function layers.shell(u, id, options, body)
 		:rounded(t.radius.card)
 		:border(1, t.line)
 		:shadow(t.elevation.dx, t.elevation.dy, t.elevation.blur, t.elevation.color)
-		:motion({ seconds = 0.14, enter = { opacity = 0, dy = -8, seconds = 0.14 } })
 		:child(body)
+	if moves ~= nil then
+		card:motion({
+			seconds = moves.seconds,
+			ease = moves.ease,
+			enter = { opacity = 0, dy = -moves.rise, seconds = moves.seconds },
+			exit = { opacity = 0, dy = moves.rise, seconds = moves.seconds },
+		})
+	end
 	-- With a label the card is the dialog (`options.role`, "dialog" by default): a screen reader says its name and
 	-- what is in it under it, and the words in it that the name says are not said again. The scrim answers the
 	-- pointer to give up and is no control to a person who reads by ear (`none`): it is not read, and a person
@@ -68,23 +82,36 @@ function layers.shell(u, id, options, body)
 			card:command(core.DISMISS, "Close")
 		end
 	end
-	return pencere.div()
-		:overlay()
-		:inset(0, 0, 0, 0)
-		:items_center()
-		:pt(top)
-		:id(id)
-		:layer(true)
-		:child(
-			pencere.div()
-				:absolute()
-				:inset(0, 0, 0, 0)
-				:press(u:part(id, "scrim"))
-				:role("none")
-				:bg(t.scrim)
-				:motion({ seconds = 0.14, enter = { opacity = 0, seconds = 0.14 } })
-		)
-		:child(card)
+	local scrim = pencere.div():absolute():inset(0, 0, 0, 0):press(u:part(id, "scrim")):role("none"):bg(t.scrim)
+	if moves ~= nil then
+		scrim:motion({
+			seconds = moves.seconds,
+			ease = moves.ease,
+			enter = { opacity = 0, seconds = moves.seconds },
+			exit = { opacity = 0, seconds = moves.seconds },
+		})
+	end
+	return pencere.div():overlay():inset(0, 0, 0, 0):items_center():pt(top):id(id):layer(true):child(scrim):child(card)
+end
+
+-- Why the `motion` of a layer is none (`layers.shell`), or nil.
+function layers.motion_check(props, what)
+	local motion = props.motion
+	if motion == nil or motion == false or motion == true then
+		return nil
+	end
+	if type(motion) ~= "table" then
+		return what .. "'s motion is false, true or a table of how it goes: { seconds =, ease =, rise = }"
+	end
+	for name, value in motion do
+		if name ~= "seconds" and name ~= "ease" and name ~= "rise" then
+			return what .. "'s motion says seconds, ease and rise, not " .. tostring(name)
+		end
+		if name ~= "ease" and type(value) ~= "number" then
+			return what .. "'s motion " .. name .. " is a number, not " .. type(value)
+		end
+	end
+	return nil
 end
 
 -- What a click does on a shell: a click on the scrim gives up (unless `dismiss` is false), but not one that
@@ -109,7 +136,11 @@ layers.shell_click = shell_click
 -- A modal: `body` in a card over a scrim. The page keeps whether it is open, by drawing it or not;
 -- escape and a click on the scrim say `{ kind = "dismiss" }` (not with `dismiss = false`), and the
 -- page stops drawing it. The keyboard goes into it when it opens and back where it was when it closes.
+-- It comes and goes over the theme's `moves` (see `layers.shell`), or over its own `motion`.
 local Modal = core.component("modal", {
+	check = function(props)
+		return layers.motion_check(props, "a modal")
+	end,
 	view = function(u, id, props)
 		return layers.shell(u, id, props, props.body)
 	end,
@@ -167,7 +198,8 @@ end
 -- is on the page (0.4 unless the page says: `guard = 0` for none): a key the person pressed for what
 -- was there before, or the typing that was on its way when the question came, is not their answer;
 -- a click is. The answer is `{ kind = "answer", key = <the action's>, value = <the text> }`, with no `key` for
--- giving up: the page that keeps what it asks of the person stops drawing the dialog on any answer.
+-- giving up: the page that keeps what it asks of the person stops drawing the dialog on any answer. It
+-- comes and goes over the theme's `moves`, or over its own `motion` (`{ seconds =, ease =, rise = }`, or `false`).
 local Dialog = core.component("dialog", {
 	state = function(props)
 		return { value = props.input and props.input.value or "" }
@@ -187,7 +219,7 @@ local Dialog = core.component("dialog", {
 		if props.guard ~= nil and (type(props.guard) ~= "number" or not (props.guard >= 0 and props.guard < math.huge)) then
 			return "the guard of a dialog is a number of seconds, none or more, not " .. tostring(props.guard)
 		end
-		return nil
+		return layers.motion_check(props, "a dialog")
 	end,
 	view = function(u, id, props, state)
 		local t = u.theme
@@ -243,6 +275,7 @@ local Dialog = core.component("dialog", {
 			label = props.title,
 			role = danger and "alertdialog" or "dialog",
 			initial = initial,
+			motion = props.motion,
 		}, body)
 	end,
 	click = function(u, id, _, _, part, _, event)

@@ -307,10 +307,10 @@ local Grid = core.component("grid", {
 				cell:justify_end()
 			end
 			local title = pencere.div():col():min_w(0):child(
-				pencere.text(column.title or tostring(column.key)):weight(600):truncate():color(over and t.ink or t.ink_dim)
+				pencere.text(column.title or tostring(column.key)):weight(600):truncate("fade", look.fade(t)):color(over and t.ink or t.ink_dim)
 			)
 			if column.type ~= nil and column.type ~= "" then
-				title:child(pencere.text(column.type):text_size(t.text.tiny):color(t.ink_quiet):truncate())
+				title:child(pencere.text(column.type):text_size(t.text.tiny):color(t.ink_quiet):truncate("fade", look.fade(t)))
 			end
 			-- The title and the type of a column that is set to the end stand at its end, as its cells' words do.
 			if column.align == "end" then
@@ -408,14 +408,14 @@ local Grid = core.component("grid", {
 					-- Nothing to say yet: the dot is drawn, the cell is read empty (its row says it is
 					-- loading).
 					cell:label("")
-					local dot = pencere.text("·"):color(t.ink_quiet):grow(1):min_w(0):truncate()
+					local dot = pencere.text("·"):color(t.ink_quiet):grow(1):min_w(0):truncate("fade", look.fade(t))
 					if column.align == "end" then
 						dot:align("end")
 					end
 					cell:child(dot)
 				elseif type(value) == "string" or type(value) == "number" then
 					-- The words fill the cell and are cut at its edge: no box between them and the cell.
-					local words = pencere.text(value):grow(1):min_w(0):truncate()
+					local words = pencere.text(value):grow(1):min_w(0):truncate("fade", look.fade(t))
 					-- The words fill the cell, so it is they that stand at its end, not the cell's content.
 					if column.align == "end" then
 						words:align("end")

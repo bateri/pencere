@@ -365,7 +365,10 @@ end
 -- A bar of how far something has come: `value` from 0 to 1 (a number outside it is cut to it), a track and
 -- on it the part that is done, in `props.tone` (the accent unless said; as a spinner's). It is as wide
 -- as what it is in (in a row, as wide as the others leave) and `props.h` points high (4). A screen reader hears a progress named by
--- `props.label` ("Progress" unless said) that says its value in percent.
+-- `props.label` ("Progress" unless said) that says its value in percent. With `props.motion` (`true`, or
+-- `{ seconds =, ease = }`: the theme's `moves` otherwise, 0.24 seconds, out) the part that is done follows a
+-- change of the value instead of jumping; the host needs a name to follow it by, so `props.id` is said too
+-- (the fill is `<id>/fill`).
 function core.Ctx:progress(value, props)
 	if type(value) ~= "number" or value ~= value then
 		error("a progress is a number from 0 to 1, not " .. tostring(value), 2)
@@ -374,9 +377,32 @@ function core.Ctx:progress(value, props)
 	if props.h ~= nil and (type(props.h) ~= "number" or not (props.h > 0)) then
 		error("a progress's height is a number of points above nothing, not " .. tostring(props.h), 2)
 	end
+	if props.motion ~= nil and props.motion ~= false then
+		if type(props.id) ~= "string" then
+			error("a progress that moves is named, for the host to follow its fill by: progress(value, { id = \"upload\", motion = true })", 2)
+		end
+		if props.motion ~= true and type(props.motion) ~= "table" then
+			error("a progress's motion is false, true or a table: { seconds =, ease = }, not " .. tostring(props.motion), 2)
+		end
+	end
 	local t = self.theme
 	local done = math.clamp(value, 0, 1)
 	local high = props.h or 4
+	local fill = pencere.div():w_pct(done * 100):h_full():bg(props.tone ~= nil and theme.tone(t, props.tone) or "accent")
+	if props.motion ~= nil and props.motion ~= false then
+		-- The width is a share of the bar's, which no `size` follows: the box follows the width it is laid out at.
+		local over = nil
+		if props.motion ~= true then
+			over = { seconds = props.motion.seconds, ease = props.motion.ease }
+			for name in props.motion do
+				if name ~= "seconds" and name ~= "ease" then
+					error("a progress's motion says seconds and ease, not " .. tostring(name), 2)
+				end
+			end
+		end
+		local moves = theme.moves(t, over, 2)
+		fill:id(self:part(props.id, "fill")):motion({ seconds = moves.seconds, ease = moves.ease, auto_size = true })
+	end
 	return pencere.div()
 		:h(high)
 		:w_full()
@@ -387,7 +413,7 @@ function core.Ctx:progress(value, props)
 		:role("progress")
 		:label(props.label or "Progress")
 		:value(string.format("%d%%", math.floor(done * 100 + 0.5)))
-		:child(pencere.div():w_pct(done * 100):h_full():bg(props.tone ~= nil and theme.tone(t, props.tone) or "accent"))
+		:child(fill)
 end
 
 -- --- A banner -----------------------------------------------------------------------------------------

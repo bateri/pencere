@@ -2615,6 +2615,7 @@ fn the_example_app_is_tested_with_its_own_program_a_stand_in_and_the_editor() {
         "containers-lua",
         "editor-lua",
         "files-lua",
+        "library-motion-lua",
         "motion-lua",
     ] {
         let output = Command::new(RUNNER)

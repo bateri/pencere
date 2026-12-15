@@ -202,7 +202,7 @@ local Tree = core.component("tree", {
 				if shown.icon ~= nil then
 					line:child(pencere.div():mr(6):no_shrink():child(look.icon(shown.icon, t.size.icon - 1, icon_ink_of(t, shown))))
 				end
-				line:child(pencere.text(row.label):color(ink):truncate():grow(1):min_w(0))
+				line:child(pencere.text(row.label):color(ink):truncate("fade", look.fade(t)):grow(1):min_w(0))
 				if shown.hint ~= nil then
 					line:child(pencere.text(shown.hint):text_size(t.text.small):color(t.ink_quiet):no_shrink():ml(6))
 				end

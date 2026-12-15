@@ -8,6 +8,12 @@
 
 local look = {}
 
+-- How far in from the end of its box the words of a name that is cut are whole, for `truncate("fade", ...)`:
+-- the theme's `fade` points, or nothing (the kit's own, two of the letters' widths) where it is 0.
+function look.fade(t)
+	return t.fade > 0 and t.fade or nil
+end
+
 -- Each glyph in a box of 16 points, scaled by `s`, its lines `w` wide in `color`.
 local GLYPHS = {
 	chevron_right = function(s, w, color)
