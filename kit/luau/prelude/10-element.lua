@@ -1242,8 +1242,9 @@ local HAS = {
 	["editor.zone_rows"] = true,
 	-- How far a line of an editor that does not fit thins out at the edge of its text: `fade`, points.
 	["editor.fade"] = true,
-	-- A way a text is set that came after the first kit, as `text.<option>`: `truncate("fade")`.
-	["text.truncate_fade"] = true,
+	-- A way a text is set that came after the first kit, as `text.<option>`: `truncate("fade")`, and how far
+	-- in from the end of its box it is whole, `truncate("fade", points)`.
+	["text.truncate_fade"] = true, ["text.truncate_fade_width"] = true,
 	["event.reveal"] = true, ["event.command"] = true, ["command.target"] = true,
 	-- The character a key types alone, told with each key (`event.base`), and the keys that name shift or alt
 	-- read by it, in `keys.matches` as in a command's keys.
@@ -1287,6 +1288,11 @@ local HAS = {
 	-- The components that came after the first kit, as a page asks for them before it draws one: a spinner
 	-- and a bar of progress.
 	["ui.spinner"] = true, ["ui.progress"] = true,
+	-- What the library moves, with the page's say over how: the `moves` and the `fade` of the theme, a list
+	-- whose rows come, go, slide and follow their ground (`motion`), a bar of progress whose fill follows
+	-- its value (`id` and `motion`), and a modal, a dialog and a palette that go out as they come in.
+	["ui.theme.moves"] = true, ["ui.theme.fade"] = true, ["ui.list.motion"] = true,
+	["ui.progress.motion"] = true, ["ui.modal.exit"] = true,
 	-- The `rows` of an input of lines, and the size of the text of an input.
 	["ui.input.rows"] = true, ["ui.input.text_size"] = true,
 	-- A list and a tree that leave to the page a key that moves their cursor nowhere (`releases_edge`), and the
@@ -2183,15 +2189,27 @@ function Element:underline(...) text_style(self).underline = told(...) return se
 function Element:strike(...) text_style(self).strike = told(...) return self end
 
 -- A line that does not fit is cut where its box ends and ends in "...": `truncate()`, or
--- `truncate(true)`; `truncate("fade")` thins it out at the end of the box instead, with no "...";
--- `truncate(false)` takes it off. A page asks `pencere.has("text.truncate_fade")` before the fade.
+-- `truncate(true)`; `truncate("fade")` thins it out at the end of the box instead, with no "...", over two of
+-- its letters' widths, or over `points` in from the end of the box with `truncate("fade", points)`;
+-- `truncate(false)` takes it off. A page asks `pencere.has("text.truncate_fade")` before the fade, and
+-- `pencere.has("text.truncate_fade_width")` before its points.
 function Element:truncate(...)
-	if select("#", ...) == 1 and (...) == "fade" then
+	local count = select("#", ...)
+	if count >= 1 and (...) == "fade" then
+		if count > 2 then
+			refuse('truncate takes "fade" and how far in from the end of the box it is whole, points, and nothing more')
+		end
+		local points = select(2, ...)
+		if points ~= nil and (type(points) ~= "number" or not (points > 0 and points < math.huge)) then
+			refuse("truncate's fade is as far in from the end of the box as points above nothing, not " .. tostring(points))
+		end
 		self.style.truncate = "fade"
-	elseif select("#", ...) == 1 and type((...)) == "string" then
+		self.style.fade = points
+	elseif count == 1 and type((...)) == "string" then
 		refuse('truncate takes true, false or "fade", not "' .. (...) .. '"')
 	else
 		self.style.truncate = told(...)
+		self.style.fade = nil
 	end
 	return self
 end

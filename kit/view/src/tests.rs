@@ -257,6 +257,38 @@ fn a_line_that_may_thin_out_is_whole_and_its_clip_fades_at_the_end_of_its_box() 
     assert_eq!(runs(&paint(root, 200.0, 20.0, 1.0))[0].clip.fade, None);
 }
 
+/// How far a line that thins out is whole is the page's to say, points: two of its letters' widths
+/// where it says none.
+#[test]
+fn how_far_a_line_that_thins_out_is_whole_is_what_the_page_says_in_points() {
+    let fade_of = |element: crate::Element, scale: f32| {
+        let list = paint(div().row().child(element), 200.0, 20.0, scale);
+        runs(&list)[0].clip.fade.expect("the soft edge").widths
+    };
+    assert_eq!(
+        fade_of(text("abcdefghijklmnop").truncate_fade_by(22.0).w(50.0), 1.0),
+        [0.0, 0.0, 22.0, 0.0],
+        "22 points in from the end, whatever its size"
+    );
+    assert_eq!(
+        fade_of(text("abcdefghijklmnop").truncate_fade_by(22.0).w(50.0), 2.0),
+        [0.0, 0.0, 44.0, 0.0],
+        "and as large as the page is drawn"
+    );
+    assert_eq!(
+        fade_of(text("abcdefghijklmnop").truncate_fade_by(80.0).w(50.0), 1.0),
+        [0.0, 0.0, 50.0, 0.0],
+        "no more than its box is wide"
+    );
+    for none in [0.0, -3.0, f32::NAN] {
+        assert_eq!(
+            fade_of(text("abcdefghijklmnop").truncate_fade_by(none).w(50.0), 1.0),
+            [0.0, 0.0, 25.0, 0.0],
+            "{none} says none: two letters' widths"
+        );
+    }
+}
+
 #[test]
 fn a_line_that_fits_is_left_whole_and_one_that_may_not_be_cut_is_not() {
     let root = div()

@@ -297,4 +297,7 @@ pub struct Style {
     pub text: TextStyle,
     /// A line that does not fit is cut, ends in "…" or thins out, and gives its room away first.
     pub truncate: Truncate,
+    /// For a line that thins out ([`Truncate::Fade`]): how far in from the end of its box it is
+    /// whole, points. `None` is two of its letters' widths.
+    pub fade: Option<f32>,
 }

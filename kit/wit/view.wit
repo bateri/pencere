@@ -396,6 +396,9 @@ interface types {
         text: text-style,
         /// What becomes of a line that does not fit; it gives its room away first.
         truncate: text-truncate,
+        /// For a line that thins out (`fade`): how far in from the end of its box it is whole,
+        /// points; two of its letters' widths where absent.
+        fade: option<f32>,
     }
 
     enum text-truncate {

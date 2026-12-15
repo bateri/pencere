@@ -16,6 +16,7 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 
 ### Added
 
+- **`Element::truncate_fade_by(points)` and `Style::fade`**: a line of text that thins out where it does not fit is whole `points` in from the end of its box, in place of two of its letters' widths.
 - **A folder the person gave may have a `handle`** (`FileEntry::handle`, the page's `files` entry): the program lists the folder by it and opens the files in it (specification §8.14). A page that is given none does not offer the folder to its program.
 - **`Carry::lends`, `Event::Lending`, `FileSource::Pane`, `FileEntry::{mark, token}`, `Event::Files::moving`, `Event::Delivering::{drag, pane}`, `Reply::copy_files`, `CopyFiles` and `Panel::Paste`**: a pane of the application asks where a carried file is, the page is given the files of another pane (with a path and a mark where they were lent), says the files it copies and asks for a paste.
 - **`CarryFile::folder` and `Event::Delivering::entry`**: an element says a folder it carries, and a page is told the entry the drag carried at the number asked for.

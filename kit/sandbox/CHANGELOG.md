@@ -8,6 +8,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Added
 
+- **`truncate("fade", points)`**: how far in from the end of its box a text that thins out is whole (two of its letters' widths where it says none; `pencere.has("text.truncate_fade_width")`). The interface's `style` has `fade`.
 - **A page lends, copies files and asks for a paste**: `carry({ lends = true })` and the event `lending { carry, index, entry, drag, handle }` (`pencere.has("element.carry_lends")`), a `files` event with `source = "pane"`, `move` and, per file, `mark` and `token`, `delivering` with `drag` and `pane`, `copy = { text =, files =, id =, cut = }` and `paste = true | { move = true }` (`pencere.has("reply.copy_files")`). The interface has `lending`, `copy-files`, `paste-panel` and the new fields.
 - **A dialog's guard**: no key answers a dialog in the first `guard` seconds it is on the page (0.4 unless `u:dialog` says another; `pencere.has("ui.dialog.guard")`).
 - **An element carries folders**: `carry({ files = { { name = "photos", folder = true } } })` (`pencere.has("element.carry_folders")`), and `delivering` has the `entry` the drag carried at that number.

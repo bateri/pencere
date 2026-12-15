@@ -1533,6 +1533,9 @@ fn style_out(
             wit::TextTruncate::Ellipsis => Truncate::Ellipsis,
             wit::TextTruncate::Fade => Truncate::Fade,
         },
+        fade: style
+            .fade
+            .filter(|points| points.is_finite() && *points > 0.0),
     })
 }
 
@@ -3720,6 +3723,7 @@ mod tests {
                 align: None,
             },
             truncate: wit::TextTruncate::None,
+            fade: None,
         }
     }
 

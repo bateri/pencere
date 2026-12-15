@@ -122,6 +122,21 @@ fn a_text_of_many_looks_that_does_not_wrap_is_one_line_cut_to_fit_where_it_may_b
 }
 
 #[test]
+fn a_text_of_many_looks_thins_out_as_far_in_as_the_page_says() {
+    let laid = lay(
+        div().child(div().w(50.0).child(paragraph().truncate_fade_by(14.0))),
+        200.0,
+        200.0,
+    );
+    let list = laid.paint(&mut Fixed);
+    assert!(!runs(&list).is_empty());
+    for run in runs(&list) {
+        let fade = run.clip.fade.expect("the soft edge");
+        assert_eq!(fade.widths, [0.0, 0.0, 14.0, 0.0]);
+    }
+}
+
+#[test]
 fn a_text_of_many_looks_that_may_thin_out_is_whole_and_its_parts_fade_at_the_end_of_the_box() {
     // The same 50 pixels: the whole text is drawn, with no "…", cut at the box where it fades over
     // two of its letters' widths (20); one that fits has no soft edge.

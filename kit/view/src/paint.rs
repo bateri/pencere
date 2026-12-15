@@ -472,7 +472,15 @@ fn paint_rich(list: &mut DrawList, node: &Node, rich: &Rich, grounds: &[Color]) 
             let past = rich.lines.iter().any(|line| line.width > room.w + 1.0);
             let cut = node.clip.intersect(node.rect);
             if past && !rich.base.wrap {
-                cut.faded(room, [0.0, 0.0, text_fade(&rich.base.font, room.w), 0.0])
+                cut.faded(
+                    room,
+                    [
+                        0.0,
+                        0.0,
+                        text_fade(&rich.base.font, rich.base.fade, room.w),
+                        0.0,
+                    ],
+                )
             } else {
                 cut
             }
@@ -670,7 +678,10 @@ fn place_text(node: &Node, line: &TextLine, measure: &mut dyn Measure) -> Vec<Ru
     let clip = if line.truncate.cuts() {
         let clip = node.clip.intersect(node.rect);
         if fading {
-            clip.faded(room, [0.0, 0.0, text_fade(&line.font, box_width), 0.0])
+            clip.faded(
+                room,
+                [0.0, 0.0, text_fade(&line.font, line.fade, box_width), 0.0],
+            )
         } else {
             clip
         }
@@ -704,10 +715,10 @@ fn place_text(node: &Node, line: &TextLine, measure: &mut dyn Measure) -> Vec<Ru
         .collect()
 }
 
-/// How far from the end of its box a line of text that thins out is there in full: two of its
-/// letters' widths of its size, and no more than the box is wide.
-fn text_fade(font: &Font, room: f32) -> f32 {
-    (font.size * 2.0).min(room.max(0.0))
+/// How far from the end of its box a line of text that thins out is there in full: what the page
+/// says (`fade`, pixels) or two of its letters' widths of its size, and no more than the box is wide.
+fn text_fade(font: &Font, fade: Option<f32>, room: f32) -> f32 {
+    fade.unwrap_or(font.size * 2.0).min(room.max(0.0))
 }
 
 /// The longest start of `text` that fits `budget` pixels with a "…" after it; `None` when not

@@ -1335,6 +1335,16 @@ impl Element {
         self.set(|s| s.truncate = Truncate::Fade)
     }
 
+    /// [`Element::truncate_fade`] that thins out `points` in from the end of the box (two of its
+    /// letters' widths where it does not say): a number that is not above nothing is not said.
+    #[must_use]
+    pub fn truncate_fade_by(self, points: f32) -> Self {
+        self.set(|s| {
+            s.truncate = Truncate::Fade;
+            s.fade = (points.is_finite() && points > 0.0).then_some(points);
+        })
+    }
+
     /// The page of the file an image shows, from 1: a PDF has as many as it says, and the first is
     /// the one shown where this is not said. Has no effect on anything but an image.
     #[must_use]

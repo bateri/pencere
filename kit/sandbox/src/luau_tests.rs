@@ -2486,6 +2486,59 @@ fn a_flag_is_on_when_called_with_nothing_and_what_it_is_told_otherwise() {
     assert_eq!(forms(13).map(|n| n.style.text.strike), said, "strike");
 }
 
+/// A text that thins out says how far in from the end of its box it is whole, in points, and a kit that
+/// can says so (`pencere.has`); what is not above nothing is the page's mistake.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
+fn a_text_that_thins_out_says_how_far_in_it_is_whole() {
+    let update = first(
+        r##"return { render = function()
+            return pencere.div()
+                :child(pencere.text("a"):truncate("fade"))
+                :child(pencere.text("b"):truncate("fade", 22))
+                :child(pencere.text("c"):truncate("fade", 22):truncate(true))
+                :child(pencere.text("d"):truncate("fade", nil))
+                :child(pencere.text("e"):truncate("fade", 22):truncate("fade"))
+                :child(pencere.text(tostring(pencere.has("text.truncate_fade_width"))))
+        end }"##,
+        ModuleLimits::default(),
+    );
+    assert_eq!(update.closed, None, "{:?}", update.closed);
+    let root = update.frame.expect("a page").root;
+    let nodes = root.fold();
+    let fade = |at: usize| (nodes[at].style.truncate, nodes[at].style.fade);
+    use pencere_view::Truncate;
+    assert_eq!(fade(1), (Truncate::Fade, None), "two letters' widths");
+    assert_eq!(fade(2), (Truncate::Fade, Some(22.0)));
+    assert_eq!(
+        fade(3),
+        (Truncate::Ellipsis, None),
+        "an ellipsis has no fade"
+    );
+    assert_eq!(fade(4), (Truncate::Fade, None));
+    assert_eq!(
+        fade(5),
+        (Truncate::Fade, None),
+        "said again, it is as it says now"
+    );
+    assert_eq!(words(&root).last().unwrap(), "true");
+    for bad in ["0", "-3", "\"far\"", "1 / 0"] {
+        let update = first(
+            &format!(
+                r##"return {{ render = function()
+                    return pencere.div():child(pencere.text("a"):truncate("fade", {bad}))
+                end }}"##
+            ),
+            ModuleLimits::default(),
+        );
+        assert!(
+            update.closed.is_some() || update.frame.is_none(),
+            "{bad} is the page's mistake: {:?}",
+            update.closed
+        );
+    }
+}
+
 /// A flag that is off takes back only what it said itself, whatever else was said of the element
 /// and in whichever order; a part of a text says what it is told too.
 #[test]

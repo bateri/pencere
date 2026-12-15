@@ -108,7 +108,7 @@ A host asks a page to **show** something (a screen reader moved to a row that is
 - `"text_field.<option>"` for each option of `text_field` that came after the first kit (`rows`);
 - `"layout.<behaviour>"` for a change in how boxes are laid out that the sizes of a page depend on (`"layout.border_box"`: a border takes room in a box, as [the box](layout.md#the-box-of-an-element) says; `"layout.replaced_content_box"`: the room of a browser is its content box and an editor cuts at its padding box and starts its text past the element's padding; `"layout.field_font"`: a host's text field is set in the text of its element, [as the field says](elements.md#the-font-of-its-words); `"layout.grow_bare"`: `grow()` with nothing is `grow(1)`, [as the builders say](elements.md#the-builders); `"layout.list_content_width"`: a long list [as wide as its widest row](layout.md#making-a-list));
 - `"editor.<option>"` for an option or an ability of the editor that came after the first kit (`zone_rows`: a zone that is `rows` rows tall, and the row's height in `scroll_extent`; `fade`: a line that goes past the text thins out at its edge);
-- `"text.<option>"` for a way a text is set that came after the first kit (`truncate_fade`: `truncate("fade")`);
+- `"text.<option>"` for a way a text is set that came after the first kit (`truncate_fade`: `truncate("fade")`, and `truncate_fade_width`: its `points`);
 - `"event.reveal"`;
 - `"event.command"` (a command done on an element);
 - `"event.key_base"` (a key event says the character the key types alone, `base`, and keys that name shift or alt are read by it);

@@ -54,6 +54,9 @@ pub(crate) struct TextLine {
     pub color: Color,
     pub align: Align,
     pub truncate: Truncate,
+    /// How far in from the end of the box a line that thins out is whole, pixels; two letters'
+    /// widths where it is not said.
+    pub fade: Option<f32>,
     pub wrap: bool,
     pub underline: bool,
     pub strike: bool,
@@ -1361,6 +1364,7 @@ fn build(
                     color,
                     align: text.align.unwrap_or(Align::Start),
                     truncate: style.truncate,
+                    fade: style.fade.map(|points| points * scale),
                     wrap: style.wrap,
                     underline: text.underline.unwrap_or(false),
                     strike: text.strike.unwrap_or(false),
@@ -1375,6 +1379,7 @@ fn build(
                 color,
                 align: text.align.unwrap_or(Align::Start),
                 truncate: style.truncate,
+                fade: style.fade.map(|points| points * scale),
                 wrap: style.wrap,
                 underline: text.underline.unwrap_or(false),
                 strike: text.strike.unwrap_or(false),

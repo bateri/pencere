@@ -677,6 +677,8 @@ void read_style(lua_State* L, int s, pencere_view_types_style_t& out, Arenas& ar
                                                  : PENCERE_VIEW_TYPES_TEXT_TRUNCATE_NONE;
     }
     lua_pop(L, 1);
+    // How far in from the end of the box a line that thins out is whole, points; none where it is not said.
+    out.fade = optional_number(L, s, "fade");
 }
 
 // --- The tree --------------------------------------------------------------------------------
