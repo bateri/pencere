@@ -2892,6 +2892,56 @@ fn a_folder_that_is_let_go_of_takes_its_files_with_it_and_answers_what_waits() {
 }
 
 #[test]
+fn a_read_and_a_stage_that_are_out_for_a_file_let_go_of_are_answered_at_once() {
+    let mut rig = up_with_files_and_a_stage();
+    rig.host.offer_folder_read(true);
+    let folder = folder_given(&mut rig);
+    let id = rig.json("open-file", &json!({"handle": folder, "path": "a"}));
+    rig.take();
+    rig.host.folder_opened(id, Ok(Some(9)));
+    let file = answered(&mut rig, "opened-file", id)["handle"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let read = rig.json("read", &json!({"handle": file, "offset": 0, "length": 4}));
+    let staging = rig.json("stage", &json!({"handle": file, "offset": 0}));
+    let (_, acted) = rig.take();
+    let transfer = acted.iter().find_map(|a| match a {
+        Action::StageFile { stage, .. } => Some(*stage),
+        _ => None,
+    });
+    assert_eq!(transfer, Some(staging), "{acted:?}");
+    // The program lets go of the folder: what waits on its file does not wait for ever.
+    rig.json("forget", &json!({"handle": folder}));
+    let (told, acted) = rig.take();
+    let data = told
+        .iter()
+        .find(|m| m.kind == "data" && m.re() == Some(read))
+        .unwrap_or_else(|| panic!("{told:?}"));
+    assert_eq!(data.error_code(), Some("handle"));
+    let staged = told
+        .iter()
+        .find(|m| m.kind == "staged" && m.re() == Some(staging))
+        .unwrap_or_else(|| panic!("{told:?}"));
+    assert!(staged.payload.contains("cancelled"), "{}", staged.payload);
+    assert!(
+        acted
+            .iter()
+            .any(|a| matches!(a, Action::Unstage { transfer } if *transfer == staging)),
+        "{acted:?}"
+    );
+    assert!(
+        acted
+            .iter()
+            .any(|a| matches!(a, Action::LetGo { handles } if handles.contains(&file))),
+        "{acted:?}"
+    );
+    // The terminal answering the read late is nothing.
+    rig.host.file_read(read, Ok(vec![1, 2, 3, 4]));
+    assert!(rig.take().0.is_empty());
+}
+
+#[test]
 fn what_the_view_held_for_reading_is_let_go_when_the_view_ends() {
     let mut rig = up_reading();
     let folder = folder_given(&mut rig);

@@ -426,11 +426,32 @@ impl<S: Store, E: Entropy> Session<S, E> {
             }
             !wanted
         });
+        let mut reads: Vec<u32> = Vec::new();
+        files.reads.retain(|(id, _, handle)| {
+            let wanted = gone.contains(handle);
+            if wanted {
+                reads.push(*id);
+            }
+            !wanted
+        });
         for id in lists {
             self.listed(id, Err("handle"));
         }
         for id in opens {
             self.opened(id, Err("handle"));
+        }
+        for id in reads {
+            self.data(id, Err("handle"));
+        }
+        // A `stage` that is out for a file let go of is taken back, as the program would take it back
+        // itself, and told `cancelled`.
+        for each in &gone {
+            while self
+                .files()
+                .is_some_and(|files| files.transfers.iter().any(|t| t.handle == *each))
+            {
+                self.cancel_transfer_of(each);
+            }
         }
         self.actions.push(Action::LetGo { handles: gone });
     }

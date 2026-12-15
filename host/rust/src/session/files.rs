@@ -263,8 +263,8 @@ pub(super) struct Files {
     pub(super) makes: Vec<Making>,
     /// The folders the person gave, and the lists and opens of them that are out (§8.14).
     pub(super) reading: super::reading::Readings,
-    /// The `read`s out, by id, with the length each asked for.
-    reads: Vec<(u32, u64)>,
+    /// The `read`s out, by id, with the length each asked for and the handle it is of.
+    pub(super) reads: Vec<(u32, u64, String)>,
     /// The `write`s whose result the terminal has not given, by id, with their handle and
     /// whether each is the last of its file.
     pub(super) writes: Vec<(u32, String, bool)>,
@@ -803,7 +803,9 @@ impl<S: Store, E: Entropy> Session<S, E> {
         }
         let carried = self.carried(&read.handle);
         if let Some(files) = self.files_mut() {
-            files.reads.push((message.id, read.length));
+            files
+                .reads
+                .push((message.id, read.length, read.handle.clone()));
         }
         self.actions.push(Action::ReadFile {
             read: message.id,
@@ -822,11 +824,11 @@ impl<S: Store, E: Entropy> Session<S, E> {
             self.ignored();
             return;
         };
-        let Some(index) = files.reads.iter().position(|(id, _)| *id == read) else {
+        let Some(index) = files.reads.iter().position(|(id, ..)| *id == read) else {
             self.ignored();
             return;
         };
-        let (_, asked) = files.reads.remove(index);
+        let (_, asked, _) = files.reads.remove(index);
         match result {
             Ok(mut bytes) => {
                 bytes.truncate(usize::try_from(asked).unwrap_or(usize::MAX));
@@ -839,7 +841,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
     /// Writes the `data` that answers the `read` `re`: the bytes in base64, or an empty payload
     /// and the code. It is what the view brings the program and is held, and dropped at a signal
     /// character, as the view's words are (§4.8).
-    fn data(&mut self, re: u32, result: Result<&[u8], &str>) {
+    pub(super) fn data(&mut self, re: u32, result: Result<&[u8], &str>) {
         match result {
             Ok(bytes) => {
                 let payload = base64::encode(bytes);
