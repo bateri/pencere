@@ -9228,7 +9228,7 @@ fn a_list_that_moves_has_a_row_added_come_in_and_the_others_slide_and_one_taken_
     page.click("drop")?;
     page.step()?;
     assert!(page.bounds("files/row/n1").is_none());
-    assert_eq!(going(&mut page) >= 1, true, "the row that went is drawn");
+    assert!(going(&mut page) >= 1, "the row that went is drawn");
     page.advance(0.12)?;
     assert!(going(&mut page) >= 1);
     page.advance(0.6)?;
@@ -9334,7 +9334,7 @@ fn a_progress_that_says_motion_has_its_fill_follow_its_value_and_one_that_does_n
     page.step()?;
     let first = bounds_of(&page, "up/fill").w;
     assert!(
-        first >= 40.0 && first < 80.0,
+        (40.0..80.0).contains(&first),
         "it starts where it was: {first}"
     );
     page.advance(0.1)?;
@@ -9469,5 +9469,69 @@ fn a_long_list_that_moves_has_a_row_taken_go_out_and_the_rest_slide_and_scrollin
             "nothing comes in for scrolling: {faint:?}"
         );
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_dialog_that_goes_is_not_read_to_a_screen_reader_nor_kept_from_the_keyboard()
+-> Result<(), Error> {
+    let mut page = open(DIALOG)?;
+    page.click("open")?;
+    page.advance(0.6)?;
+    assert!(page.reading().text().contains("alertdialog"));
+    page.press("enter")?;
+    page.step()?;
+    assert!(going(&mut page) >= 2, "it is drawn while it goes");
+    let text = page.reading().text();
+    assert!(
+        !text.contains("dialog") && !text.contains("Don't Save"),
+        "a screen reader is not told of what is going: {text}"
+    );
+    assert_eq!(
+        keys_at(&page),
+        "keys at open in page",
+        "the keyboard is back"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_dialog_opened_again_while_the_last_goes_is_the_one_there_is() -> Result<(), Error> {
+    let mut page = open(DIALOG)?;
+    page.click("open")?;
+    page.advance(0.6)?;
+    page.press("enter")?;
+    page.step()?;
+    page.advance(0.05)?;
+    assert!(going(&mut page) >= 2, "the last is still going");
+    page.click("open")?;
+    page.step()?;
+    assert!(
+        page.bounds("unsaved/card").is_some(),
+        "the new card is on the page"
+    );
+    let text = page.reading().text();
+    assert_eq!(
+        text.matches("alertdialog").count(),
+        1,
+        "one dialog is read: {text}"
+    );
+    assert_eq!(keys_at(&page), "keys at unsaved/action/save in page");
+    page.advance(0.6)?;
+    assert_eq!(going(&mut page), 0, "nothing of the first is left");
+    assert!(page.says("Don't Save"), "the new one stays");
+    page.press("enter")?;
+    page.step()?;
+    assert_eq!(
+        log(&page),
+        [
+            "open press",
+            "unsaved answer key=save",
+            "open press",
+            "unsaved answer key=save"
+        ]
+    );
     Ok(())
 }
