@@ -432,7 +432,14 @@ impl<S: Store, E: Entropy> Session<S, E> {
                         finish: id,
                         asked: false,
                     };
-                    folder.left.clone_from(&finish.left);
+                    // What the terminal says of what was left out is by the rule of §8.12: a path it
+                    // accepts and a reason of one word.
+                    folder.left = finish
+                        .left
+                        .iter()
+                        .filter(|left| super::reading::left_is_sound(left))
+                        .cloned()
+                        .collect();
                 }
                 self.pump_folder(&finish.handle);
             }

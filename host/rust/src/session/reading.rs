@@ -21,13 +21,13 @@ use crate::message::{self, Forget, List, Open};
 use crate::token::Entropy;
 
 /// How many files of one folder are open at once (§8.14): the program reads one and lets it go, so a
-/// ninth `open` before that is `busy`.
+/// seventeenth `open-file` before that is `busy`.
 pub const MAX_OPEN_FILES: usize = 16;
 
 /// How many `open`s of the view may be out, unanswered, at once.
 pub const MAX_PENDING_OPENS: usize = 64;
 
-/// What a host says of a `list` or an `open` it could not answer: the code the program is told.
+/// What a host says of a `list` or an `open-file` it could not answer: the code the program is told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadError {
     /// The folder or the file is not what it was: it is gone, or it changed under the walk.
@@ -41,7 +41,7 @@ pub enum ReadError {
 }
 
 impl ReadError {
-    /// The code the program is told (`code` of a `listed` or an `opened`).
+    /// The code the program is told (`code` of a `listed` or an `opened-file`).
     #[must_use]
     pub fn code(self) -> &'static str {
         match self {
@@ -74,6 +74,38 @@ pub(super) struct Reading {
     opened: HashSet<String>,
     /// Whether the last page said the end: another `list` is answered with the end again.
     ended: bool,
+    /// What pages before the last had that the rule refused (a kind it does not know, a link's
+    /// target it does not take): said with the last page, as the folder's own `left` is.
+    dropped: Vec<Left>,
+}
+
+impl Reading {
+    /// What a page says of what the folder left out: nothing before the last page, and with it what
+    /// the host said, what the pages before it left out by the rule, and what this one did (at most
+    /// [`MAX_LEFT`] in all).
+    fn left_with(&mut self, said: Vec<Left>, dropped: Vec<Left>, end: bool) -> Vec<Left> {
+        self.dropped.extend(dropped);
+        self.dropped.truncate(MAX_LEFT);
+        if !end {
+            return Vec::new();
+        }
+        let mut left = said;
+        left.extend(std::mem::take(&mut self.dropped));
+        left.truncate(MAX_LEFT);
+        left
+    }
+}
+
+/// An entry the folder left out that the terminal may say: the path of the rule of §8.12 (or none,
+/// for the folder's own entries that could not be listed), and a reason of one word.
+pub(super) fn left_is_sound(left: &Left) -> bool {
+    (left.path.is_empty() || tree::parts(&left.path).is_some())
+        && !left.reason.is_empty()
+        && left.reason.len() <= 32
+        && left
+            .reason
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
 /// A `list` the host has not answered.
@@ -82,7 +114,7 @@ pub(super) struct Listing {
     folder: String,
 }
 
-/// An `open` the host has not answered.
+/// An `open-file` the host has not answered.
 pub(super) struct Opening {
     id: u32,
     folder: String,
@@ -105,6 +137,8 @@ impl Readings {
             out.push(folder.clone());
             out.extend(reading.opened.iter().cloned());
         }
+        // A file the embedder was asked to open and has not answered for is the embedder's already.
+        out.extend(self.opens.iter().map(|open| open.file.clone()));
         out
     }
 }
@@ -112,7 +146,7 @@ impl Readings {
 impl<S: Store, E: Entropy> Session<S, E> {
     /// Sets whether the host makes a handle of a folder the person gave, for the program to list and
     /// open (`folder-read`, §8.14), which it does not unless told: one that does lists `folder-read`
-    /// in the `features` of its `welcome`s from now on, and a `list`, an `open` or a `forget` that
+    /// in the `features` of its `welcome`s from now on, and a `list`, an `open-file` or a `forget` that
     /// comes without it is ignored.
     pub fn offer_folder_read(&mut self, offer: bool) {
         self.folder_read = offer;
@@ -203,7 +237,9 @@ impl<S: Store, E: Entropy> Session<S, E> {
     /// none. A page that breaks the rules (an entry whose path the rule of §8.12 refuses, a link
     /// without a target, more bytes than the budget) is an `io` of the host, not a page: the entries
     /// that are not entries are dropped, and a page that is still too long is refused. A result for
-    /// a list that is not out (the folder was forgotten, the view ended) is ignored.
+    /// a list that is not out (the folder was forgotten, the view ended) is ignored. What the rule
+    /// refuses of a page is left out and said with the last page (`left`), and a page that is not
+    /// the last and has none left is an `io`.
     pub fn folder_listed(&mut self, list: u32, result: Result<FolderPage, ReadError>) {
         let Some(files) = self.files_mut() else {
             self.ignored();
@@ -215,21 +251,38 @@ impl<S: Store, E: Entropy> Session<S, E> {
         };
         let pending = files.reading.lists.remove(index);
         let mut finished = false;
-        let answer = result.map_err(ReadError::code).and_then(|page| {
-            let entries: Vec<Listed> = page.entries.into_iter().filter_map(sound).collect();
-            let left: Vec<Left> = page
-                .left
-                .into_iter()
-                .filter(|left| left.path.is_empty() || tree::parts(&left.path).is_some())
-                .take(MAX_LEFT)
-                .collect();
-            let payload = message::listed(&entries, page.end, &left);
-            if payload.len() > MAX_LISTED_BYTES {
-                return Err("io");
+        let answer = match result.map_err(ReadError::code) {
+            Err(code) => Err(code),
+            Ok(page) => {
+                let mut entries: Vec<Listed> = Vec::with_capacity(page.entries.len());
+                let mut dropped: Vec<Left> = Vec::new();
+                for entry in page.entries {
+                    match sound(entry) {
+                        Ok(entry) => entries.push(entry),
+                        Err(Some(left)) => dropped.push(left),
+                        Err(None) => {}
+                    }
+                }
+                // A page that is not the last has an entry: the host that has none to give says `io`.
+                if entries.is_empty() && !page.end {
+                    Err("io")
+                } else {
+                    let said: Vec<Left> = page.left.into_iter().filter(left_is_sound).collect();
+                    let left = self
+                        .files_mut()
+                        .and_then(|files| files.reading.folders.get_mut(&pending.folder))
+                        .map(|reading| reading.left_with(said, dropped, page.end))
+                        .unwrap_or_default();
+                    let payload = message::listed(&entries, page.end, &left);
+                    if payload.len() > MAX_LISTED_BYTES {
+                        Err("io")
+                    } else {
+                        finished = page.end;
+                        Ok(payload)
+                    }
+                }
             }
-            finished = page.end;
-            Ok(payload)
-        });
+        };
         if let Some(reading) = self
             .files_mut()
             .and_then(|files| files.reading.folders.get_mut(&pending.folder))
@@ -306,7 +359,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
         Ok(parts.into_iter().map(str::to_owned).collect())
     }
 
-    /// What came of the [`Action::OpenInFolder`] whose `open` this is: the file is open, with its
+    /// What came of the [`Action::OpenInFolder`] whose `open-file` this is: the file is open, with its
     /// length where the host knows it (not of a file that is still being written: a `read` of it
     /// past its end then answers with no bytes), or why it is not. A result for an open that is not
     /// out is ignored.
@@ -373,7 +426,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
     }
 
     /// The program lets go of `handle`: a folder it listed (and the files it opened of it), a file it
-    /// opened, or a file the person gave. A `list` or an `open` of it that is out is answered
+    /// opened, or a file the person gave. A `list` or an `open-file` of it that is out is answered
     /// `handle`; the host is told to let go of what it holds ([`Action::LetGo`]).
     fn let_go(&mut self, handle: &str) {
         let Some(files) = self.files_mut() else {
@@ -419,13 +472,18 @@ impl<S: Store, E: Entropy> Session<S, E> {
             !wanted
         });
         let mut opens: Vec<u32> = Vec::new();
+        let mut unopened: Vec<String> = Vec::new();
         files.reading.opens.retain(|o| {
             let wanted = gone.contains(&o.folder);
             if wanted {
                 opens.push(o.id);
+                unopened.push(o.file.clone());
             }
             !wanted
         });
+        // The file the embedder was asked to open and may have opened is let go of too: the answer
+        // that would have named it is ignored from now on.
+        gone.extend(unopened);
         let mut reads: Vec<u32> = Vec::new();
         files.reads.retain(|(id, _, handle)| {
             let wanted = gone.contains(handle);
@@ -458,17 +516,29 @@ impl<S: Store, E: Entropy> Session<S, E> {
 }
 
 /// An entry of a page that the rule of §8.12 accepts as one: its path, a kind it knows, a size only
-/// for a file and a target only (and always) for a link.
-fn sound(entry: Listed) -> Option<Listed> {
-    tree::parts(&entry.path)?;
-    let kind = Kind::of(&entry.kind)?;
+/// for a file and a target only (and always) for a link. One it does not accept is left out, said
+/// with its path when the path is one the rule takes (`special` for a kind it does not know, `name`
+/// for a link's target it does not take); an entry whose own path breaks the rule cannot be said.
+fn sound(entry: Listed) -> Result<Listed, Option<Left>> {
+    if tree::parts(&entry.path).is_none() {
+        return Err(None);
+    }
+    let left = |reason: &str| {
+        Err(Some(Left {
+            path: entry.path.clone(),
+            reason: reason.to_owned(),
+        }))
+    };
+    let Some(kind) = Kind::of(&entry.kind) else {
+        return left("special");
+    };
     let size = (kind == Kind::File).then_some(entry.size).flatten();
-    let target = match (kind, entry.target) {
-        (Kind::Link, Some(target)) if tree::is_target(&target) => Some(target),
-        (Kind::Link, _) => return None,
+    let target = match (kind, entry.target.as_deref()) {
+        (Kind::Link, Some(target)) if tree::is_target(target) => entry.target.clone(),
+        (Kind::Link, _) => return left("name"),
         _ => None,
     };
-    Some(Listed {
+    Ok(Listed {
         path: entry.path,
         kind: entry.kind,
         size,

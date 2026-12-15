@@ -2698,6 +2698,70 @@ fn what_a_host_lists_that_is_no_entry_is_dropped_and_a_page_too_long_is_refused(
 }
 
 #[test]
+fn what_a_page_leaves_out_by_the_rule_is_said_with_the_last_and_a_page_with_no_entry_is_refused() {
+    let mut rig = up_reading();
+    let folder = folder_given(&mut rig);
+    let id = rig.json("list", &json!({"handle": folder}));
+    rig.take();
+    rig.host.folder_listed(
+        id,
+        Ok(FolderPage {
+            entries: vec![
+                entry("../up", "file", Some(1), None),
+                entry("link", "link", None, None),
+                entry("odd", "socket", None, None),
+                entry("ok", "file", Some(2), None),
+            ],
+            end: false,
+            left: vec![],
+        }),
+    );
+    // Nothing is said of what was left out before the last page.
+    assert_eq!(
+        answered(&mut rig, "listed", id),
+        json!({"entries": [{"path": "ok", "kind": "file", "size": 2}]})
+    );
+    // A page that has no entry of the rule's and is not the last is not a page.
+    let id = rig.json("list", &json!({"handle": folder}));
+    rig.take();
+    rig.host.folder_listed(
+        id,
+        Ok(FolderPage {
+            entries: vec![entry("../up", "file", Some(1), None)],
+            end: false,
+            left: vec![],
+        }),
+    );
+    assert_eq!(answered(&mut rig, "listed", id), json!({"code": "io"}));
+    // The last page says it all: what the host said and what the pages left out, each by its path.
+    let id = rig.json("list", &json!({"handle": folder}));
+    rig.take();
+    rig.host.folder_listed(
+        id,
+        Ok(FolderPage {
+            entries: vec![entry("last", "file", Some(3), None)],
+            end: true,
+            left: vec![message::Left {
+                path: "secret".into(),
+                reason: "unreadable".into(),
+            }],
+        }),
+    );
+    assert_eq!(
+        answered(&mut rig, "listed", id),
+        json!({
+            "entries": [{"path": "last", "kind": "file", "size": 3}],
+            "end": true,
+            "left": [
+                {"path": "secret", "reason": "unreadable"},
+                {"path": "link", "reason": "name"},
+                {"path": "odd", "reason": "special"},
+            ],
+        })
+    );
+}
+
+#[test]
 fn only_a_folder_the_person_gave_is_listed() {
     let mut rig = up_reading();
     let file = rig
@@ -2858,7 +2922,14 @@ fn a_folder_that_is_let_go_of_takes_its_files_with_it_and_answers_what_waits() {
         .to_owned();
     let waiting = rig.json("list", &json!({"handle": folder}));
     let opening = rig.json("open-file", &json!({"handle": folder, "path": "b"}));
-    rig.take();
+    let (_, acted) = rig.take();
+    let unopened = acted
+        .iter()
+        .find_map(|action| match action {
+            Action::OpenInFolder { file, .. } => Some(file.clone()),
+            _ => None,
+        })
+        .expect("an open the host was asked for");
     rig.json("forget", &json!({"handle": folder}));
     let (told, acted) = rig.take();
     let kinds: Vec<_> = told.iter().map(|m| (m.kind.as_str(), m.re())).collect();
@@ -2869,7 +2940,9 @@ fn a_folder_that_is_let_go_of_takes_its_files_with_it_and_answers_what_waits() {
     };
     let mut handles = handles.clone();
     handles.sort();
-    let mut expected = vec![folder.clone(), file.clone()];
+    // The file the host was asked to open and has not answered for is let go of with the rest: the
+    // answer that would have named it is nothing.
+    let mut expected = vec![folder.clone(), file.clone(), unopened];
     expected.sort();
     assert_eq!(handles, expected);
     // The host answering late is nothing, and the handles are nothing.
@@ -2966,6 +3039,8 @@ fn what_the_program_could_not_send_is_told_to_the_host_with_the_finish() {
             {"path": "../x", "reason": "name"},
             "not an entry",
             {"path": "sock", "reason": "special"},
+            {"path": "ok", "reason": "two words"},
+            {"path": "ok2", "reason": "\u{1b}[31m"},
         ]}),
     );
     let (_, acted) = rig.take();
@@ -2973,7 +3048,8 @@ fn what_the_program_could_not_send_is_told_to_the_host_with_the_finish() {
         panic!("{acted:?}");
     };
     assert_eq!(*finish, id);
-    // The entries that are not entries are dropped; whether a path is one is for those who read it.
+    // What is not an entry is dropped, and so is one whose path the rule of Section 8.12 refuses or
+    // whose reason is not one word: the host says nothing the terminal would have to draw as it is.
     let paths: Vec<_> = left.iter().map(|l| l.path.as_str()).collect();
-    assert_eq!(paths, ["secret/key", "../x", "sock"]);
+    assert_eq!(paths, ["secret/key", "sock"]);
 }

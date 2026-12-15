@@ -39,7 +39,7 @@ pub const FEATURE_STAGE: &str = "stage";
 pub const FEATURE_FOLDER_WRITE: &str = "folder-write";
 
 /// A feature a host may list in its `welcome`: it makes a handle of a folder the person gave the view
-/// and lets the program list it and open its files, with `list` and `open` (specification §8.14).
+/// and lets the program list it and open its files, with `list` and `open-file` (specification §8.14).
 pub const FEATURE_FOLDER_READ: &str = "folder-read";
 
 /// A feature a host may list in its `welcome`: it proves its own route to the program's machine with

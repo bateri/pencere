@@ -340,6 +340,9 @@ pub struct ViewControl {
     bound: Arc<Mutex<Option<(u64, Outbox)>>>,
     /// The `host` of the last `welcome` the bound `serve` acted on.
     host: Arc<Mutex<Option<Host>>>,
+    /// The folders a walk of the terminal's listing began on, which is not begun again
+    /// ([`ViewControl::receive_folder`]).
+    pub(crate) walked: Arc<Mutex<Vec<String>>>,
 }
 
 /// The numbers the loops a control is tied to are told apart by.
@@ -386,6 +389,10 @@ impl ViewControl {
     /// one that takes it later is the one that has it.
     pub(crate) fn bind(&self, outbox: Outbox) -> Bound {
         let generation = GENERATIONS.fetch_add(1, Ordering::SeqCst);
+        // The handles of the view before are nothing to the one that begins.
+        if let Ok(mut walked) = self.walked.lock() {
+            walked.clear();
+        }
         if let Ok(mut slot) = self.bound.lock() {
             *slot = Some((generation, outbox));
         }

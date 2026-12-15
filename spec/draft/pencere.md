@@ -1770,7 +1770,8 @@ bytes where the host knows it, and for a link its `target`. The last page has `e
   The same entry is listed once.
 - Every `path` is a path by the rule of Section 8.12 (parts joined with `/`, none empty, `.` or `..`, at most
   1024 bytes in all), and every `target` is a target by the same section's rule (1 to 4096 bytes, no
-  control character): what the host cannot say by the rule is not listed, and is left out (below).
+  NUL): what the host cannot say by the rule is not listed, and is left out (below), said by its `path`
+  where the path is one by the rule; an entry whose own path breaks it cannot be said.
 - A link is a link: the host lists it with the target the link has, and follows it nowhere. A program that
   makes the tree makes the link as the link it is (Section 8.12), and never reads a file through it.
 - `size` is the length of the file when the host listed it. A host that does not know it (the folder is
@@ -1829,8 +1830,9 @@ reads one and lets it go, and asks again) and `io`.
 **Letting go: `forget`.** The program sends a `forget` with a handle of a file or a folder the person gave, or
 of a file it opened of a folder. It is not answered. The host lets go of what it holds for it: for a folder,
 the folder and every file the program opened of it; and a `list`, an `open-file` or a `read` for what it let
-go of is answered `handle` from then on, and one that was out is answered so at once, not left waiting. A
-program forgets a file when it has read it and a folder when it has what it wants of it, so that a
+go of is answered `handle` from then on, and one that was out is answered so at once, not left waiting
+(a `stage` of a file it let go of that is out is taken back, as the program may take it back itself, and is
+answered `cancelled`). A program forgets a file when it has read it and a folder when it has what it wants of it, so that a
 host that keeps a folder open or a file of it does not keep it for as long as the view runs; the host lets go
 of all of them when the view ends (Section 10.2), and a handle is nothing in a view that is opened again
 (Section 10.7). A `forget` of a handle the host does not hold, and one that is not a handle, is ignored.

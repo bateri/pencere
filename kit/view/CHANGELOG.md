@@ -6,6 +6,10 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 
 ## [Unreleased]
 
+### Changed
+
+- **Source-breaking for a program that builds or matches these field by field** (`Event`, `FileEntry`, `FileSource` and `Panel` are not `non_exhaustive`): `FileEntry` has `handle`, `mark` and `token`, `Event::Files` has `moving`, and `Event::Delivering` has `drag` and `pane`. Add the fields or `..`.
+
 ### Added
 
 - **A folder the person gave may have a `handle`** (`FileEntry::handle`, the page's `files` entry): the program lists the folder by it and opens the files in it (specification §8.14). A page that is given none does not offer the folder to its program.

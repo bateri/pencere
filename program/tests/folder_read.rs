@@ -463,6 +463,81 @@ fn a_file_the_terminal_cannot_open_and_what_it_says_it_left_out_are_left_out_and
 }
 
 #[test]
+fn a_folder_whose_walk_was_given_up_is_not_walked_again_by_its_handle() {
+    let source = Scratch::new("again-source");
+    let place = Scratch::new("again-place");
+    a_tree(&source.0);
+    let control = ViewControl::new();
+    let mut conversation = Conversation::new(Options::new().control(control.clone()));
+    let mut terminal = Terminal::over(&source.0);
+    let (first_to, second_to) = (place.0.join("first"), place.0.join("second"));
+    let receiver = std::thread::spawn(move || {
+        let mut calls = 0;
+        let first = control.receive_folder(FOLDER, &first_to, None, |_| {
+            calls += 1;
+            calls < 6
+        });
+        let second = control.receive_folder(FOLDER, &second_to, None, |_| true);
+        (first, second)
+    });
+    let until = Instant::now() + WITHIN;
+    while !receiver.is_finished() {
+        assert!(Instant::now() < until, "the receiving does not end");
+        if let Some(said) = conversation.receive(Duration::from_millis(20)) {
+            terminal.hear(said);
+        }
+    }
+    let (first, second) = receiver.join().expect("no panic");
+    assert!(matches!(first, Err(FileError::Ended)), "{first:?}");
+    // The terminal's listing goes on from where it was: a tree from the rest of it would be a tree
+    // with its first pages missing, so the second is refused and nothing is made.
+    assert!(
+        matches!(&second, Err(FileError::Refused(code)) if code == "handle"),
+        "{second:?}"
+    );
+    assert!(!place.0.join("second").exists());
+    nothing_left_beside(&place.0.join("second"));
+}
+
+#[test]
+fn a_name_that_is_taken_in_the_tree_or_too_long_for_its_part_is_left_out_and_the_rest_lands() {
+    let source = Scratch::new("taken-source");
+    let place = Scratch::new("taken-place");
+    fs::write(source.0.join("fine"), b"first").unwrap();
+    let long = "n".repeat(250);
+    fs::write(source.0.join(&long), b"long").unwrap();
+    let mut terminal = Terminal::over(&source.0);
+    // Two entries a file system takes for one (`Makefile` and `makefile` on a Mac) are shown by one
+    // that is listed twice: the second is not written over the first.
+    let again = Item {
+        path: "fine".to_owned(),
+        kind: EntryKind::File,
+        size: Some(5),
+        target: None,
+    };
+    terminal.entries.push(again);
+    terminal.page = 100;
+    let to = place.0.join("taken");
+    let (got, _, _) = receive(terminal, &to, None, |_| true);
+    let got = got.expect("the rest comes");
+    assert_eq!(tree(&to), expected(&[("fine", "file first")]));
+    let mut left: Vec<_> = got
+        .left_out
+        .iter()
+        .map(|left| (left.path.clone(), left.reason.code().to_owned()))
+        .collect();
+    left.sort_unstable();
+    assert_eq!(
+        left,
+        [
+            ("fine".to_owned(), "exists".to_owned()),
+            (long, "name".to_owned()),
+        ]
+    );
+    nothing_left_beside(&to);
+}
+
+#[test]
 fn a_folder_given_up_leaves_nothing_and_a_name_that_is_taken_is_not_written_over() {
     let source = Scratch::new("stop-source");
     let place = Scratch::new("stop-place");

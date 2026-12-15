@@ -1,7 +1,7 @@
 //! The calls of the system that the fast way of a file needs and `std` does not have: who the
 //! process is, waiting on a descriptor, and cloning a file (specification §8.11, §8.9).
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::path::Path;
@@ -126,4 +126,49 @@ fn clone_file_by_system(from: &Path, to: &Path) -> bool {
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn clone_file_by_system(_from: &Path, _to: &Path) -> bool {
     false
+}
+
+/// Gives `from` the name `to` and fails with `AlreadyExists` if the name is taken, the look and the act
+/// one step where the system has a call for it (`renamex_np` with `RENAME_EXCL` on macOS,
+/// `renameat2` with `RENAME_NOREPLACE` on Linux): a folder that was made at `to` meanwhile is not
+/// replaced, empty as it is.
+pub(crate) fn rename_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let (Ok(c_from), Ok(c_to)) = (
+        CString::new(from.as_os_str().as_bytes()),
+        CString::new(to.as_os_str().as_bytes()),
+    ) else {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput));
+    };
+    #[cfg(target_os = "linux")]
+    // SAFETY: two paths of ours, NUL-terminated, for the call.
+    let done = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            c_from.as_ptr(),
+            libc::AT_FDCWD,
+            c_to.as_ptr(),
+            1 as libc::c_uint,
+        )
+    };
+    #[cfg(target_os = "macos")]
+    // SAFETY: two paths of ours, NUL-terminated, for the call.
+    let done = unsafe { libc::renamex_np(c_from.as_ptr(), c_to.as_ptr(), libc::RENAME_EXCL) };
+    if done == 0 {
+        return Ok(());
+    }
+    let why = io::Error::last_os_error();
+    // A file system that has no such call: look, then act.
+    if matches!(
+        why.raw_os_error(),
+        Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP)
+    ) {
+        if fs::symlink_metadata(to).is_ok() {
+            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+        }
+        return fs::rename(from, to);
+    }
+    Err(why)
 }

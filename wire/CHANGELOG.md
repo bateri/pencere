@@ -8,7 +8,7 @@ All notable changes to the `pencere-wire` crate are recorded here. The format fo
 
 ### Added
 
-- **`FEATURE_FOLDER_READ`, `List`, `Listed`, `Open`, `Forget` and `Finish::left`**: the messages `list` and `listed`, `open-file` and `opened-file` and `forget` of a folder the person gave, with the rules of a page (at most 1 MiB, `end`, a `size` that may be left out, what was left out with the last), and `finish`'s `left` (at most 1000 paths with the word that says why).
+- **`FEATURE_FOLDER_READ`, `List`, `Listed`, `Open`, `Forget` and `Finish::left`**: the messages `list` and `listed`, `open-file` and `opened-file` and `forget` of a folder the person gave, with the rules of a page (at most 512 KiB, `end`, a `size` that may be left out, what was left out with the last), and `finish`'s `left` (at most 1000 paths with the word that says why).
 - **`here` and `lend`**: the features, `welcome`'s `here { token }`, the program's `Here { seen, stage }` and `Lend { handle, path, mark }` with their rules, and `lent` (specification §4.11 and §8.13).
 - **`tree`, `Make`, `Finish` and `FEATURE_FOLDER_WRITE`**: the `make` and `finish` messages with their `made` and `finished` answers, the rule of the path and target of an entry, and the feature `folder-write` a host offers when it takes folders.
 - **`carry::file_name`, `is_carriable_name`, `is_carriable_type`, `MAX_FILES`, `MAX_NAME`**: the rule of the files a drag out of a view carries for another application to take as files: a name is one line of at most 255 bytes, and the host writes the file under one part of it: what follows the last `/` or `\`, with no control or unseen character, no space at either end and no dot or space at its start (`.zshrc` is `zshrc`).

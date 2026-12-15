@@ -114,6 +114,12 @@ pub struct FolderReceived {
 /// answers so for ever is not walked for ever.
 const EMPTY_PAGES: usize = 1000;
 
+/// The length of the name a part is given beside a file: its dot, `.pencere-part`.
+const PART_NAME_EXTRA: usize = 1 + ".pencere-part".len();
+
+/// The most bytes of a name of the system (`NAME_MAX`), which the part of a file has to fit as well.
+const NAME_MAX: usize = 255;
+
 fn reason_of(code: &str) -> LeftOutReason {
     match code {
         "unreadable" => LeftOutReason::Unreadable,
@@ -201,6 +207,9 @@ impl ViewControl {
     /// `list` or an `open-file` of them is refused `handle` from then on. Nothing is answered, and
     /// a terminal that does not list `folder-read` is told nothing.
     pub fn forget(&self, handle: &str) {
+        if let Ok(mut walked) = self.walked.lock() {
+            walked.retain(|walked| walked != handle);
+        }
         if let Some(outbox) = self.outbox() {
             outbox.send(Work::Control(Request::Forget {
                 handle: handle.to_owned(),
@@ -230,6 +239,10 @@ impl ViewControl {
     /// [`FileError::Io`] where `to` is taken or its folder cannot be written in,
     /// [`FileError::Ended`] when given up or the view ended, [`FileError::Refused`] with the
     /// terminal's code when the folder is no longer one (`handle`, `gone`), and as for `list_folder`.
+    /// A folder is walked from the terminal once (its listing goes on from where it was): one whose
+    /// walk was given up or failed is refused `handle` the second time, and the person gives it
+    /// again; a name of the folder that is taken in the tree (two that one file system takes for
+    /// one) or too long for the system to hold beside its part is left out, not replaced.
     pub fn receive_folder(
         &self,
         handle: &str,
@@ -259,6 +272,18 @@ impl ViewControl {
             _ => false,
         };
         if !copied {
+            // The terminal's listing goes on from where it was and is not begun again: a folder is
+            // walked once, and one whose walk was given up or failed is given again by the person.
+            let first = self.walked.lock().is_ok_and(|mut walked| {
+                let first = !walked.iter().any(|walked| walked == handle);
+                if first {
+                    walked.push(handle.to_owned());
+                }
+                first
+            });
+            if !first {
+                return Err(FileError::Refused("handle".to_owned()));
+            }
             receive.got = FolderReceived::default();
             receive.seen = FolderProgress::default();
             // What the failed start left is not the folder's.
@@ -316,10 +341,7 @@ impl FolderPart {
 
     /// Gives the folder the name of its place, if the name is still free.
     fn keep(mut self, to: &Path) -> io::Result<()> {
-        if fs::symlink_metadata(to).is_ok() {
-            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
-        }
-        fs::rename(&self.path, to)?;
+        crate::pipes::rename_without_replacing(&self.path, to)?;
         self.kept = true;
         Ok(())
     }
@@ -476,6 +498,22 @@ impl Receive<'_> {
     }
 
     fn file(&mut self, handle: &str, path: &str, place: &Path) -> Result<(), FileError> {
+        // The tree is the program's alone while it is made, and a name that is taken in it (two names
+        // one file system takes for one: `Makefile` and `makefile` on a Mac) is not replaced: the
+        // second is left out, and so is a name whose part would not fit beside it.
+        let name_len = place.file_name().map_or(0, |name| name.len());
+        if name_len + PART_NAME_EXTRA > NAME_MAX {
+            self.leave(path, LeftOutReason::Name);
+            return Ok(());
+        }
+        let part = place.with_file_name(format!(
+            ".{}.pencere-part",
+            place.file_name().unwrap_or_default().to_string_lossy()
+        ));
+        if fs::symlink_metadata(place).is_ok() || fs::symlink_metadata(&part).is_ok() {
+            self.leave(path, LeftOutReason::Refused("exists".to_owned()));
+            return Ok(());
+        }
         let opened = match self.control.open_in_folder(handle, path) {
             Ok(opened) => opened,
             Err(FileError::Refused(code)) if stops(&code) => return Err(FileError::Refused(code)),
