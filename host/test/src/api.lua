@@ -1187,6 +1187,14 @@ for _, name in ipairs({
 	-- program sends after that is refused with `handle`), and the page is told `delivering` with no
 	-- handle.
 	"give_up_delivery",
+	-- page:copies(): every put of files on the pasteboard the page made by the person's act (cmd+c, cmd+x),
+	-- oldest first, each { files =, cut = }: the files as the page said them, as `carries()` says a drag's
+	-- ({ { name =, size =, type = }, ... }, a folder { name =, size = 0, folder = true }), and whether they
+	-- were cut. What a page copies without being asked by the person is not put there.
+	"copies",
+	-- page:lend_copy(index[, copy]): as `lend`, for the `copy`th (from 1, the last by default) of `copies()`:
+	-- the page is told `lending` with a handle, which this gives. No such copy or file fails the test.
+	"lend_copy",
 	-- page:lend(index[, carry]): a pane of the application the drag out of the view was let go on asks
 	-- where the `index`th file (from 1) of what the drag said (of `carries()`'s `carry`th, from 1; the
 	-- last by default) is: the page is told `lending` with a handle, which this gives. The drag has to

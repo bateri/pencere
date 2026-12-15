@@ -652,6 +652,52 @@ fn carried_place(
     Ok((carry, index_of(index).saturating_sub(1)))
 }
 
+/// The place of a copied file in the page's puts of files on the pasteboard (from 0 for both): the
+/// `copy`th of them from 1, the last by default, and the `index`th file from 1.
+fn copied_place(
+    this: &Handle,
+    copy: Option<f64>,
+    index: f64,
+    what: &str,
+) -> mlua::Result<(usize, usize)> {
+    if index.is_nan() || index < 1.0 {
+        return Err(words(format!(
+            "{what}: files are counted from 1, not {index}"
+        )));
+    }
+    let copy = match copy {
+        Some(copy) if copy >= 1.0 => index_of(copy).saturating_sub(1),
+        Some(copy) => {
+            return Err(words(format!(
+                "{what}: copies are counted from 1, not {copy}"
+            )));
+        }
+        None => this
+            .look(|page| page.copied_files().len())?
+            .checked_sub(1)
+            .ok_or_else(|| words(format!("{what}: the page copied no files")))?,
+    };
+    Ok((copy, index_of(index).saturating_sub(1)))
+}
+
+/// The files a drag or a copy says it is, as a list of `{ name =, size =, type =, folder = }`.
+fn said_files(lua: &Lua, files: &[pencere_view::CarryFile]) -> mlua::Result<Table> {
+    let list = lua.create_table()?;
+    for (place, file) in files.iter().enumerate() {
+        let made = lua.create_table()?;
+        made.set("name", file.name.as_str())?;
+        made.set("size", file.size)?;
+        if let Some(media_type) = &file.media_type {
+            made.set("type", media_type.as_str())?;
+        }
+        if file.folder {
+            made.set("folder", true)?;
+        }
+        list.set(place + 1, made)?;
+    }
+    Ok(list)
+}
+
 fn index_of(value: f64) -> usize {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let index = value.max(0.0) as usize;
@@ -924,20 +970,7 @@ impl UserData for Handle {
                     item.set("url", url.as_str())?;
                 }
                 if !carry.carry.files.is_empty() {
-                    let files = lua.create_table()?;
-                    for (place, file) in carry.carry.files.iter().enumerate() {
-                        let made = lua.create_table()?;
-                        made.set("name", file.name.as_str())?;
-                        made.set("size", file.size)?;
-                        if let Some(media_type) = &file.media_type {
-                            made.set("type", media_type.as_str())?;
-                        }
-                        if file.folder {
-                            made.set("folder", true)?;
-                        }
-                        files.set(place + 1, made)?;
-                    }
-                    item.set("files", files)?;
+                    item.set("files", said_files(lua, &carry.carry.files)?)?;
                 }
                 if carry.carry.lends {
                     item.set("lends", true)?;
@@ -945,6 +978,19 @@ impl UserData for Handle {
                 item.set("x", carry.at.x)?;
                 item.set("y", carry.at.y)?;
                 item.set("rect", rect_table(lua, carry.rect)?)?;
+                list.set(index + 1, item)?;
+            }
+            Ok(list)
+        });
+        // Every put of files on the pasteboard the page made by the person's act (⌘C, ⌘X), oldest first,
+        // each `{ files =, cut = }`: the files as the page said them.
+        methods.add_method("copies", |lua, this, ()| {
+            let copies = this.look(|page| page.copied_files().to_vec())?;
+            let list = lua.create_table()?;
+            for (index, copy) in copies.iter().enumerate() {
+                let item = lua.create_table()?;
+                item.set("files", said_files(lua, &copy.files)?)?;
+                item.set("cut", copy.cut)?;
                 list.set(index + 1, item)?;
             }
             Ok(list)
@@ -1175,6 +1221,11 @@ impl UserData for Handle {
         methods.add_method("lend", |_, this, (index, carry): (f64, Option<f64>)| {
             let (carry, index) = carried_place(this, carry, index, "lend")?;
             this.act(|page| page.lend(carry, index))
+        });
+        // As `lend`, for the `copy`th (from 1, the last by default) of `copies()`.
+        methods.add_method("lend_copy", |_, this, (index, copy): (f64, Option<f64>)| {
+            let (copy, index) = copied_place(this, copy, index, "lend_copy")?;
+            this.act(|page| page.lend_copied(copy, index))
         });
         methods.add_method(
             "drag_files_over",

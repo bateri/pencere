@@ -400,7 +400,7 @@ not play the files of the app's own program (`files.receive`, `files.send` fail 
 it carries (`carry({ files = ... })`, listed by `page:carries()`), has the host make a place for it in
 `directory` (under another name where one is there already, as the host replaces no file), and the
 program's `files.send(handle, from)` writes there (for a folder, `files.send_folder(handle, from)`
-writes its tree); `page:give_up_delivery(index)` is the person giving it up. A program on a pty is not played the files: `page:deliver` fails the test.
+writes its tree); `page:give_up_delivery(index)` is the person giving it up. `page:copies()` lists what the page put on the pasteboard (cmd+c, cmd+x), and `page:lend_copy(index[, copy])` plays a pane of the application that asks where one of those files is. A program on a pty is not played the files: `page:deliver` fails the test.
 
 ## A filter in a pipeline
 

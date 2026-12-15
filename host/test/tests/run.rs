@@ -1903,6 +1903,62 @@ end)
 
 #[test]
 #[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_test_lists_the_files_a_page_copied_and_plays_a_pane_that_asks_where_one_is() {
+    let app = App::template("deliver");
+    app.write(
+        "src/view/page.lua",
+        r#"local heard = {}
+local function say(words)
+	table.insert(heard, words)
+end
+return {
+	render = function()
+		local page = pencere.div():size_full():col()
+		for _, words in ipairs(heard) do
+			page:child(pencere.text(words))
+		end
+		return page
+	end,
+	handle = function(e)
+		if e.type == "lending" then
+			say("lending " .. e.carry .. " " .. e.index .. " " .. e.handle .. " " .. tostring(e.entry and e.entry.name))
+		elseif e.type == "key" and e.mods.command and (e.key == "c" or e.key == "x") then
+			return { copy = { files = { { name = "a.txt", size = 5, type = "text/plain" }, { name = "d", size = 0, folder = true } }, id = "clip", cut = e.key == "x" } }
+		end
+		return true
+	end,
+}
+"#,
+    );
+    app.write(
+        "test/page_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("what the page copied is listed and a pane asks where its files are", function()
+	local page = test.open()
+	expect(#page:copies()):to_equal(0)
+	page:press("cmd+c")
+	page:press("cmd+x")
+	local copies = page:copies()
+	expect(#copies):to_equal(2)
+	expect(copies[1].cut):to_be(false)
+	expect(copies[2].cut):to_be(true)
+	expect(copies[1].files):to_equal({ { name = "a.txt", size = 5, type = "text/plain" }, { name = "d", size = 0, folder = true } })
+	local handle = page:lend_copy(1, 1)
+	expect(#handle):to_equal(32)
+	expect(page):to_say("lending clip 1 " .. handle .. " a.txt")
+	local other = page:lend_copy(2)
+	expect(#other):to_equal(32)
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
 fn a_test_lets_a_folder_the_page_carries_be_written_by_the_program_as_a_tree_in_the_place_the_host_made()
  {
     let app = App::template("deliver");
