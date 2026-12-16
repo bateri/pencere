@@ -284,13 +284,14 @@ end
 local ROW_MOVES = { color = true, place = true, enter = true, exit = true }
 
 -- The mistake of a list's `motion`, in words, or nil: `false` (the default) or `true` (the theme's `moves`),
--- or a table of `seconds`, `ease` and `rise` and, each true or false, `color`, `place`, `enter` and `exit`.
+-- or a table of `seconds`, `ease` and `rise` and, each true or false, `color`, `place`, `enter` and `exit`,
+-- and `set`, the string or the number that says which set the rows are of.
 local function motion_check(props, what)
 	local motion = props.motion
 	if motion == nil or type(motion) == "boolean" then
 		return nil
 	end
-	local say = " (" .. what .. "'s motion is false, true or a table: { seconds =, ease =, rise =, color =, place =, enter =, exit = })"
+	local say = " (" .. what .. "'s motion is false, true or a table: { seconds =, ease =, rise =, color =, place =, enter =, exit =, set = })"
 	if type(motion) ~= "table" then
 		return "a motion is not " .. type(motion) .. say
 	end
@@ -298,6 +299,10 @@ local function motion_check(props, what)
 		if ROW_MOVES[name] then
 			if type(value) ~= "boolean" then
 				return "the " .. name .. " of a motion is true or false, not " .. type(value) .. say
+			end
+		elseif name == "set" then
+			if (type(value) ~= "string" and type(value) ~= "number") or value ~= value then
+				return "the set of a motion is a string or a number (the folder the rows are of), not " .. tostring(value) .. say
 			end
 		elseif name == "seconds" or name == "rise" or name == "ease" then
 			local problem = theme.moves_problem(name, value)
@@ -333,7 +338,7 @@ local function row_motion(t, props, settled)
 		for name, value in motion do
 			if ROW_MOVES[name] then
 				parts[name] = value
-			else
+			elseif name ~= "set" then
 				over[name] = value
 			end
 		end
@@ -348,6 +353,23 @@ local function row_motion(t, props, settled)
 	end
 	return made
 end
+
+-- The word that says which set the rows of a list (or a tree, or tiles) are of, from `motion.set` and what else
+-- changes what the rows are laid out as (`extra`: the number of tiles in a line), or nil where the list does not
+-- move its rows. The host compares it from frame to frame: where it is another than at the last frame the rows
+-- are placed at once, nothing coming in, going out, sliding or following a colour.
+local function set_of(props, extra)
+	local motion = props.motion
+	if motion == nil or motion == false then
+		return nil
+	end
+	local set = type(motion) == "table" and motion.set ~= nil and tostring(motion.set) or nil
+	if extra == nil then
+		return set
+	end
+	return (set or "") .. "#" .. tostring(extra)
+end
+lists.motion_check = motion_check
 
 -- The mistake of a page's `drag` and `drop`, in words, or nil.
 local function drag_check(props, what)
@@ -780,7 +802,10 @@ lists.move = move
 -- the page's own `{ seconds =, ease =, rise = }` (the one `seconds` is the slide's and the ground's too),
 -- and `color`, `place`, `enter` and `exit` say `false` for a part that is not wanted. What scrolling brings
 -- into view or takes out of it, and the first time the page is drawn, do not move; nor does a row past the
--- end of the view.
+-- end of the view. `set` (a string or a number: the path of the folder the rows are of) says which set the
+-- rows are of: where it is another than at the last frame the rows are placed at once, nothing coming in,
+-- going out, sliding or following a colour (a row of the same name in both stays where it is now), and a change
+-- within one set moves as it does.
 local List = core.component("list", {
 	state = function()
 		return { cursor = nil, marks = {} }
@@ -842,6 +867,19 @@ local List = core.component("list", {
 			box:focusable()
 		end
 		local moves = row_motion(t, props)
+		-- Which set the rows are of: where the page says another (a list that goes into another folder) they are
+		-- placed at once, and what was kept of the placeholders of the last set (by the index of a row) is of it.
+		local set = set_of(props)
+		if state.set ~= set then
+			-- (From none to one is the first set: what the placeholders of the page as it was say is still so.)
+			if state.set ~= nil and set ~= nil then
+				state.unread, state.arrivals = nil, nil
+			end
+			state.set = set
+		end
+		if moves ~= nil and set ~= nil then
+			box:motion({ set = set })
+		end
 		-- The places where a placeholder was drawn, by the render it was drawn in (what is drawn is the last
 		-- render the host takes up, which may be one after it), and the time the row that took its place was
 		-- first drawn after it, for as long as more than one render may be drawn of it (half a second): a row
@@ -1222,6 +1260,10 @@ end
 -- stand: left and right to the one before and after, up and down to the one a line above and below, page up and down
 -- by the lines in view, home and end to the first and the last, and shift with them marks the tiles between the anchor
 -- and the cursor (`multi`). Every item is given (no `count`: the tiles are not read as they come into view).
+-- `motion` is a list's (`true`, or a table of `seconds`, `ease`, `rise`, `color`, `place`, `enter`, `exit` and `set`): a
+-- tile added fades in, one taken fades out and the others slide to their place, and the ground of a tile that is
+-- chosen, marked or under the pointer follows; tiles that wrap to another number in a line are placed there at
+-- once, as the tiles of another `set` are.
 local Tiles = core.component("tiles", {
 	state = function()
 		return { cursor = nil, marks = {} }
@@ -1242,7 +1284,11 @@ local Tiles = core.component("tiles", {
 		if (props.tile_width ~= nil and props.tile_width < 1) or (props.tile_height ~= nil and props.tile_height < 1) then
 			return "a tile is at least a point wide and high: tiles(id, { tile_width = 96, tile_height = 96 })"
 		end
-		return core.scrollbar_check(props, "tiles") or drag_check(props, "tiles") or (props.tile == nil and icons_check(props.items)) or nil
+		return core.scrollbar_check(props, "tiles")
+			or drag_check(props, "tiles")
+			or motion_check(props, "tiles")
+			or (props.tile == nil and icons_check(props.items))
+			or nil
 	end,
 	view = function(u, id, props, state)
 		local t = u.theme
@@ -1264,6 +1310,11 @@ local Tiles = core.component("tiles", {
 		local box = pencere.div():id(id):grow(1):min_h(0):scroll():scrollbar_width(props.scrollbar or "auto"):role("table"):fallback_name(props.container_name or "Tiles"):table_size(lines_count, columns)
 		if props.focusable ~= false then
 			box:focusable()
+		end
+		local moves = row_motion(t, props)
+		if moves ~= nil then
+			-- The tiles that wrap to another number in a line are placed there at once, as a set of another folder is.
+			box:motion({ set = set_of(props, columns) })
 		end
 		return box:list(lines, function(index)
 			local first = (index - 1) * columns + 1
@@ -1306,6 +1357,9 @@ local Tiles = core.component("tiles", {
 						:role("cell")
 						:cell_at(nil, place - first + 1)
 						:selected(selected)
+					if moves ~= nil then
+						tile:motion(moves)
+					end
 					if props.drag and enabled(item) then
 						tile:draggable(part)
 					end

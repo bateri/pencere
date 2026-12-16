@@ -1893,8 +1893,20 @@ fn cycle_out(cycle: wit::Cycle) -> Option<Cycle> {
     Some(if cycle.alternate { base } else { base.once() })
 }
 
-fn motion_out(motion: wit::Motion) -> Motion {
-    Motion {
+/// A number for the set a page says (a list's folder): the same words are the same number.
+fn set_token(words: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    words.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn motion_out(
+    motion: &wit::Motion,
+    limits: &ModuleLimits,
+    lists: &mut Lists<'_>,
+) -> Result<Motion, Fault> {
+    Ok(Motion {
         seconds: seconds_out(motion.seconds),
         ease: match motion.ease {
             wit::Ease::Linear => Ease::Linear,
@@ -1925,7 +1937,12 @@ fn motion_out(motion: wit::Motion) -> Motion {
         spin: motion
             .spin
             .filter(|seconds| seconds.is_finite() && *seconds > 0.0),
-    }
+        set: motion
+            .set
+            .as_ref()
+            .map(|part| lists.words(part, limits.text, "a set").map(set_token))
+            .transpose()?,
+    })
 }
 
 fn node_out(node: &wit::Node, limits: &ModuleLimits, lists: &mut Lists<'_>) -> Result<Node, Fault> {
@@ -1979,7 +1996,11 @@ fn node_out(node: &wit::Node, limits: &ModuleLimits, lists: &mut Lists<'_>) -> R
             } else {
                 0.0
             },
-            motion: node.motion.map(motion_out),
+            motion: node
+                .motion
+                .as_ref()
+                .map(|motion| motion_out(motion, limits, lists))
+                .transpose()?,
             tip: node
                 .tip
                 .as_ref()

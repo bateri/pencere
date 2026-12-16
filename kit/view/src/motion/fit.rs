@@ -12,10 +12,11 @@
 //! on its way of its own: what is inside the outer box is taken from a layout in which the inner one
 //! is at the size it has by now, so that what comes after it follows it.
 
-use super::{Ease, Leg, Motions, Pace, ancestors, content_origin, shift, subtree_end};
+use super::{Ease, Leg, Motions, Pace, ancestors, content_origin, shift, subtree_end, within};
 use crate::layout::{Laid, Node, layout};
 use crate::style::{Length, Overflow};
 use crate::{Clip, Element, Id, Measure, Size};
+use std::collections::HashSet;
 
 /// What is kept of a box that moves with the size it is laid out at.
 #[derive(Clone, Copy, Debug)]
@@ -109,6 +110,7 @@ impl Motions {
         measure: &mut dyn Measure,
         now: f64,
         still: bool,
+        changed: &HashSet<Id>,
         pace: &mut Pace,
     ) -> Laid {
         let scale = laid.scale;
@@ -125,7 +127,8 @@ impl Motions {
             }
             let size = (node.rect.w / scale, node.rect.h / scale);
             let fit = track.fit.get_or_insert_with(|| Fit::at(size));
-            if still {
+            // (A box in one that shows another set than at the last frame is at the size it has.)
+            if still || within(&laid.nodes, index, changed) {
                 *fit = Fit::at(size);
             } else if differs(fit.target, size) {
                 fit.send(size, now, motion.seconds, motion.ease, motion.bounce);

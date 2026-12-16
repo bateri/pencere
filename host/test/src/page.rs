@@ -409,6 +409,15 @@ fn snapshot(lua: &Lua, page: &Headless<Any>) -> mlua::Result<Table> {
                     grounds.raw_set(at + 1, tint_name(ground))?;
                 }
                 table.set("grounds", grounds)?;
+                // How far in from the end of its clip the words are whole before they thin out,
+                // points (0 where the clip has no soft edge there): a text that may thin out
+                // (`truncate("fade")`), or one in a box that fades at its end.
+                let fade = run
+                    .clip
+                    .fade
+                    .and_then(|edge| edge.widths.get(2).copied())
+                    .unwrap_or(0.0);
+                table.set("fade", fade / scale)?;
                 count += 1;
                 runs.raw_set(count, table)?;
             }

@@ -88,6 +88,8 @@ end
 -- default: a row is as wide as the tree is, and the name is cut) or `"widest"`: a row is as wide as it is, and
 -- the tree goes across to the end of the widest row it has built, as a list's does. `pad`, `inset` and `radius` are
 -- those of the list it stands on (the room at the sides of a row's words, around the rows, and the corners of a row's ground).
+-- `motion` is a list's (`true`, or a table of `seconds`, `ease`, `rise`, `color`, `place`, `enter`, `exit` and `set`): a node
+-- that opens comes in, one that shuts goes out and the rows under slide, and the ground of a row follows the pointer.
 local Tree = core.component("tree", {
 	state = function()
 		return { expanded = {}, cursor = nil, marks = {} }
@@ -111,7 +113,9 @@ local Tree = core.component("tree", {
 		if props.drop ~= nil and type(props.drop) ~= "function" then
 			return "a tree's drop is a function (item) that says whether a row takes what is dragged onto it"
 		end
-		return core.scrollbar_check(props, "a tree") or lists.content_width_check(props, "a tree")
+		return core.scrollbar_check(props, "a tree")
+			or lists.content_width_check(props, "a tree")
+			or lists.motion_check(props, "a tree")
 	end,
 	view = function(u, id, props, state)
 		local t = u.theme
@@ -151,6 +155,7 @@ local Tree = core.component("tree", {
 			container_name = "Tree",
 			scrollbar = props.scrollbar,
 			content_width = props.content_width,
+			motion = props.motion,
 			multi = props.multi,
 			drag = props.drag,
 			drop = props.drop ~= nil and function(row)

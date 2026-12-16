@@ -879,7 +879,7 @@ local CYCLE_EASES = { linear = true, out = true, ["in-out"] = true }
 local MOTION_FIELDS = {
 	seconds = true, ease = true, bounce = true, color = true, opacity = true, size = true,
 	auto_size = true, place = true, rounded = true, border = true, shadow = true, padding = true, text_size = true,
-	transform = true, enter = true, exit = true, spin = true, loop = true,
+	transform = true, enter = true, exit = true, spin = true, loop = true, set = true,
 }
 local SHIFT_FIELDS = { opacity = true, dx = true, dy = true, seconds = true, rotate = true, scale = true }
 local LOOP_FIELDS = {
@@ -960,6 +960,12 @@ end
 --             one that fades (an `opacity` under 1) takes at least half a second: nothing that
 --             loops flashes. `rotate` and `scale` are for a picture and a canvas; `dx` and `dy`
 --             move the element and what is inside it.
+--   set       which set what is inside it is, a string or a number (a list that shows a folder: the
+--             folder's path). Where it is another than at the last frame, what is inside is a new
+--             page and not a change of the old: it is placed at once, with nothing coming in or
+--             going out, sliding or following a colour, and what was going from it is not drawn. A
+--             change inside the same set moves as it does. The element's own motion says nothing
+--             else for this (a box that only says its set follows nothing).
 -- `rotate` and `scale` of an `enter`, an `exit` and a `loop` are for a picture and a canvas too;
 -- degrees clockwise, and how many times as large. What this kit does not know of a motion (a field
 -- a later kit has, an ease it has not, a number that makes no sense: seconds of a spin or a loop
@@ -1007,6 +1013,17 @@ function Element:motion(motion)
 			leave_out("spin.seconds", "spin is the seconds of a turn, more than 0: a motion that has none does not turn")
 			spin = nil
 		end
+	end
+	local set = nil
+	if motion.set ~= nil then
+		local given = motion.set
+		if type(given) == "number" then
+			given = tostring(given)
+		end
+		if type(given) ~= "string" then
+			refuse("motion's set is a string or a number, not " .. type(motion.set))
+		end
+		set = given
 	end
 	local rotates = turns(self)
 	local transform = motion.transform == true
@@ -1132,6 +1149,7 @@ function Element:motion(motion)
 		exit = shift(motion.exit, "exit"),
 		spin = spin,
 		loop = cycle(motion.loop),
+		set = set,
 	}
 	return self
 end
@@ -1293,6 +1311,9 @@ local HAS = {
 	-- its value (`id` and `motion`), and a modal, a dialog and a palette that go out as they come in.
 	["ui.theme.moves"] = true, ["ui.theme.fade"] = true, ["ui.list.motion"] = true,
 	["ui.progress.motion"] = true, ["ui.modal.exit"] = true,
+	-- What the motion of the lists took after: a list that places the rows of another set at once (`motion = { set = }`),
+	-- a tree and tiles that move their rows and tiles as a list does, and a popover that goes out as it comes in.
+	["ui.list.motion_set"] = true, ["ui.tree.motion"] = true, ["ui.tiles.motion"] = true, ["ui.popover.exit"] = true,
 	-- The `rows` of an input of lines, and the size of the text of an input.
 	["ui.input.rows"] = true, ["ui.input.text_size"] = true,
 	-- A list and a tree that leave to the page a key that moves their cursor nowhere (`releases_edge`), and the
@@ -1320,7 +1341,7 @@ local HAS = {
 	["element.transform"] = true, ["motion.bounce"] = true, ["motion.rounded"] = true,
 	["motion.border"] = true, ["motion.shadow"] = true, ["motion.padding"] = true,
 	["motion.text_size"] = true, ["motion.transform"] = true, ["motion.loop"] = true,
-	["motion.auto_size"] = true,
+	["motion.auto_size"] = true, ["motion.set"] = true,
 	["motion.shift.rotate"] = true, ["motion.shift.scale"] = true,
 	-- The vibration of the trackpad: the reply's `haptic`, and each ready pattern as `haptic.<name>`
 	-- (below).

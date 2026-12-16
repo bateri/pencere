@@ -2793,3 +2793,317 @@ fn what_goes_out_goes_as_its_motion_eases_it() {
         "slow at the start, where an ease out is quick"
     );
 }
+
+/// A list of the rows `ids`, 20 points each, that says which set it shows (`set`) and each of whose
+/// rows moves as a row of the library's list does: it slides, comes, goes and its ground follows.
+fn set_page(set: u64, ids: &[u64], ground: impl Into<Color> + Copy) -> Element {
+    div()
+        .id(LIST)
+        .col()
+        .motion(Motion::new(0.2).set(set))
+        .children(ids.iter().map(|&n| {
+            div()
+                .id(row_id(n))
+                .h(20.0)
+                .no_shrink()
+                .bg(ground)
+                .motion(rows_motion().color())
+        }))
+}
+
+#[test]
+fn a_list_that_goes_into_another_set_has_its_rows_at_once_with_none_coming_going_or_sliding() {
+    let mut motions = Motions::default();
+    lay(&mut motions, set_page(1, &[1, 2, 3], Role::Accent), 0.0);
+    lay(&mut motions, set_page(1, &[1, 2, 3], Role::Accent), 1.0);
+    // Another folder: row 3 is in both (the same name, at another place), 1 and 2 are not in the
+    // new, 4 is not in the old.
+    let laid = lay(&mut motions, set_page(2, &[3, 4], Role::Accent), 2.0);
+    assert_eq!(going_count(&laid), 0, "no row of the old set is drawn");
+    assert_eq!(
+        node_of(&laid, row_id(3)).rect.y,
+        0.0,
+        "the row that is in both is where it is, not sliding from where it was"
+    );
+    let four = node_of(&laid, row_id(4));
+    assert_eq!(
+        (four.rect.y, four.opacity),
+        (20.0, 1.0),
+        "a row of the new set is not coming in"
+    );
+    assert!(!motions.moving(), "nothing moves: it is all at rest");
+    let later = lay(&mut motions, set_page(2, &[3, 4], Role::Accent), 2.05);
+    assert_eq!(
+        (going_count(&later), node_of(&later, row_id(4)).opacity),
+        (0, 1.0)
+    );
+}
+
+#[test]
+fn a_change_inside_the_same_set_moves_as_it_did() {
+    let mut motions = Motions::default();
+    lay(&mut motions, set_page(1, &[1, 2, 3], Role::Accent), 0.0);
+    lay(&mut motions, set_page(1, &[1, 2, 3], Role::Accent), 1.0);
+    let laid = lay(&mut motions, set_page(1, &[3, 4], Role::Accent), 2.0);
+    assert_eq!(going_count(&laid), 2, "the two that left are drawn going");
+    assert_eq!(
+        node_of(&laid, row_id(3)).rect.y,
+        40.0,
+        "the row that stays slides from where it was"
+    );
+    assert_eq!(node_of(&laid, row_id(4)).opacity, 0.0, "a new row comes in");
+    assert!(motions.moving());
+}
+
+#[test]
+fn what_is_on_its_way_ends_at_the_change_of_set_and_the_next_change_inside_the_new_one_moves() {
+    let mut motions = Motions::default();
+    lay(&mut motions, set_page(1, &[1, 2, 3], Role::Accent), 0.0);
+    lay(&mut motions, set_page(1, &[1, 2, 3], Role::Accent), 1.0);
+    // A row goes, another comes, and a row slides up: all on their way when the set changes.
+    let laid = lay(&mut motions, set_page(1, &[2, 3], Role::Accent), 2.0);
+    assert_eq!(going_count(&laid), 1);
+    let laid = lay(&mut motions, set_page(1, &[2, 3, 4], Role::Accent), 2.04);
+    assert!(
+        node_of(&laid, row_id(4)).opacity < 1.0,
+        "row 4 is coming in"
+    );
+    assert!(
+        node_of(&laid, row_id(2)).rect.y > 0.0,
+        "and row 2 is sliding up"
+    );
+    let laid = lay(&mut motions, set_page(2, &[2, 3, 4], Role::Accent), 2.05);
+    assert_eq!(going_count(&laid), 0, "what was going is not drawn");
+    assert_eq!(
+        node_of(&laid, row_id(4)).opacity,
+        1.0,
+        "what was coming is whole"
+    );
+    assert_eq!(
+        node_of(&laid, row_id(2)).rect.y,
+        0.0,
+        "what was sliding is in its place"
+    );
+    assert!(!motions.moving());
+    // Nothing draws what went again, from the last frame's own paint.
+    let drawn = motions
+        .repaint(2.06, false)
+        .expect("what is at rest is drawn again from the layout there is");
+    assert_eq!(going_count(&drawn), 0);
+    assert_eq!(node_of(&drawn, row_id(4)).opacity, 1.0);
+    // And a change inside the new set moves.
+    let laid = lay(&mut motions, set_page(2, &[2, 4], Role::Accent), 3.0);
+    assert_eq!(
+        going_count(&laid),
+        1,
+        "a row taken from the new set goes out"
+    );
+    assert_eq!(
+        node_of(&laid, row_id(4)).rect.y,
+        40.0,
+        "the one under it slides"
+    );
+}
+
+#[test]
+fn the_ground_of_a_row_that_is_in_both_sets_does_not_follow_and_one_in_the_same_set_does() {
+    let moves_to = |set: u64| {
+        let mut motions = Motions::default();
+        lay(&mut motions, set_page(1, &[1], Role::Accent), 0.0);
+        lay(&mut motions, set_page(1, &[1], Role::Accent), 1.0);
+        lay(
+            &mut motions,
+            set_page(set, &[1], Role::Accent.alpha(0.25)),
+            2.0,
+        );
+        motions.moving()
+    };
+    assert!(moves_to(1), "the ground follows in the same set");
+    assert!(!moves_to(2), "and is the new ground at once in another");
+}
+
+#[test]
+fn a_set_is_not_changed_by_a_box_that_had_none_or_that_comes_after_a_gap() {
+    let mut motions = Motions::default();
+    // A box with no set before is not a change; the first set is no change either.
+    lay(&mut motions, set_page(1, &[1, 2], Role::Accent), 0.0);
+    lay(&mut motions, set_page(1, &[1, 2], Role::Accent), 1.0);
+    let bare = || {
+        div()
+            .id(LIST)
+            .col()
+            .motion(Motion::new(0.2))
+            .children([1, 2].map(|n| {
+                div()
+                    .id(row_id(n))
+                    .h(20.0)
+                    .no_shrink()
+                    .bg(Role::Accent)
+                    .motion(rows_motion())
+            }))
+    };
+    let laid = lay(&mut motions, bare(), 2.0);
+    assert_eq!(going_count(&laid), 0);
+    let laid = lay(&mut motions, set_page(7, &[2], Role::Accent), 3.0);
+    assert_eq!(
+        going_count(&laid),
+        1,
+        "a set where there was none before is no change: the row goes out as it does"
+    );
+}
+
+/// A box that says its set, a row in it and, where `card`, an overlay written in it that comes and goes.
+fn set_with_a_card(set: u64, card: bool) -> Element {
+    let page = div()
+        .id(LIST)
+        .col()
+        .motion(Motion::new(0.2).set(set))
+        .child(div().id(row_id(1)).h(20.0).no_shrink().bg(Role::Accent));
+    if !card {
+        return page;
+    }
+    page.child(
+        div()
+            .overlay()
+            .inset(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .id(MODAL)
+            .motion(
+                Motion::new(0.2)
+                    .enter(Shift::fade(0.2))
+                    .exit(Shift::fade(0.2)),
+            ),
+    )
+}
+
+#[test]
+fn an_overlay_written_in_a_box_that_shows_another_set_is_placed_at_once_and_is_not_drawn_going() {
+    let went = |set: u64| {
+        let mut motions = Motions::default();
+        lay(&mut motions, set_with_a_card(1, true), 0.0);
+        lay(&mut motions, set_with_a_card(1, true), 1.0);
+        going_count(&lay(&mut motions, set_with_a_card(set, false), 2.0))
+    };
+    assert_eq!(went(1), 1, "in the same set the card goes out");
+    assert_eq!(
+        went(2),
+        0,
+        "in another it is of the old set, which is not drawn"
+    );
+    let mut motions = Motions::default();
+    lay(&mut motions, set_with_a_card(1, false), 0.0);
+    lay(&mut motions, set_with_a_card(1, false), 1.0);
+    let laid = lay(&mut motions, set_with_a_card(2, true), 2.0);
+    assert_eq!(
+        node_of(&laid, MODAL).opacity,
+        1.0,
+        "and one of the new does not come in"
+    );
+    assert!(!motions.moving());
+}
+
+#[test]
+fn a_box_that_opens_inside_a_box_that_shows_another_set_is_open_at_once() {
+    let page = |set: u64, open: bool| {
+        div()
+            .id(LIST)
+            .col()
+            .motion(Motion::new(0.2).set(set))
+            .child(accordion(open, body_motion(), false))
+    };
+    let body = |set: u64| {
+        let mut motions = Motions::default();
+        lay_tall(&mut motions, page(1, false), 0.0);
+        lay_tall(&mut motions, page(1, false), 1.0);
+        let laid = lay_tall(&mut motions, page(set, true), 2.0);
+        (at(&laid, BODY).h, motions.moving())
+    };
+    assert_eq!(
+        body(1),
+        (0.0, true),
+        "in the same set it opens over its time"
+    );
+    assert_eq!(body(2), (80.0, false), "in another it is as open as it is");
+}
+
+#[test]
+fn boxes_in_boxes_that_each_show_another_set_are_placed_at_once_whichever_changed() {
+    let page = |outer: u64, inner: u64, ids: &[u64]| {
+        div()
+            .id(LIST)
+            .col()
+            .motion(Motion::new(0.2).set(outer))
+            .child(
+                div()
+                    .id(BOX)
+                    .col()
+                    .motion(Motion::new(0.2).set(inner))
+                    .children(ids.iter().map(|&n| {
+                        div()
+                            .id(row_id(n))
+                            .h(20.0)
+                            .no_shrink()
+                            .motion(rows_motion())
+                    })),
+            )
+    };
+    for (outer, inner) in [(2, 2), (1, 2), (2, 1)] {
+        let mut motions = Motions::default();
+        lay(&mut motions, page(1, 1, &[1, 2, 3]), 0.0);
+        lay(&mut motions, page(1, 1, &[1, 2, 3]), 1.0);
+        let laid = lay(&mut motions, page(outer, inner, &[3, 4]), 2.0);
+        assert_eq!(going_count(&laid), 0, "{outer} {inner}");
+        assert_eq!(node_of(&laid, row_id(3)).rect.y, 0.0, "{outer} {inner}");
+        assert_eq!(node_of(&laid, row_id(4)).opacity, 1.0, "{outer} {inner}");
+        assert!(!motions.moving(), "{outer} {inner}");
+    }
+}
+
+/// A card of an overlay at `x`, in the overlay the page writes in its column, that goes as `modal_motion` says.
+fn card_at(open: bool, x: f32) -> Element {
+    let page = div()
+        .col()
+        .child(div().id(BOX).h(20.0).bg(Role::Accent).press(BOX));
+    if !open {
+        return page;
+    }
+    page.child(
+        div()
+            .overlay()
+            .inset(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .id(MODAL)
+            .child(
+                div()
+                    .id(CARD)
+                    .absolute()
+                    .inset(Some(x), Some(0.0), None, None)
+                    .w(40.0)
+                    .h(20.0)
+                    .bg(Role::Accent)
+                    .motion(modal_motion()),
+            ),
+    )
+}
+
+#[test]
+fn what_comes_back_where_it_went_takes_over_and_what_comes_back_elsewhere_comes_in_as_a_new_one() {
+    let back = |x: f32| {
+        let mut motions = Motions::default();
+        lay(&mut motions, card_at(true, 10.0), 0.0);
+        lay(&mut motions, card_at(true, 10.0), 1.0);
+        lay(&mut motions, card_at(false, 10.0), 2.0);
+        let laid = lay(&mut motions, card_at(true, x), 2.05);
+        (going_count(&laid), node_of(&laid, CARD).opacity)
+    };
+    let (going, opacity) = back(10.0);
+    assert_eq!(going, 0);
+    assert!(
+        opacity > 0.2,
+        "it goes on from how faint it had got: {opacity}"
+    );
+    let (going, opacity) = back(100.0);
+    assert_eq!(going, 0, "the one that went is not drawn beside it");
+    assert_eq!(
+        opacity, 0.0,
+        "it comes in from nothing, as one that is new does"
+    );
+}

@@ -737,8 +737,8 @@ pencere_view_types_option_cycle_t optional_cycle(lua_State* L, int t, const char
 
 // How an element moves: `{ seconds =, ease =, bounce =, color =, opacity =, size =, auto_size =, place =,
 // rounded =, border =, shadow =, padding =, text_size =, transform =, enter =, exit =, spin =,
-// loop = }` at `index`.
-pencere_view_types_motion_t motion_at(lua_State* L, int index) {
+// loop =, set = }` at `index`.
+pencere_view_types_motion_t motion_at(lua_State* L, int index, Arenas& arenas) {
     static const char* const kEases[] = {"linear", "out", "in-out", "spring"};
     pencere_view_types_motion_t motion = {};
     motion.seconds = number(L, index, "seconds", 0.2f);
@@ -759,6 +759,14 @@ pencere_view_types_motion_t motion_at(lua_State* L, int index) {
     motion.exit = optional_shift(L, index, "exit");
     motion.spin = optional_number(L, index, "spin");
     motion.cycle = optional_cycle(L, index, "loop");
+    get(L, index, "set");
+    if (lua_type(L, -1) == LUA_TSTRING) {
+        size_t length = 0;
+        const char* bytes = lua_tolstring(L, -1, &length);
+        motion.set.is_some = true;
+        motion.set.val = add_words(arenas, bytes, length);
+    }
+    lua_pop(L, 1);
     return motion;
 }
 
@@ -1820,7 +1828,7 @@ void flatten(lua_State* L, int element, Flat& flat, int depth) {
         get(L, meta, "motion");
         if (lua_type(L, -1) == LUA_TTABLE) {
             nodes.ptr[at].motion.is_some = true;
-            nodes.ptr[at].motion.val = motion_at(L, lua_gettop(L));
+            nodes.ptr[at].motion.val = motion_at(L, lua_gettop(L), flat.arenas);
         }
         lua_pop(L, 1);
         get(L, meta, "tip");

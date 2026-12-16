@@ -8,6 +8,7 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 
 ### Fixed
 
+- **What comes back elsewhere is a new one.** A box that comes back while it goes takes over from the one that went only where it stands where that stood (or follows its `place`); a card that is asked for by another element comes in as one that is new, and the one that went is not drawn beside it.
 - **What comes back while it goes is the one element.** A dialog asked for again in its going was drawn twice; it now takes over from how faint and how far off the going one was drawn. What was in a box that goes out of its own ends with the box.
 - **What goes out goes as its motion eases it** (`ease`, where it went out by an ease out whatever the page said), and **a box built past the end of the view of a box that scrolls does not come in**: it is not seen to, and a long list built as it scrolls no longer has rows that fade in out of sight.
 - **What goes out of an overlay is drawn while it goes.** An element that says how it `exit`s was lost with the box that held it when that went too (a dialog's card and its scrim, with the overlay that held them), and when no box with an id held it. It is held by the box with an id right above it, and by the page where it is in an overlay or no box with an id is above it; what is in a box that goes and is no overlay goes with it, as it did. A box that goes out of its own has what is in it in its going. `Laid::ids_at`, the bars of a box that scrolls and what a screen reader is told (`Laid::accessible`) ignore what is going: the pointer is over what is under a scrim that fades, and nobody is read a dialog that has gone.
@@ -18,6 +19,7 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 
 ### Added
 
+- **`Motion::set`** (a number the page says): a box whose set is another than at the last frame (a list that goes into another folder) has what is inside it placed at once, nothing coming in, going out, sliding or following a colour, and what was going from it is not drawn; a change inside one set moves as it does.
 - **`Element::truncate_fade_by(points)` and `Style::fade`**: a line of text that thins out where it does not fit is whole `points` in from the end of its box, in place of two of its letters' widths.
 - **A folder the person gave may have a `handle`** (`FileEntry::handle`, the page's `files` entry): the program lists the folder by it and opens the files in it (specification §8.14). A page that is given none does not offer the folder to its program.
 - **`Carry::lends`, `Event::Lending`, `FileSource::Pane`, `FileEntry::{mark, token}`, `Event::Files::moving`, `Event::Delivering::{drag, pane}`, `Reply::copy_files`, `CopyFiles` and `Panel::Paste`**: a pane of the application asks where a carried file is, the page is given the files of another pane (with a path and a mark where they were lent), says the files it copies and asks for a paste.

@@ -8,6 +8,7 @@ A **motion** says how a change of an element moves instead of jumping.[^transiti
 
 - `seconds`: how long a change takes (0.2).
 - `ease`: how the change goes. It is `"out"`, the default, `"linear"`, `"in-out"` or `"spring"`.
+- `set`: which set what is inside the element is, a string or a number (see [A new set](#a-new-set)).
 
 ## What follows a change
 
@@ -50,7 +51,7 @@ With `ease = "spring"`, a change in flight bends instead of starting over: the s
 
 - What held it is the box with an id right above it, where that is still on the page. A box that went and is no overlay takes what was in it with it, as a page that changes its tab draws nothing of the old one over the new. Where no box with an id is above it, or where it is in an overlay, it is the page: an overlay stands against the page and not in the box it is written in, and a layer that is given up (a dialog, a menu) goes with the scrim and the card each saying how they go, though the overlay that held them went with them. An element with no box with an id above it goes out of the page the same way.
 - A box that goes out of its own has what is inside it in its going: what is inside it that says how it goes is not drawn a second time, and is gone when the box is, whatever its own going was, or when the box comes back without it.
-- What comes back while it goes is the one element: it takes over from where the going was drawn (how faint, how far off, and how far it had come in if it was closed on its way in), and the one that went is not drawn beside it, whether or not the one that came back has a motion of its own. What had not been seen to go (it went with a box that is no overlay, or went all its way) is not taken over from.
+- What comes back while it goes is the one element: it takes over from where the going was drawn (how faint, how far off, and how far it had come in if it was closed on its way in), and the one that went is not drawn beside it, whether or not the one that came back has a motion of its own. One that comes back somewhere else (a card by another element) is not the one that went, unless it follows its `place`: the one that went is not drawn and it comes in as a new one. What had not been seen to go (it went with a box that is no overlay, or went all its way) is not taken over from.
 - What is going is only seen. The pointer is over what is under it, and it is pressed through it, and a screen reader is not told of it.
 - It goes over the `ease` of its motion, as it comes in over it.
 
@@ -74,6 +75,17 @@ With `ease = "spring"`, a change in flight bends instead of starting over: the s
 - Under Reduce Motion, on the first frame of a page or on the frame it changes size, the box is its size at once.
 - In a long list built for what is in view (`Rows`), the rows are as tall as the page says at once. A box that is a row, or in one, goes over its time.
 - If such a box grows by more than the rows kept beyond the view, the end of the list shows a gap until it is there.
+
+## A new set
+
+A list that goes into another folder has not had its rows change: it is another page, and what the host does for a change (the old rows fade out where they were while the new ones fade in, rows of the same name slide from the old place to the new) is two pages drawn over each other. `set` says which it is. An element with an `id` that says `motion({ set = "/home/a" })` has what is inside it compared from frame to frame by that word: where it is another than at the last frame, what is inside is placed at once:
+
+- nothing in it comes in, goes out, slides or has a colour that follows (what was on its way ends where it was going);
+- what went from it, and what was going from it, is not drawn;
+- what is written in the box counts as inside it wherever it is drawn (an overlay stands against the page), and a box inside it that follows its laid size (`auto_size`) is at the size it has;
+- the box's own motion is as it was, and the frame after is a frame like any, so that a change inside the new set moves as it does.
+
+A box that has no `set` at one frame and one at the next, or the first set it says, is no change. The box needs no other motion (`motion({ set = path })` follows nothing of its own). The scroll of the box is the page's, as it is for any change: a page that wants the new set at the top says so in the same frame. `pencere.has("motion.set")`.
 
 ## A picture that turns
 
@@ -128,7 +140,7 @@ Three things are left out of a motion, and said once in the program's log:
 - an ease it has not;
 - a number that means nothing (the seconds of a spin or a loop, that are 0 or less).
 
-The rest moves: a page written for a later kit runs on this one without it. `pencere.has` says whether a kit has what came after the first: `"element.transform"`, `"motion.bounce"`, `"motion.rounded"`, `"motion.border"`, `"motion.shadow"`, `"motion.padding"`, `"motion.text_size"`, `"motion.transform"`, `"motion.loop"`, `"motion.auto_size"`, and `"motion.shift.rotate"` and `"motion.shift.scale"` for the turn and the size of an `enter` and an `exit`.
+The rest moves: a page written for a later kit runs on this one without it. `pencere.has` says whether a kit has what came after the first: `"element.transform"`, `"motion.bounce"`, `"motion.rounded"`, `"motion.border"`, `"motion.shadow"`, `"motion.padding"`, `"motion.text_size"`, `"motion.transform"`, `"motion.loop"`, `"motion.auto_size"`, `"motion.set"`, and `"motion.shift.rotate"` and `"motion.shift.scale"` for the turn and the size of an `enter` and an `exit`.
 
 A value of the wrong kind is the page's mistake, and is refused.[^kind]
 

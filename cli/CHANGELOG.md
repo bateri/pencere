@@ -8,6 +8,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Added
 
+- **A test reads how far a cut text fades**: `locator:fade()` is how far in from the end of its room the words of a thing are whole before they thin out, in points (the 22 of `truncate("fade", 22)`), and 0 for words that do not.
 - **`files.receive_folder(handle, to)` and `files.forget(handle)`**: a program builds the folder the person gave under the name `to` (in a hidden folder beside it, entry by entry, named when whole; a link as a link, never followed; what could not be read or made in `left_out`), copying it from `path` where it can show that it reads the person's files, and lets go of the handles of what it was given. A `progress` is told how far the folder has come. A test gives the page a real folder with `page:give_folder(name, dir)`, and the in-process program lists and reads it.
 - **`files.lend(handle, path)` and `files.is_lent(path, mark, token)`**: a program says where a file a pane asked for is, and proves that what another view lent is on its machine before it moves it. `page:give_pane_files(files[, { move = }])`, `page:lend(index[, carry])` and `page:panel()` of a paste play the other pane and the pasteboard in a test.
 - **A test lists what the page copied and plays a pane that asks where a copied file is**: `page:copies()` gives each put of files on the pasteboard by the person's act (`{ files =, cut = }`, oldest first), and `page:lend_copy(index[, copy])` is the pane that asks, as `page:lend` is for a drag.

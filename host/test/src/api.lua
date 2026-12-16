@@ -639,6 +639,23 @@ function Locator:grounds()
 	return {}
 end
 
+-- locator:fade(): how far in from the end of its room the first words in the one thing it names are drawn whole
+-- before they thin out, in points: the 22 a name that is cut and may thin out (`truncate("fade", 22)`, or the
+-- theme's `fade`) is whole to, as the page is laid out. It is the soft edge at the end of the words' clip, so
+-- that words inside a box that fades at its end (`scroll_fade`) say that box's. 0 where there is none, and
+-- where the thing has no words. Name the words themselves (`get_by_text`) where a thing holds more than one
+-- line. None or two things fail the test. A test asks `locator.fade ~= nil` first where an older host may
+-- not have it.
+function Locator:fade()
+	local item = the_one(self, "fade")
+	for _, run in ipairs(self.page.raw:snapshot().runs) do
+		if run.x >= item.x - 0.5 and run.y >= item.y - 0.5 and run.x < item.x + item.w and run.y < item.y + item.h then
+			return run.fade or 0
+		end
+	end
+	return 0
+end
+
 -- locator:state(): what a screen reader is told of the one thing it names, `{ checked =, mixed =,
 -- selected =, expanded =, disabled =, value = }`; `{}` for words found as text, fields found by
 -- words or label, and an id it is not told of. None or two things fail the test.

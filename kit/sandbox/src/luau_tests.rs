@@ -1332,6 +1332,47 @@ fn a_script_says_the_spring_the_looks_the_turn_and_the_loop_of_an_element() {
 
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
+fn a_motion_says_which_set_what_is_inside_it_is_by_a_word_or_a_number() {
+    let update = first(
+        r##"return { render = function()
+            return pencere.div()
+                :child(pencere.div():id("a"):motion({ set = "/home/a" }))
+                :child(pencere.div():id("b"):motion({ set = "/home/a" }))
+                :child(pencere.div():id("c"):motion({ set = "/home/b" }))
+                :child(pencere.div():id("n"):motion({ set = 3 }))
+                :child(pencere.div():id("t"):motion({ set = "3" }))
+                :child(pencere.div():id("none"):motion({ seconds = 0.1 }))
+                :child(pencere.div():id("both"):motion({ seconds = 0.1, set = "x", place = true }))
+        end }"##,
+        ModuleLimits::default(),
+    );
+    assert_eq!(update.closed, None);
+    let nodes = update.frame.expect("a page").root.fold();
+    let set = |index: usize| nodes[index].meta.motion.and_then(|motion| motion.set);
+    assert!(set(1).is_some(), "a word is a set");
+    assert_eq!(set(1), set(2), "the same words are the same set");
+    assert_ne!(set(1), set(3), "other words are another");
+    assert_eq!(set(4), set(5), "a number is the set of its digits");
+    assert_eq!(set(6), None, "a motion that says none has none");
+    assert_eq!(
+        nodes[7]
+            .meta
+            .motion
+            .map(|motion| (motion.place, motion.set.is_some())),
+        Some((true, true)),
+        "and the rest of a motion is as it was"
+    );
+    let bad = first(
+        r##"return { render = function()
+            return pencere.div():id("a"):motion({ set = true })
+        end }"##,
+        ModuleLimits::default(),
+    );
+    assert!(failed(&bad).contains("set"), "{}", failed(&bad));
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
 fn a_script_mixes_colours_fades_elements_names_fields_and_sets_its_words_apart() {
     let update = first(
         r##"return { render = function()

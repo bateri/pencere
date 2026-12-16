@@ -3152,6 +3152,53 @@ end)
     assert_eq!(text.matches("\nok ").count(), 2, "{text}");
 }
 
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_test_reads_how_far_a_cut_text_is_whole_before_it_thins_out() {
+    let app = App::new("fade", &[]);
+    app.write(
+        "src/view/page.lua",
+        r##"return {
+	render = function()
+		local function room(id, words)
+			return pencere.div():id(id):w(60):child(words)
+		end
+		return pencere.div():gap(8)
+			:child(room("wide", pencere.text("abcdefghijklmnopqrstuvwxyz"):truncate("fade", 22)))
+			:child(room("narrow", pencere.text("abcdefghijklmnopqrstuvwxyz"):truncate("fade", 9)))
+			:child(room("own", pencere.text("abcdefghijklmnopqrstuvwxyz"):truncate("fade")))
+			:child(room("ends", pencere.text("abcdefghijklmnopqrstuvwxyz"):truncate()))
+			:child(room("whole", pencere.text("abc")))
+	end,
+}
+"##,
+    );
+    app.write(
+        "test/fade_test.lua",
+        r##"local test = require("pencere.test")
+local expect = test.expect
+
+test("a name that thins out is whole as far in from its end as the page said", function()
+	local page = test.open({ calls = {} })
+	expect(page:get_by_id("wide"):fade()):to_equal(22)
+	expect(page:get_by_id("narrow"):fade()):to_equal(9)
+end)
+
+test("a name that says no distance is whole two of its letters in, and words that do not thin out say 0", function()
+	local page = test.open({ calls = {} })
+	local own = page:get_by_id("own"):fade()
+	expect(own > 0 and own ~= 22):to_equal(true)
+	expect(page:get_by_id("ends"):fade()):to_equal(0)
+	expect(page:get_by_id("whole"):fade()):to_equal(0)
+	expect(page:get_by_id("wide").fade ~= nil):to_equal(true)
+end)
+"##,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(text.matches("\nok ").count(), 2, "{text}");
+}
+
 const SUBCOMMANDS: &str = r#"local pencere = require("@pencere")
 local time = pencere.time
 local what = pencere.args[1]

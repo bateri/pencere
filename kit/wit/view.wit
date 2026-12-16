@@ -1220,6 +1220,12 @@ interface types {
         spin: option<f32>,
         /// It goes to a shift and back, over and over, as long as it is on the page.
         cycle: option<cycle>,
+        /// Which set what is inside it is, as the page says it (a part of the frame's `text`): where
+        /// it is another than at the last frame (a list that goes into another folder), what is
+        /// inside it is a new page and not a change of the old, and it is placed at once: nothing
+        /// comes in or goes out, slides or has a colour that follows, and what was going from it is
+        /// not drawn.
+        set: option<slice>,
     }
 
     /// What the application says of an element while the pointer rests on it: the tooltip of a

@@ -611,7 +611,7 @@ function(argv, input) return { stdout = "…", code = 0 } end }` answers for the
   `expect(value):to_equal` (with the difference), `to_contain`, `to_match`, `to_throw`. `.never` turns
   any of them round. `to_have_value` is a field's text (`""` where nothing was written) or the value
   a progress or a slider shows; a thing with neither fails. A test reads a secret field's text, and
-  the reading and a failure's report keep it hidden. `locator:opacity()` is how much of a thing shows (a
+  the reading and a failure's report keep it hidden. `locator:fade()` is how far a name that is cut is whole before it thins out, `locator:opacity()` is how much of a thing shows (a
   row that is dragged is faint) and `locator:tints()` the colours the images inside it are drawn in.
 - **The keys a page binds** are held to two keyboards, US and Turkish QWERTY PC, by every test that opens
   the page: a test fails, with the keys, the layout and why, for keys that no key of a layout makes

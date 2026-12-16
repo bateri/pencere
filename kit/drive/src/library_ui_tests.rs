@@ -1552,6 +1552,8 @@ end
     assert!(card.y >= anchor.y + anchor.h, "below its anchor");
     assert_eq!(page.focus(), Focus::Page, "the keyboard stays where it was");
     page.click("elsewhere")?;
+    // (It goes out over its time, and is drawn while it does.)
+    page.advance(0.5)?;
     assert!(!page.says("Hello"));
     assert_eq!(
         log(&page),
@@ -1559,9 +1561,11 @@ end
     );
     page.click("anchor")?;
     page.press("escape")?;
+    page.advance(0.5)?;
     assert!(!page.says("Hello"));
     page.click("anchor")?;
     page.click("anchor")?;
+    page.advance(0.5)?;
     assert!(
         !page.says("Hello"),
         "the anchor's own press toggles it, and does not close then open it"
@@ -1600,6 +1604,7 @@ end
         "a click into its own field is on its anchor"
     );
     page.click("other/field")?;
+    page.advance(0.5)?;
     assert!(
         !page.says("Hello"),
         "a click into another field is outside it"
@@ -9713,5 +9718,480 @@ fn a_lazy_list_shown_again_with_rows_where_it_had_placeholders_long_before_has_t
         opacity_of(&mut page, "files/row/k1") < 1.0,
         "the placeholders were not drawn just before: these rows are new"
     );
+    Ok(())
+}
+
+/// Two folders with a row of the same name (`readme`) in both, a button that goes into the other and one that
+/// takes the first row of the one it is in, the list's motion as `OPTIONS` says.
+const FOLDERS: &str = r#"
+S.folders = {
+    a = { { key = "readme", title = "README.md" }, { key = "a1", title = "Alpha" }, { key = "a2", title = "Beta" } },
+    b = { { key = "b1", title = "Gamma" }, { key = "b2", title = "Delta" }, { key = "readme", title = "README.md" } },
+}
+S.at = "a"
+view = function(u)
+    return pencere.div():h(300):w(300):gap(4)
+        :child(u:button("go", { title = "Go" }))
+        :child(u:button("drop", { title = "Drop" }))
+        :child(u:list("files", { items = S.folders[S.at], OPTIONS }))
+end
+on_action = function(act)
+    if act.from == "go" then
+        S.at = S.at == "a" and "b" or "a"
+    elseif act.from == "drop" then
+        table.remove(S.folders[S.at], 1)
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_that_goes_into_another_folder_has_its_rows_at_once_where_the_page_says_the_set()
+-> Result<(), Error> {
+    let mut page = open(&FOLDERS.replace("OPTIONS", "motion = { set = S.at },"))?;
+    page.advance(0.6)?;
+    page.click("go")?;
+    page.step()?;
+    assert_eq!(going(&mut page), 0, "no row of the old folder is drawn");
+    assert!(
+        page.bounds("files/row/a1").is_none() && !page.says("Alpha"),
+        "the rows of the old folder are gone"
+    );
+    assert_eq!(
+        opacity_of(&mut page, "files/row/b1"),
+        1.0,
+        "a row of the new folder is not fading in"
+    );
+    let readme = bounds_of(&page, "files/row/readme");
+    let gamma = bounds_of(&page, "files/row/b1");
+    assert!(
+        readme.y > gamma.y,
+        "README.md is the last row of the new folder"
+    );
+    page.advance(0.12)?;
+    assert_eq!(going(&mut page), 0);
+    assert_eq!(
+        bounds_of(&page, "files/row/readme"),
+        readme,
+        "the row of the same name does not slide from where it was"
+    );
+    page.advance(0.6)?;
+    assert_eq!(bounds_of(&page, "files/row/readme"), readme);
+    assert_eq!(opacity_of(&mut page, "files/row/b2"), 1.0);
+    // A change within the folder moves as a list's does: the row taken goes out and the others come up.
+    page.click("drop")?;
+    page.step()?;
+    assert!(
+        going(&mut page) >= 1,
+        "a row taken from the new folder goes out"
+    );
+    page.advance(0.6)?;
+    assert_eq!(going(&mut page), 0);
+    // Back to the first: at once again.
+    page.click("go")?;
+    page.step()?;
+    assert_eq!(going(&mut page), 0);
+    assert_eq!(opacity_of(&mut page, "files/row/a2"), 1.0);
+    assert_eq!(page.audit(), [], "{}", crate::audit::report(&page.audit()));
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_list_that_says_no_set_has_the_rows_of_another_folder_cross_and_slide_as_rows_do()
+-> Result<(), Error> {
+    let mut page = open(&FOLDERS.replace("OPTIONS", "motion = true,"))?;
+    page.advance(0.6)?;
+    let was = bounds_of(&page, "files/row/readme");
+    page.click("go")?;
+    page.step()?;
+    assert!(
+        going(&mut page) >= 1,
+        "the rows of the old folder go out where they were"
+    );
+    assert!(
+        opacity_of(&mut page, "files/row/b1") < 1.0,
+        "and those of the new come in"
+    );
+    let start = bounds_of(&page, "files/row/readme").y;
+    assert!(
+        start < was.y + 8.0,
+        "the row of the same name starts where it was: {start} from {}",
+        was.y
+    );
+    page.advance(0.6)?;
+    assert!(
+        bounds_of(&page, "files/row/readme").y > start + was.h,
+        "and slides to its place in the new folder"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_set_is_a_string_or_a_number_and_a_motion_with_one_is_a_motion() -> Result<(), Error> {
+    for bad in [
+        "motion = { set = true },",
+        "motion = { set = {} },",
+        "motion = { set = 0 / 0 },",
+    ] {
+        let why = failing(&FOLDERS.replace("OPTIONS", bad));
+        assert!(why.contains("set"), "{bad}: {why}");
+    }
+    // A number is a set as a word is: another number is another set, and the same is the same.
+    let mut page = open(&FOLDERS.replace("OPTIONS", "motion = { set = S.at == 'a' and 1 or 2 },"))?;
+    page.advance(0.6)?;
+    page.click("go")?;
+    page.step()?;
+    assert_eq!(going(&mut page), 0, "another number is another set");
+    let mut page = open(&FOLDERS.replace("OPTIONS", "motion = { set = 7 },"))?;
+    page.advance(0.6)?;
+    page.click("go")?;
+    page.step()?;
+    assert!(
+        going(&mut page) >= 1,
+        "the same number is a change within the set, and it moves"
+    );
+    Ok(())
+}
+
+/// A tree of a folder that a button opens and shuts, its motion as `OPTIONS` says.
+const MOVING_TREE: &str = r#"
+S.kids = { src = { "src/a.lua", "src/b.lua" } }
+S.state = { expanded = {}, cursor = nil }
+view = function(u)
+    return pencere.div():h(300):w(300):gap(4)
+        :child(u:button("fold", { title = "Fold" }))
+        :child(u:tree("files", { roots = { "src", "doc" }, state = S.state, height = 24, OPTIONS
+            children = function(key) return S.kids[key] end,
+            item = function(key) return { title = string.match(key, "[^/]+$") } end }))
+end
+on_action = function(act)
+    if act.from == "fold" then
+        S.state.expanded.src = not S.state.expanded.src
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_tree_that_moves_has_what_opens_come_in_and_the_rows_under_it_slide_and_what_shuts_go_out()
+-> Result<(), Error> {
+    let mut page = open(&MOVING_TREE.replace("OPTIONS", "motion = true,"))?;
+    page.advance(0.6)?;
+    let doc = bounds_of(&page, "files/list/row/doc");
+    page.click("fold")?;
+    page.step()?;
+    assert!(
+        opacity_of(&mut page, "files/list/row/src/a.lua") < 1.0,
+        "a node that opens comes in"
+    );
+    assert!(
+        bounds_of(&page, "files/list/row/doc").y < doc.y + 2.0 * doc.h,
+        "the row under it slides down"
+    );
+    page.advance(0.12)?;
+    let sliding = bounds_of(&page, "files/list/row/doc").y;
+    assert!(
+        sliding > doc.y && sliding < doc.y + 2.0 * doc.h,
+        "{sliding} {doc:?}"
+    );
+    page.advance(0.6)?;
+    assert_eq!(opacity_of(&mut page, "files/list/row/src/a.lua"), 1.0);
+    assert!((bounds_of(&page, "files/list/row/doc").y - (doc.y + 2.0 * doc.h)).abs() < 0.5);
+    page.click("fold")?;
+    page.step()?;
+    assert!(
+        going(&mut page) >= 2,
+        "the nodes that shut go out where they were"
+    );
+    page.advance(0.6)?;
+    assert_eq!(going(&mut page), 0);
+    assert!((bounds_of(&page, "files/list/row/doc").y - doc.y).abs() < 0.5);
+    // The ground of the row under the pointer follows it, as a list's does.
+    page.hover("files/list/row/doc")?;
+    page.step()?;
+    let first = ground_of(&page, "files/list/row/doc");
+    page.advance(0.6)?;
+    assert!(first < ground_of(&page, "files/list/row/doc"));
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_tree_with_no_motion_is_as_it_was_and_one_that_says_a_motion_that_is_not_one_fails()
+-> Result<(), Error> {
+    let mut page = open(&MOVING_TREE.replace("OPTIONS", ""))?;
+    page.advance(0.6)?;
+    page.click("fold")?;
+    page.step()?;
+    assert_eq!(opacity_of(&mut page, "files/list/row/src/a.lua"), 1.0);
+    page.click("fold")?;
+    page.step()?;
+    assert_eq!(going(&mut page), 0);
+    let why = failing(&MOVING_TREE.replace("OPTIONS", "motion = { seconds = 'long' },"));
+    assert!(why.contains("tree") || why.contains("seconds"), "{why}");
+    Ok(())
+}
+
+/// Tiles a button adds one to, takes the first from and widens the room of, their motion as `OPTIONS` says.
+const MOVING_TILES: &str = r#"
+S.items = {}
+for index = 1, 6 do
+    table.insert(S.items, { key = "t" .. index, title = "Tile " .. index })
+end
+S.count = 6
+S.wide = true
+S.state = { cursor = nil, marks = {} }
+view = function(u)
+    return pencere.div():size_full():gap(4)
+        :child(u:button("add", { title = "Add" }))
+        :child(u:button("drop", { title = "Drop" }))
+        :child(u:button("narrow", { title = "Narrow" }))
+        :child(pencere.div():w(S.wide and 700 or 300):h(400):child(u:tiles("pics", { items = S.items, state = S.state, OPTIONS })))
+end
+on_action = function(act)
+    if act.from == "add" then
+        S.count += 1
+        table.insert(S.items, 1, { key = "n" .. S.count, title = "New " .. S.count })
+    elseif act.from == "drop" then
+        table.remove(S.items, 1)
+    elseif act.from == "narrow" then
+        S.wide = not S.wide
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn tiles_that_move_have_one_added_come_in_the_others_slide_and_one_taken_go_out()
+-> Result<(), Error> {
+    let mut page = open(&MOVING_TILES.replace("OPTIONS", "motion = true,"))?;
+    page.advance(0.6)?;
+    let second = bounds_of(&page, "pics/tile/t1");
+    page.click("add")?;
+    page.step()?;
+    assert!(
+        opacity_of(&mut page, "pics/tile/n7") < 1.0,
+        "the tile added comes in"
+    );
+    assert!(
+        bounds_of(&page, "pics/tile/t1").x < second.x + (second.w + 8.0) / 2.0,
+        "the others are where they were, to slide"
+    );
+    page.advance(0.12)?;
+    let sliding = bounds_of(&page, "pics/tile/t1").x;
+    assert!(
+        sliding > second.x && sliding < second.x + second.w + 8.0,
+        "{sliding} {second:?}"
+    );
+    page.advance(0.6)?;
+    assert_eq!(opacity_of(&mut page, "pics/tile/n7"), 1.0);
+    assert!(bounds_of(&page, "pics/tile/t1").x > second.x + second.w);
+    page.click("drop")?;
+    page.step()?;
+    assert!(going(&mut page) >= 1, "the tile taken goes out");
+    page.advance(0.6)?;
+    assert_eq!(going(&mut page), 0);
+    assert!((bounds_of(&page, "pics/tile/t1").x - second.x).abs() < 0.5);
+    // A tile under the pointer has its ground follow it.
+    page.hover("pics/tile/t2")?;
+    page.step()?;
+    let first = ground_of(&page, "pics/tile/t2");
+    page.advance(0.6)?;
+    assert!(first < ground_of(&page, "pics/tile/t2"));
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn tiles_that_wrap_to_another_number_in_a_line_are_where_they_wrap_to_at_once() -> Result<(), Error>
+{
+    let mut page = open(&MOVING_TILES.replace("OPTIONS", "motion = true,"))?;
+    page.advance(0.6)?;
+    let before = bounds_of(&page, "pics/tile/t6");
+    page.click("narrow")?;
+    for _ in 0..3 {
+        page.step()?;
+    }
+    let wrapped = bounds_of(&page, "pics/tile/t6");
+    assert!(
+        wrapped.y > before.y,
+        "the sixth tile is on a line of its own now: {wrapped:?} {before:?}"
+    );
+    assert_eq!(going(&mut page), 0, "none goes out for the wrapping");
+    page.advance(0.3)?;
+    assert_eq!(
+        bounds_of(&page, "pics/tile/t6"),
+        wrapped,
+        "and none slides to where it wraps"
+    );
+    assert_eq!(opacity_of(&mut page, "pics/tile/t6"), 1.0);
+    Ok(())
+}
+
+/// A popover a button opens, its motion as `OPTIONS` says.
+const MOVING_POPOVER: &str = r#"
+S.open = false
+view = function(u)
+    local root = pencere.div():gap(8):p(20)
+        :child(u:button("anchor", { title = "Anchor" }))
+    if S.open then
+        root:child(u:popover("card", { anchor = "anchor", side = "below", OPTIONS }, pencere.div():p(8):child(pencere.text("Hello"))))
+    end
+    return root
+end
+on_action = function(act)
+    if act.from == "anchor" then
+        S.open = not S.open
+    elseif act.from == "card" and act.kind == "dismiss" then
+        S.open = false
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_popover_goes_out_fading_over_the_themes_seconds_and_is_there_no_more_after_them()
+-> Result<(), Error> {
+    let mut page = open(&MOVING_POPOVER.replace("OPTIONS", ""))?;
+    page.click("anchor")?;
+    page.advance(0.3)?;
+    assert!(page.says("Hello"));
+    assert_eq!(opacity_of(&mut page, "card"), 1.0);
+    page.press("escape")?;
+    page.step()?;
+    assert!(going(&mut page) >= 1, "the card is drawn while it goes");
+    page.advance(0.12)?;
+    assert!(
+        going(&mut page) >= 1,
+        "it goes over 0.24 seconds, not the 0.12 it comes in over"
+    );
+    page.advance(0.2)?;
+    assert_eq!(going(&mut page), 0);
+    assert!(!page.says("Hello"));
+    assert!(page.bounds("card").is_none());
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_popover_goes_at_once_where_its_motion_is_false_and_over_its_own_seconds_where_it_says()
+-> Result<(), Error> {
+    let mut page = open(&MOVING_POPOVER.replace("OPTIONS", "motion = false,"))?;
+    page.click("anchor")?;
+    page.advance(0.3)?;
+    page.press("escape")?;
+    page.step()?;
+    assert_eq!(going(&mut page), 0);
+    assert!(!page.says("Hello"));
+    let mut page = open(&MOVING_POPOVER.replace("OPTIONS", "motion = { seconds = 0.6 },"))?;
+    page.click("anchor")?;
+    page.advance(0.7)?;
+    page.press("escape")?;
+    page.advance(0.4)?;
+    assert!(going(&mut page) >= 1, "0.6 seconds are not over in 0.4");
+    page.advance(0.4)?;
+    assert_eq!(going(&mut page), 0);
+    let why = failing(
+        &MOVING_POPOVER
+            .replace("OPTIONS", "motion = { rise = 'far' },")
+            .replace("S.open = false", "S.open = true"),
+    );
+    assert!(why.contains("motion"), "{why}");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_page_asks_whether_the_kit_has_a_set_a_tree_that_moves_and_a_popover_that_goes_out()
+-> Result<(), Error> {
+    let page = open(
+        r#"
+view = function(u)
+    local words = {}
+    for _, name in { "motion.set", "ui.list.motion_set", "ui.tree.motion", "ui.tiles.motion", "ui.popover.exit" } do
+        table.insert(words, name .. "=" .. tostring(pencere.has(name)))
+    end
+    return pencere.text(table.concat(words, " "))
+end
+"#,
+    )?;
+    assert!(
+        page.says("motion.set=true ui.list.motion_set=true ui.tree.motion=true ui.tiles.motion=true ui.popover.exit=true"),
+        "{:?}",
+        page.words()
+    );
+    Ok(())
+}
+
+/// A popover a button opens by one of two buttons, then closes: it is asked for again by the other.
+const TWO_ANCHORS: &str = r#"
+S.at = nil
+view = function(u)
+    local root = pencere.div():row():gap(120):p(20)
+        :child(u:button("one", { title = "One" }))
+        :child(u:button("two", { title = "Two" }))
+        :child(u:button("shut", { title = "Shut" }))
+    if S.at ~= nil then
+        root:child(u:popover("tip", { anchor = S.at, side = "below" }, pencere.div():p(8):child(pencere.text("Hello"))))
+    end
+    return root
+end
+on_action = function(act)
+    if act.from == "one" or act.from == "two" then
+        S.at = act.from
+    elseif act.from == "shut" then
+        S.at = nil
+    end
+end
+"#;
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_popover_asked_for_by_another_element_in_its_going_comes_in_there_and_the_one_that_went_is_not_drawn()
+-> Result<(), Error> {
+    let mut page = open(TWO_ANCHORS)?;
+    page.click("one")?;
+    page.advance(0.4)?;
+    page.click("shut")?;
+    page.advance(0.08)?;
+    assert!(going(&mut page) >= 1, "it goes");
+    page.click("two")?;
+    page.step()?;
+    assert_eq!(
+        going(&mut page),
+        0,
+        "the one that went is not drawn beside it"
+    );
+    let (card, anchor) = (bounds_of(&page, "tip"), bounds_of(&page, "two"));
+    assert!(
+        (card.x - anchor.x).abs() < 1.0,
+        "it is by the second, not on its way from the first: {card:?} {anchor:?}"
+    );
+    assert!(
+        opacity_of(&mut page, "tip") < 0.6,
+        "it comes in as a new one"
+    );
+    page.advance(0.5)?;
+    assert_eq!(opacity_of(&mut page, "tip"), 1.0);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_popover_by_an_editor_goes_at_once_unless_the_page_says_a_motion() -> Result<(), Error> {
+    let mut page = card_page(r#"{ "escape" }"#)?;
+    page.dwell("code", 12.0, 12.0)?;
+    page.advance(0.3)?;
+    assert!(page.says("About alpha"));
+    page.press("escape")?;
+    page.step()?;
+    assert_eq!(
+        going(&mut page),
+        0,
+        "the text it stands by is not where the card was: it is gone"
+    );
+    assert!(!page.says("About alpha"));
     Ok(())
 }

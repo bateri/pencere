@@ -79,6 +79,12 @@ pub struct Motion {
     pub spin: Option<f32>,
     /// It goes to a shift and back, over and over, for as long as it is on the page.
     pub cycle: Option<Cycle>,
+    /// Which set what is inside it is: where it is another than at the last frame (a list that goes
+    /// into another folder), what is inside it is a new page and not a change of the old: it is placed
+    /// at once, with no coming in, no going out, no slide and no colour that follows, and what was
+    /// going from it is not drawn. A change inside the same set moves as it does. The number is the
+    /// page's: any, and nothing says which came before.
+    pub set: Option<u64>,
 }
 
 impl Motion {
@@ -104,6 +110,7 @@ impl Motion {
             exit: None,
             spin: None,
             cycle: None,
+            set: None,
         }
     }
 
@@ -228,6 +235,15 @@ impl Motion {
     pub const fn spin(self, seconds: f32) -> Self {
         Self {
             spin: Some(seconds),
+            ..self
+        }
+    }
+
+    /// What is inside it is the set `set` ([`Motion::set`]).
+    #[must_use]
+    pub const fn set(self, set: u64) -> Self {
+        Self {
+            set: Some(set),
             ..self
         }
     }
@@ -1063,6 +1079,11 @@ struct Look {
     /// still on the page. The last is always the page itself, which is where an element that is
     /// laid against the page (an overlay) and one that nothing with a name held are.
     chain: Vec<Link>,
+    /// The names of every box it was written in, nearest first, whatever held it where it went
+    /// from (an overlay is held by the page and was written in the box it stands by).
+    scope: Vec<Id>,
+    /// Where it stood when it was last laid out, against the box that held it ([`Track::place`]).
+    place: (f32, f32),
     exit: Shift,
     /// How it goes over its time: the ease its motion says.
     ease: Ease,
@@ -1088,12 +1109,25 @@ struct Ghost {
     drawn: bool,
 }
 
+/// What the walk of a page's elements, before it is laid out, tells the work that follows the layout.
+#[derive(Debug, Default)]
+struct Walk {
+    /// The elements that move, as the page names them.
+    seen: HashSet<Id>,
+    /// Those of them that were not there at the last frame.
+    fresh: HashSet<Id>,
+    /// The boxes that show another set than at the last frame ([`Motion::set`]).
+    changed: HashSet<Id>,
+}
+
 /// What the host keeps between the frames of a page for its motion: where each element that moves
 /// was, and the elements that are going.
 #[derive(Clone, Debug, Default)]
 pub struct Motions {
     tracks: HashMap<Id, Track>,
     ghosts: Vec<Ghost>,
+    /// The set each box that says one ([`Motion::set`]) showed at the last frame.
+    sets: HashMap<Id, u64>,
     /// How far each box with an id that scrolls was scrolled, pixels.
     scrolls: HashMap<Id, (f32, f32)>,
     /// The page size and scale of the last layout.
@@ -1138,16 +1172,23 @@ impl Motions {
         let first = self.last.is_none();
         self.last = Some((viewport, scale));
         let mut pace = Pace::default();
-        let mut seen = HashSet::new();
-        let mut fresh = HashSet::new();
+        let mut walk = Walk::default();
         let outer = DEFAULT_TEXT.size.unwrap_or(12.5);
-        self.before(
-            &mut root, now, still, &mut seen, &mut fresh, &mut pace, outer,
-        );
+        self.before(&mut root, now, still, &mut walk, &mut pace, outer);
+        self.sets.retain(|id, _| walk.seen.contains(id));
         let spare = pace.fits.then(|| root.clone());
         let mut laid = layout(root, viewport, scale, measure);
         if let Some(spare) = &spare {
-            laid = self.fit(laid, spare, viewport, measure, now, still, &mut pace);
+            laid = self.fit(
+                laid,
+                spare,
+                viewport,
+                measure,
+                now,
+                still,
+                &walk.changed,
+                &mut pace,
+            );
         }
         // What the frames that follow are drawn from, while something on the page can move.
         self.base = laid
@@ -1160,7 +1201,7 @@ impl Motions {
             })
             .then(|| laid.clone());
         let tree = laid.nodes.len();
-        self.after(&mut laid, now, still, first, &seen, &fresh, &mut pace);
+        self.after(&mut laid, now, still, first, &walk, &mut pace);
         cycles(&mut laid, now, reduce_motion, &mut pace);
         self.remember(&laid, tree);
         self.pace = pace;
@@ -1184,17 +1225,12 @@ impl Motions {
             }
             pace.finite |= track.change.is_some();
         }
-        let seen = self.tracks.keys().copied().collect();
+        let walk = Walk {
+            seen: self.tracks.keys().copied().collect(),
+            ..Walk::default()
+        };
         let tree = laid.nodes.len();
-        self.after(
-            &mut laid,
-            now,
-            reduce_motion,
-            false,
-            &seen,
-            &HashSet::new(),
-            &mut pace,
-        );
+        self.after(&mut laid, now, reduce_motion, false, &walk, &mut pace);
         cycles(&mut laid, now, reduce_motion, &mut pace);
         self.remember(&laid, tree);
         self.pace = pace;
@@ -1227,12 +1263,14 @@ impl Motions {
         element: &mut Element,
         now: f64,
         still: bool,
-        seen: &mut HashSet<Id>,
-        fresh: &mut HashSet<Id>,
+        walk: &mut Walk,
         pace: &mut Pace,
         outer: f32,
     ) {
         let said = element.style.text.size.unwrap_or(outer);
+        // What is inside a box that shows another set is placed at once: what follows a change
+        // there is at its end.
+        let mut inside = still;
         if let (Some(id), Some(motion)) = (element.meta.id, element.meta.motion) {
             // A box that follows its laid size is moved by that, whatever its style says.
             pace.fits |= motion.auto_size;
@@ -1241,9 +1279,17 @@ impl Motions {
                 ..motion
             };
             let target = Values::of(&element.style, &motion, outer);
-            seen.insert(id);
+            walk.seen.insert(id);
+            if let Some(set) = motion.set {
+                if self.sets.insert(id, set).is_some_and(|was| was != set) {
+                    walk.changed.insert(id);
+                    inside = true;
+                }
+            } else {
+                self.sets.remove(&id);
+            }
             let track = self.tracks.entry(id).or_insert_with(|| {
-                fresh.insert(id);
+                walk.fresh.insert(id);
                 Track {
                     target,
                     from: target,
@@ -1281,7 +1327,7 @@ impl Motions {
             track.values(now).apply(&mut element.style, &motion);
         }
         for child in &mut element.children {
-            self.before(child, now, still, seen, fresh, pace, said);
+            self.before(child, now, inside, walk, pace, said);
         }
     }
 
@@ -1293,11 +1339,18 @@ impl Motions {
         now: f64,
         still: bool,
         first: bool,
-        seen: &HashSet<Id>,
-        fresh: &HashSet<Id>,
+        walk: &Walk,
         pace: &mut Pace,
     ) {
         let scale = laid.scale;
+        // What went from a box that shows another set than at the last frame, whatever held it where
+        // it went from (an overlay written in it is held by the page): it is of the old set.
+        let changed_by = |look: &Look| {
+            !walk.changed.is_empty()
+                && (look.scope.iter())
+                    .chain(look.chain.iter().filter_map(|link| link.id.as_ref()))
+                    .any(|id| walk.changed.contains(id))
+        };
         // The boxes that scroll, and whether each has scrolled since the last frame: what
         // scrolling brings in or takes out does not come or go over time.
         let mut scrolls = HashMap::new();
@@ -1335,7 +1388,10 @@ impl Motions {
                 .and_then(|(parent, _)| laid.nodes.get(parent))
                 .map_or((0.0, 0.0), content_origin);
             let place = (corner.0 - origin.0, corner.1 - origin.1);
-            let quiet = still || in_scrolled(&laid.nodes, index);
+            // What is inside a box that shows another set than at the last frame is a new page, and is
+            // placed at once.
+            let calm = within(&laid.nodes, index, &walk.changed);
+            let quiet = still || calm || in_scrolled(&laid.nodes, index);
             // A box that is there and that a box around it cuts off whole is not seen to come: the
             // row of a long list that is built past the end of the view comes at rest.
             let shown = Laid::shown(node);
@@ -1353,7 +1409,7 @@ impl Motions {
                 index += 1;
                 continue;
             };
-            if fresh.contains(&id) {
+            if walk.fresh.contains(&id) {
                 track.place = place;
                 // What comes back while it goes takes over from where it has got to, as it was drawn
                 // (how faint and how far off, with the way it came in that it had not finished): the
@@ -1373,6 +1429,14 @@ impl Motions {
                             return None;
                         }
                         let first = ghost.look.nodes.first()?;
+                        // One that comes back somewhere else is not the one that went (a card by
+                        // another element) unless it follows its place: it comes in as a new one.
+                        if !motion.place
+                            && ((ghost.look.place.0 - place.0).abs() > 1.0
+                                || (ghost.look.place.1 - place.1).abs() > 1.0)
+                        {
+                            return None;
+                        }
                         let (exit, t) = (ghost.look.exit, ghost.leg.at(now));
                         Some(Shift {
                             opacity: (first.opacity / node.opacity.max(f32::EPSILON)
@@ -1409,10 +1473,10 @@ impl Motions {
                 }
                 track.place = place;
             }
-            if still || track.slide.is_some_and(|leg| leg.done(now)) {
+            if still || calm || track.slide.is_some_and(|leg| leg.done(now)) {
                 track.slide = None;
             }
-            if still || track.enter.is_some_and(|(_, leg)| leg.done(now)) {
+            if still || calm || track.enter.is_some_and(|(_, leg)| leg.done(now)) {
                 track.enter = None;
             }
             let (mut dx, mut dy) = track.offset(now);
@@ -1450,7 +1514,7 @@ impl Motions {
         let gone: Vec<Id> = self
             .tracks
             .keys()
-            .filter(|id| !seen.contains(id))
+            .filter(|id| !walk.seen.contains(id))
             .copied()
             .collect();
         for id in gone {
@@ -1463,7 +1527,9 @@ impl Motions {
                 .first()
                 .and_then(|link| link.id)
                 .is_some_and(|holder| scrolled.contains(&holder));
-            if still || scrolled_off {
+            // What went from a box that shows another set is not of the set that is shown: it is not
+            // drawn going.
+            if still || scrolled_off || changed_by(&look) {
                 continue;
             }
             self.ghosts.push(Ghost {
@@ -1476,7 +1542,8 @@ impl Motions {
         if still {
             self.ghosts.clear();
         }
-        self.ghosts.retain(|ghost| !ghost.leg.done(now));
+        self.ghosts
+            .retain(|ghost| !ghost.leg.done(now) && !changed_by(&ghost.look));
         // What came back with a way of its own took over from the one that went (above); one that came
         // back with none is not drawn beside it either.
         let present: HashSet<Id> = if self.ghosts.is_empty() {
@@ -1620,10 +1687,12 @@ impl Motions {
             let Some(track) = self.tracks.get_mut(&id) else {
                 continue;
             };
+            let place = track.place;
             track.look = motion.exit.map(|exit| {
                 let end = subtree_end(&laid.nodes, index).min(tree);
                 Look {
                     id,
+                    place,
                     nodes: laid
                         .nodes
                         .get(index..end)
@@ -1639,6 +1708,9 @@ impl Motions {
                         })
                         .collect(),
                     chain: holders(&laid.nodes, index),
+                    scope: ancestors(&laid.nodes, index)
+                        .filter_map(|parent| laid.nodes.get(parent)?.meta.id)
+                        .collect(),
                     exit,
                     ease: motion.ease,
                 }
@@ -1742,6 +1814,17 @@ fn subtree_end(nodes: &[Node], index: usize) -> usize {
         end += 1;
     }
     end
+}
+
+/// Whether the box at `index` was written inside one of the boxes `named`.
+fn within(nodes: &[Node], index: usize, named: &HashSet<Id>) -> bool {
+    !named.is_empty()
+        && ancestors(nodes, index).any(|parent| {
+            nodes
+                .get(parent)
+                .and_then(|node| node.meta.id)
+                .is_some_and(|id| named.contains(&id))
+        })
 }
 
 fn is_under(nodes: &[Node], index: usize, outer: usize) -> bool {

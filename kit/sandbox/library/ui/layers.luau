@@ -510,6 +510,8 @@ end
 local DISMISSALS = { escape = true, away = true, edit = true, caret = true, scroll = true, leave = true }
 local EDITOR_DISMISSALS = { "escape", "away", "edit", "caret", "scroll", "leave" }
 local ELEMENT_DISMISSALS = { "escape", "away" }
+-- How long a popover takes to come in where the page does not say, seconds.
+local POPOVER_IN = 0.12
 -- How long the pointer may be off the word before the card goes, seconds (VS Code's
 -- `editor.hover.hidingDelay` and Zed's `hover_popover_hiding_delay`).
 local HIDE_DELAY = 0.3
@@ -550,6 +552,10 @@ end
 -- what else `dismiss` lists. `focus = true` is the card whose body the keys ↑ ↓ ⇞ ⇟ scroll (commands of the page, while it is
 -- open) and Escape closes, with the keyboard staying in the editor.
 -- `scrollbar` is `"auto"` (the system's) or `"none"`: the card's body with no bar.
+-- `motion` is a modal's (`{ seconds =, ease =, rise = }`, or `false` for a card that is there and gone at
+-- once): the card comes in over 0.12 seconds (the `seconds` the page says, and an ease out unless it says
+-- another) and goes out as a dialog's card does, faint and sunk by the theme's `rise`, over the theme's
+-- `moves.seconds`, and is drawn while it goes. A card by an editor goes at once unless the page says a `motion`.
 local Popover = core.component("popover", {
 	check = function(props)
 		local anchor = props.anchor
@@ -573,7 +579,7 @@ local Popover = core.component("popover", {
 		if props.hide_delay ~= nil and (type(props.hide_delay) ~= "number" or props.hide_delay < 0) then
 			return "a popover's hide_delay is a number of seconds"
 		end
-		return core.scrollbar_check(props, "a popover")
+		return core.scrollbar_check(props, "a popover") or layers.motion_check(props, "a popover")
 	end,
 	state = function()
 		-- When the pointer left the word the card is for, while the card waits to go.
@@ -599,8 +605,26 @@ local Popover = core.component("popover", {
 			:rounded(t.radius.card)
 			:border(1, t.line)
 			:shadow(0, 8, 24, alpha("shadow", 0.4))
-			:motion({ seconds = 0.12, enter = { opacity = 0, seconds = 0.12 } })
 			:child(body)
+		if props.motion ~= false then
+			-- It comes in over the 0.12 seconds it always did (or the `seconds` the page says) and goes out as a dialog's
+			-- card does: faint, and sunk by the theme's `rise`, over the theme's `moves.seconds` (the page's `motion`
+			-- says others), drawn while it goes and pressed by nothing. A card by an editor's caret or a range of its
+			-- text goes at once unless the page says a `motion`: the text it stands by scrolls and changes, and a card
+			-- that stayed where the text was would stay off it.
+			local moves = theme.moves(t, props.motion, 2)
+			local given = type(props.motion) == "table" and props.motion or {}
+			local coming = given.seconds or POPOVER_IN
+			local motion = {
+				seconds = coming,
+				ease = given.ease or "out",
+				enter = { opacity = 0, seconds = coming },
+			}
+			if props.motion ~= nil or props.editor == nil then
+				motion.exit = { opacity = 0, dy = moves.rise, seconds = moves.seconds }
+			end
+			card:motion(motion)
+		end
 		if props.width ~= nil then
 			card:w(props.width)
 		end
