@@ -8114,6 +8114,82 @@ fn a_list_with_multi_extends_the_range_with_shift_and_the_arrow_keys() -> Result
     Ok(())
 }
 
+/// What the elements of `page` named `<list>/<key>` say of being chosen: the keys of those said to be
+/// selected, and `!` after one that says it is not marked.
+fn chosen_of(page: &Headless, list: &str, keys: &[&str]) -> String {
+    let said = |key: &&str| {
+        let item = accessible(page, &format!("{list}/{key}"));
+        let not_marked = item.detail.description.as_deref() == Some("not marked");
+        assert!(
+            item.state.selected || !not_marked,
+            "{key} is not marked and is not the one the cursor is on"
+        );
+        item.state
+            .selected
+            .then(|| format!("{key}{}", if not_marked { "!" } else { "" }))
+    };
+    keys.iter().filter_map(said).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_row_that_is_marked_is_read_as_selected_and_the_cursor_says_where_it_is_on_one_that_is_not()
+-> Result<(), Error> {
+    let keys = ["k1", "k2", "k3", "k4", "k5", "k6"];
+    let mut page = open(LIST)?;
+    page.click("results/row/k2")?;
+    assert_eq!(
+        chosen_of(&page, "results/row", &keys),
+        "k2",
+        "nothing is marked: the cursor alone, and it has nothing to say of marks"
+    );
+    page.press("shift+down")?;
+    page.press("shift+down")?;
+    assert_eq!(chosen_of(&page, "results/row", &keys), "k2 k3 k4");
+    let reading = page.reading().text();
+    for title in ["Item 2", "Item 3", "Item 4"] {
+        let line = reading
+            .lines()
+            .find(|line| line.contains(&format!("\"{title}\"")))
+            .unwrap_or_else(|| panic!("{title} is read: {reading}"));
+        assert!(line.contains("[selected"), "{line}");
+    }
+    // An arrow with no shift goes on and leaves the marks: the cursor is on a row that is not one of them.
+    page.press("down")?;
+    assert_eq!(chosen_of(&page, "results/row", &keys), "k2 k3 k4 k5!");
+    page.press("space")?;
+    assert_eq!(chosen_of(&page, "results/row", &keys), "k2 k3 k4 k5");
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_tile_and_a_node_that_are_marked_are_read_as_selected_too() -> Result<(), Error> {
+    let mut tiles = open(TILES)?;
+    tiles.click("pics/tile/t1")?;
+    tiles.press("shift+right")?;
+    let keys = ["t1", "t2", "t3", "t4"];
+    assert_eq!(chosen_of(&tiles, "pics/tile", &keys), "t1 t2");
+    tiles.press("right")?;
+    assert_eq!(chosen_of(&tiles, "pics/tile", &keys), "t1 t2 t3!");
+
+    let mut tree = open(&TREE.replace("height = 24,", "height = 24, multi = true,"))?;
+    tree.click("files/list/row/src")?;
+    tree.press("down")?;
+    tree.press("shift+down")?;
+    let keys = ["src", "src/a.lua", "src/lib", "src/z.lua"];
+    assert_eq!(
+        chosen_of(&tree, "files/list/row", &keys),
+        "src/a.lua src/lib"
+    );
+    tree.press("down")?;
+    assert_eq!(
+        chosen_of(&tree, "files/list/row", &keys),
+        "src/a.lua src/lib src/z.lua!"
+    );
+    Ok(())
+}
+
 const DRAG_LIST: &str = r#"
 S.items = {
     { key = "dir", title = "Folder", folder = true },

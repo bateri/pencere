@@ -140,6 +140,17 @@ local function mark_range(props, state, to)
 	end
 end
 
+-- What a row (or a tile) says of being chosen to a screen reader and in the page's reading: it is `selected`
+-- where it is marked and where the cursor is on it, as it is drawn. A command is done to the rows marked where
+-- there are any, so the row the cursor is on says that it is not one of them.
+local function say_chosen(element, props, state, chosen, marked)
+	element:selected(chosen or marked)
+	if chosen and not marked and props.multi and next(state.marks) ~= nil then
+		element:description("not marked")
+	end
+	return element
+end
+
 -- The keys that a drag of the row `key` takes: the rows marked where it is one of them, and itself otherwise.
 local function dragged_keys(props, state, key)
 	if props.multi and state.marks[key] then
@@ -790,6 +801,8 @@ lists.move = move
 -- `focusable = false` leaves the keyboard where it is (a palette's field). `active` says it has the keyboard when it has not (the palette's field has it), and
 -- `hover_selects` has the cursor follow the pointer. Rows the page has not read yet (`count` past
 -- the rows of `items`, which hold a place with nil) say `need { first, last }` as they come into view.
+-- A row that is marked is said to be selected, as the one the cursor is on is; where others are marked and that
+-- one is not, it says so ("not marked").
 -- An item's `checked` (true or false) is said to a screen reader of a row whose `role` is a checkbox.
 -- `scrollbar` is `"auto"` (the system's) or `"none"`: a list with no bar. `content_width` is `"view"` (the
 -- default: a row is as wide as the list is, and what is wider is cut where the row cuts it) or `"widest"`: a
@@ -978,7 +991,8 @@ local List = core.component("list", {
 				-- A heading answers no press: a screen reader hears it as a group of the name it has.
 				row:id(part):role("group")
 			else
-				row:press(part):role(props.role or "option"):selected(selected)
+				row:press(part):role(props.role or "option")
+				say_chosen(row, props, state, selected, look.marked)
 				if props.drag and enabled(item) then
 					row:draggable(part)
 				end
@@ -1356,7 +1370,7 @@ local Tiles = core.component("tiles", {
 						:press(part)
 						:role("cell")
 						:cell_at(nil, place - first + 1)
-						:selected(selected)
+					say_chosen(tile, props, state, selected, look.marked)
 					if moves ~= nil then
 						tile:motion(moves)
 					end

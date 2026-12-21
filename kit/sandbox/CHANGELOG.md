@@ -8,6 +8,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Changed
 
+- **A row that is marked is read as selected**, in a list, a tree and tiles with `multi`: a screen reader and an agent that reads the page heard only the row the cursor was on. Where others are marked and that row is not, it says "not marked".
 - **A modal, a dialog and a palette go out as they come in**, over the theme's `moves` (0.24 seconds; they came in over 0.14 and went at once): the card fades and sinks, the scrim fades, both are drawn while they go, and `motion` (`{ seconds =, ease =, rise = }` or `false`) says otherwise for one (`pencere.has("ui.modal.exit")`). A page that reads the words of a dialog right after it was answered finds them there until they have gone.
 - **The names a list, a tree, a palette, a picker, tiles, a grid and tabs cut fade** (`truncate("fade")`) in place of ending in "…", and a palette that is searching says "Searching".
 
