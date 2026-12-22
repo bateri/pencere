@@ -18,7 +18,7 @@
     "preview": "astro preview"
   },
   "dependencies": {
-    "@bateri/mockup": "github:bateri/mockup#ab0c26e83c74a2442b66c3f3430f97cf71c4460c",
+    "@bateri/mockup": "github:bateri/mockup#f913aabcf9b32db041f24677520baf36ec155f33",
     "@fontsource-variable/archivo": "5.3.0",
     "@fontsource-variable/crimson-pro": "5.3.0",
     "@fontsource-variable/doto": "5.3.0",
