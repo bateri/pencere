@@ -125,8 +125,9 @@ impl Pty {
         let mut command = Command::new(name);
         // The program's terminal is this one, whatever the terminal this runs in is: what tmux and
         // screen set for their panes is not the program's (a program that sees them draws its own screen
-        // and offers itself to no host).
-        for name in ["TMUX", "STY", "TERM_PROGRAM"] {
+        // and offers itself to no host). Nor is the token of the outer one, which brings no program
+        // of this pane back.
+        for name in ["TMUX", "STY", "TERM_PROGRAM", "OSC7577_TOKEN"] {
             command.env_remove(name);
         }
         if std::env::var("TERM")

@@ -8,6 +8,7 @@ All notable changes to `@pencere/sdk` are recorded here. The format follows
 
 ### Added
 
+- **`ViewControl.resumeWith` and `doNotResume`**: a terminal that brings programs back after a restart (`OSC 7577`) is told how while the view is up, with the command that started the program unless it names another. The first `serve` takes `OSC7577_TOKEN` out of `process.env`; Deno needs `--allow-env=OSC7577_TOKEN`, and under `deno run` the command has to be named.
 - **`ViewControl.title` and `status`, `Status` and `StatusState`**: the program names what its view shows and says what it is doing, written to the terminal between the frames and taken back on the way out. A page says the same with `title` and `status` of `@pencere/sdk/page`.
 
 ## [0.5.0] - 2026-12-08

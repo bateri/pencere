@@ -66,6 +66,8 @@ import type {
 } from "./messages.js";
 import { synchronousOutput } from "./output.js";
 import { ViewError, checkReserved, createRouter } from "./router.js";
+import { systemOrigin, Told as ResumeTold } from "./resume.js";
+import type { Origin } from "./resume.js";
 import { RESTORE_TITLE, Told, Words } from "./status.js";
 import { parseTake } from "./take.js";
 import type { TakeKind } from "./take.js";
@@ -344,6 +346,8 @@ export interface Environment {
   output: Output;
   terminal: Terminal;
   process: ProcessLike;
+  /** What the reports of how the program is brought back are made with, where the terminal takes them. */
+  resume?: Origin | undefined;
 }
 
 /** The environment of this process. */
@@ -354,6 +358,7 @@ export function systemEnvironment(): Environment {
     output: runtime === "bun" ? synchronousOutput(1, process.stdout.isTTY) : process.stdout,
     terminal: new SttyTerminal(runStty, 0),
     process,
+    resume: systemOrigin(),
   };
 }
 
@@ -451,11 +456,19 @@ function prepare(views: readonly ViewSpec[]): Prepared[] {
  * no listener of its own for the signal, lets the signal end the process. The same
  * happens when the process exits while the view is up, except that it cannot wait.
  *
+ * Where the terminal can bring a program back after a restart, it is told how while a view is up
+ * ({@link ViewControl.resumeWith}). The token it gave for that (`OSC7577_TOKEN`) is taken out of
+ * `process.env` by the first `serve` of the process, so that what the program starts from then on
+ * does not have it. Bun gives a child of `Bun.spawn` the environment it started with: pass it
+ * `env: process.env`. Deno needs `--allow-env=OSC7577_TOKEN` for any of this.
+ *
  * @throws {TypeError | BundleError} for `views` that are not a list a program may offer, and for a
  * key of `calls` or `topics` that begins with `pencere.`, which the protocol reserves (§9.2).
  */
 export async function serve(options: ServeOptions): Promise<ServeResult> {
   checkReserved(options);
+  // Before anything of the program's runs: the token leaves the environment with this.
+  const resume = systemOrigin();
   const views = prepare(options.views);
   if (options.filter !== true) return serveChecked(options, views, systemEnvironment());
   const terminal = controllingTerminal();
@@ -464,7 +477,7 @@ export async function serve(options: ServeOptions): Promise<ServeResult> {
     return ended(options, { kind: "no-view", reason: aborted ? "aborted" : "no-tty" });
   }
   try {
-    return await serveChecked(options, views, terminal.environment);
+    return await serveChecked(options, views, { ...terminal.environment, resume });
   } finally {
     terminal.close();
   }
@@ -611,6 +624,8 @@ class TerminalSession implements ViewTarget {
   /** What the program and its page say of themselves (§7.3), and what the terminal has of it. */
   readonly #words: Words;
   readonly #told = new Told();
+  /** What the terminal has been told of how the program is brought back. */
+  readonly #resumed = new ResumeTold();
   /** The id of the `bye`, once it is out. */
   #byeId: number | undefined;
   /** The `hello` is out. */
@@ -809,7 +824,41 @@ class TerminalSession implements ViewTarget {
 
   said(): void {
     // Without a view the terminal is the program's own, and nothing is said for it.
-    if (this.#live && this.#phase === "showing") this.#writeStatus();
+    if (this.#live && this.#phase === "showing") {
+      this.#writeStatus();
+      this.#tellResume(false);
+    }
+  }
+
+  /**
+   * Tells the terminal how the program is brought back, while a view it took is up (`OSC 7577`):
+   * where that says something new, or, with `again`, in any case.
+   */
+  #tellResume(again: boolean): void {
+    const origin = this.#env.resume;
+    if (origin === undefined || !this.#live || !this.#accepted || this.#phase !== "showing") return;
+    const text = this.#resumed.tell(origin, this.#words.resume, again);
+    if (text !== undefined) this.#link.say({ tag: "resume", id: "", text });
+  }
+
+  /**
+   * The person ended the program, which is not to be brought back: the view was closed, or ⌃C asked
+   * the program to end. A hangup and `SIGTERM` are what a program gets when its terminal ends, which
+   * is when the command told is needed, and a failure says nothing of the person.
+   */
+  #endResume(): void {
+    const origin = this.#env.resume;
+    if (origin === undefined) return;
+    const text = this.#resumed.end(origin);
+    if (text !== undefined) this.#link.say({ tag: "resume", id: "", text });
+  }
+
+  /** What was asked of bringing the program back and not told, no view being up, said on the way out. */
+  #lastResume(): void {
+    const origin = this.#env.resume;
+    if (origin === undefined) return;
+    const text = this.#resumed.catchUp(origin, this.#words.resume);
+    if (text !== undefined) this.#link.say({ tag: "resume", id: "", text });
   }
 
   /** Queues the words that changed. */
@@ -970,6 +1019,8 @@ class TerminalSession implements ViewTarget {
     this.#accepted = true;
     // The host took the open: the view that fell is back, and what ends it from here is its own end.
     this.#revival = undefined;
+    // The view is up: from here the program is one to bring back.
+    this.#tellResume(true);
     try {
       for (const digest of new Set(missing)) {
         const data = bundle.read(digest);
@@ -1068,6 +1119,7 @@ class TerminalSession implements ViewTarget {
     const revival = this.#revival;
     this.#revival = undefined;
     if (revival !== undefined && result.kind === "no-view") result = revival;
+    if (result.kind === "closed" && result.by !== "error") this.#endResume();
     await this.#link.flush();
     this.#cleanup();
     this.#settle(result);
@@ -1296,6 +1348,7 @@ class TerminalSession implements ViewTarget {
     this.#forgetView();
     if (plan.kind === "close") {
       this.#phase = "over";
+      this.#endResume();
       await this.#link.flush();
       this.#cleanup();
       this.#endChange();
@@ -1474,6 +1527,7 @@ class TerminalSession implements ViewTarget {
     // What the host wrote before it learned of the `bye` and the program did not read must not be
     // left in the tty for whatever reads it next (§10.3); typed-ahead characters go with it.
     if (this.#byeId !== undefined || this.#drain) this.#env.terminal.discardInput();
+    this.#lastResume();
     this.#unsay();
     if (this.#alternate) link.writeNow(LEAVE_ALTERNATE_SCREEN);
     this.#env.terminal.restore();
@@ -1552,6 +1606,7 @@ class TerminalSession implements ViewTarget {
     // parent forwards, and the first one is being served.
     if (phase === "leaving") return;
     this.#phase = "leaving";
+    if (signal === "SIGINT") this.#endResume();
     this.#goodbye("signal", () => {
       // Our listener has kept the signal's default, which ends the process, from
       // running: give it back unless the program has a listener of its own.
@@ -1609,6 +1664,8 @@ class TerminalSession implements ViewTarget {
     this.#stop();
     this.#take();
     this.said();
+    // Said anew: the shell had the terminal meanwhile.
+    this.#tellResume(true);
   }
 
   /** The view is gone from the host: the terminal is given back, the program stops, and it asks again when it is continued. */

@@ -7,6 +7,10 @@
     {
       "file": "terminal/status.json",
       "note": "what a program says of itself to its terminal (§7.3): the bytes written for each thing said, and those owed on the way out"
+    },
+    {
+      "file": "resume/reports.json",
+      "note": "how a program says it is brought back after a restart (the Program Resume Protocol, OSC 7577, which is no part of this specification)"
     }
   ],
   "decode": [

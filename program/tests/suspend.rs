@@ -147,6 +147,8 @@ fn ctrl_z_gives_the_terminal_back_and_continuing_takes_it_again() {
             "--test-threads=1",
         ])
         .env(SHELL_MARKER, "1")
+        // A terminal that brings programs back: the job is told of it.
+        .env("OSC7577_TOKEN", "dummy-token-replace-me")
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit());
@@ -174,6 +176,9 @@ fn ctrl_z_gives_the_terminal_back_and_continuing_takes_it_again() {
     pane.welcome(hello.id, TOKEN, &web_views());
     let open = pane.expect("open");
     pane.send("need", Some(open.id), &json!({ "missing": [] }));
+    // How it is brought back (`OSC 7577`): a command while the view is up, taken back at the end.
+    let commands = |pane: &Pane| pane.text().matches(":argv=").count();
+    let taken_back = |pane: &Pane| pane.text().matches(":clear=1:mac=").count();
     let (named, at_work) = (
         "\x1b]2;suspend \u{b7} job\x1b\\",
         "\x1b]7501;state=working:app=suspend\x1b\\",
@@ -184,6 +189,10 @@ fn ctrl_z_gives_the_terminal_back_and_continuing_takes_it_again() {
     });
     // The `need` is read before the ⌃Z is typed: the tty throws its input away at one.
     wait_for("the program to read", || queued_input(&pane) == 0);
+    wait_for("how the program is brought back", || {
+        pane.read_some(Duration::from_millis(20));
+        commands(&pane) == 1
+    });
 
     // ⌃Z: the tty turns the character into SIGTSTP for the program, and the shell, which waits
     // for its job, finds it stopped.
@@ -231,8 +240,11 @@ fn ctrl_z_gives_the_terminal_back_and_continuing_takes_it_again() {
     assert_ne!(modes.c_lflag & libc::ISIG, 0, "signals on");
     wait_for("what the program says, said again", || {
         pane.read_some(Duration::from_millis(20));
-        pane.text().matches(named).count() == 2 && pane.text().matches(at_work).count() == 2
+        pane.text().matches(named).count() == 2
+            && pane.text().matches(at_work).count() == 2
+            && commands(&pane) == 2
     });
+    assert_eq!(taken_back(&pane), 0, "a stop takes nothing back");
 
     // And it is the same program: ⌃C ends the view with a `bye`.
     pane.write_raw(&[0x03]);
@@ -243,5 +255,12 @@ fn ctrl_z_gives_the_terminal_back_and_continuing_takes_it_again() {
         pane.text().contains("PENCERE-EXIT-")
     });
     assert!(pane.text().contains("PENCERE-EXIT-0"), "{:?}", pane.text());
+    // ⌃C is the person's: the program is not to be brought back.
+    assert_eq!(
+        (commands(&pane), taken_back(&pane)),
+        (2, 1),
+        "{:?}",
+        pane.text()
+    );
     drop(shell);
 }

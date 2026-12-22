@@ -235,6 +235,27 @@ the last to speak stands. Both are written while a view is shown, between the fr
 only when they change, and what is not a result (`Done`, `Error`) is taken back on every way out of
 the terminal.
 
+## Coming back after a restart
+
+A terminal that can start a program again after the computer or the terminal itself restarts gives
+it a token in `OSC7577_TOKEN` (the
+[Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume)). While a view
+is shown, `serve` tells such a terminal the command that started the program and the directory it
+was in at its first `serve`, and takes that back when the person ends the program: they close the
+view, or press ⌃C. A hangup and `SIGTERM` leave it, being what a program gets when its terminal
+ends. A program that ends itself another way (`std::process::exit`) leaves it to the terminal, which
+sees the process gone. A program whose input or output is no terminal says nothing, and neither does
+one where no view is shown (the fallback, a screen of its own).
+
+A program that finds its state again from its command has nothing to do. One that does not, or that
+changes directory before it serves, names the command that does, and names it again when it changes:
+`control.resume_with(["notes", "open", "todo.md"])`. One that is not to be brought back, such as one
+with a password on its command line, calls `control.do_not_resume()` before `serve`. The command is
+kept in a file of the person's, and no environment goes with it.
+
+The first `serve` takes the token out of the environment, so that what the program starts from then
+on cannot report in its place, where no view is shown too.
+
 ## Closing the view and showing another
 
 A program that goes on after its view, or whose author reloads the view as the files change, makes

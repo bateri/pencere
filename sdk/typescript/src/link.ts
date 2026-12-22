@@ -218,7 +218,7 @@ export class Link {
    */
   say(word: Word): void {
     const queued: Queued = { tag: word.tag, bytes: utf8Bytes(word.text) };
-    if (word.tag === "title" || word.tag === "status") {
+    if (word.tag === "title" || word.tag === "status" || word.tag === "resume") {
       const slot = `${word.tag}:${word.id}`;
       const held = this.#words.get(slot);
       if (held !== undefined) {

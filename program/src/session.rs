@@ -37,7 +37,8 @@ use crate::payload::{
     FEATURE_LEND, Offer, OpenFields, Welcome,
 };
 use crate::probe::Probe;
-use crate::status::{Spoken, Told};
+use crate::resume;
+use crate::status::{Spoken, Tag, Told, Word};
 use crate::terminal::{
     self, DEVICE_ATTRIBUTES, ENTER_ALTERNATE, FAREWELL, Pipe, Read, TakeError, Taken, Terminal,
 };
@@ -315,6 +316,10 @@ struct Session<'a> {
     /// What the program and its page say of themselves, and what the terminal has been told of it.
     spoken: Spoken,
     told: Told,
+    /// What the reports of how the program is brought back are made with, where the terminal
+    /// takes them, and what it has been told.
+    resume: Option<&'static resume::Origin>,
+    resumed: resume::Told,
     /// What the view has attached, and the reads and writes of files that are out.
     files: Files,
     /// The listener a `probe` of the terminal asked for, if one is up (§4.10).
@@ -343,6 +348,7 @@ pub(crate) fn run(
     options: &Options,
     terminal: &Terminal,
     doubtful: bool,
+    resume: Option<&'static resume::Origin>,
 ) -> Result<Outcome, Error> {
     let no_view = |reason| {
         Ok(Outcome::NoView(NoView {
@@ -409,6 +415,8 @@ pub(crate) fn run(
         exchange: Exchange::new(outbox, spoken.clone()),
         spoken,
         told: Told::default(),
+        resume,
+        resumed: resume::Told::default(),
         files: Files::default(),
         probe: Probe::default(),
         here: None,
@@ -419,7 +427,7 @@ pub(crate) fn run(
         result: None,
     };
     let result = session.converse();
-    session.finish();
+    session.finish(&result);
     // The terminal is the program's again: now the program that closed its view is told so.
     if let Some(reply) = session.closed_reply.take() {
         let _ = reply.send(CloseResult::Closed);
@@ -559,6 +567,7 @@ impl Session<'_> {
             // The terminal gave up what was said of the program; it is said again.
             self.told.taken_back();
             self.tell_status();
+            self.tell_resume(true);
         }
     }
 
@@ -684,6 +693,44 @@ impl Session<'_> {
     fn tell_status(&mut self) {
         if self.live && matches!(self.phase, Phase::Showing) {
             self.write_status();
+        }
+    }
+
+    /// Tells the terminal how the program is brought back, while a view it took is up
+    /// (`OSC 7577`): where that says something new, or, with `again`, in any case.
+    fn tell_resume(&mut self, again: bool) {
+        let Some(origin) = self.resume else {
+            return;
+        };
+        if !(self.live && self.accepted && matches!(self.phase, Phase::Showing)) {
+            return;
+        }
+        let wish = self.spoken.read(|words| words.resume.clone());
+        let report = self.resumed.tell(origin, &wish, again);
+        self.say_resume(report);
+    }
+
+    /// The last of what is told of how the program is brought back: what it asked while no view
+    /// was up to tell it over and, where the person `ended` it, that it is not to be.
+    fn last_resume(&mut self, ended: bool) {
+        let Some(origin) = self.resume else {
+            return;
+        };
+        let wish = self.spoken.read(|words| words.resume.clone());
+        let report = self.resumed.catch_up(origin, &wish);
+        self.say_resume(report);
+        if ended {
+            let report = self.resumed.end(origin);
+            self.say_resume(report);
+        }
+    }
+
+    fn say_resume(&mut self, report: Option<Vec<u8>>) {
+        if let Some(bytes) = report {
+            self.writer.say(Word {
+                tag: Tag::Resume,
+                bytes,
+            });
         }
     }
 
@@ -820,10 +867,11 @@ impl Session<'_> {
     /// Done with the terminal: whatever is half written is finished, the terminal is given back
     /// and what it queued for the program and was not read is thrown away if the program said
     /// `bye` (§10.3).
-    fn finish(&mut self) {
+    fn finish(&mut self, result: &Result<Outcome, Error>) {
         self.finished = true;
         self.end_view();
         self.say_last();
+        self.last_resume(ended_by_the_person(result));
         self.writer.mute();
         // A frame cut in two by the escape that leaves the screen would leave the rest of it on
         // the screen the person is given back.
@@ -1171,6 +1219,8 @@ impl Session<'_> {
             return;
         };
         self.accepted = true;
+        // The view is up: from here the program is one to bring back.
+        self.tell_resume(true);
         // The terminal took the open: the view that fell is back, and what ends it from here is its
         // own end, not the failure of the one before.
         self.revival = None;
@@ -1256,6 +1306,7 @@ impl Session<'_> {
             Work::Said => {
                 self.spoken.listen();
                 self.tell_status();
+                self.tell_resume(false);
             }
             work => {
                 let mut stream = Stream {
@@ -1641,6 +1692,27 @@ impl Session<'_> {
         self.revival = Some(outcome.clone());
         true
     }
+}
+
+/// Whether what `serve` ends with is the person's word that the program is done, and so not one
+/// to bring back: the view was closed, or ⌃C or ⌃\ asked the program to end. A hangup and
+/// `SIGTERM` are what a program gets when its terminal ends, which is when the command told is
+/// needed, and a terminal that is gone or a failure says nothing of the person: there the terminal
+/// forgets the command itself, once the program is gone and the terminal is not.
+fn ended_by_the_person(result: &Result<Outcome, Error>) -> bool {
+    let signal = match result {
+        Ok(Outcome::Closed(closed)) => match closed.by {
+            EndedBy::User | EndedBy::View | EndedBy::Program => return true,
+            EndedBy::Error | EndedBy::Terminal => return false,
+            EndedBy::Signal(signal) => signal,
+        },
+        Ok(Outcome::NoView(NoView {
+            reason: NoViewReason::Interrupted(signal),
+            ..
+        })) => *signal,
+        _ => return false,
+    };
+    matches!(signal, libc::SIGINT | libc::SIGQUIT)
 }
 
 /// Whether a view that fails `now` failed last long enough before (`before`) to be shown again:

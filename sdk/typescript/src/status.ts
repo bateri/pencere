@@ -8,6 +8,7 @@
 
 import { toBase64, utf8Bytes, utf8Length } from "./bytes.js";
 import type { Status, StatusState } from "./page/index.js";
+import type { Wish } from "./resume.js";
 
 export type { Status, StatusState };
 
@@ -162,6 +163,8 @@ export class Words {
   /** What the view shows, as last said; `said` alone is the program's name asked back. */
   #title: { said: string | undefined } | undefined;
   readonly #records = new Map<string, Spoken>();
+  /** How the program is brought back after a restart, which is told beside these (`resume.ts`). */
+  resume: Wish;
 
   name(shown: string | undefined): void {
     this.#title = { said: shown === undefined ? undefined : clean(shown, MAX_TITLE) };
@@ -232,7 +235,7 @@ export class Words {
 
 /** A word for the terminal: an escape sequence, and what it is about. */
 export interface Word {
-  tag: "save" | "title" | "restore" | "status" | "clear";
+  tag: "save" | "title" | "restore" | "status" | "clear" | "resume";
   /** The record, for a `status` and a `clear`. */
   id: string;
   text: string;

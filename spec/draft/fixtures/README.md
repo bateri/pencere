@@ -293,6 +293,16 @@ back), or `page_gone`, the page's view being over. A step with `no_view` has no 
 is written for it, and `new_view` says a view is asked for again. `leaves` is what is owed to the
 terminal after the last step, on the way out. Both program libraries write the same bytes.
 
+## Resume fixtures
+
+`resume/reports.json` is how a program says it is brought back after a restart, with an `OSC 7577`
+report of the [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume)
+(rev 0.6). The protocol is not part of this specification: both program libraries follow it, and
+write the same bytes. Each of its `cases` has the reporting process (`pid`), the command (`argv`,
+`null` for the report that takes the command back), the directory it runs in (`cwd`, `null` for
+none) and the whole sequence written (`report`), all with one `token` and at one `time`. The first
+four are the protocol's own examples; what cannot be reported is answered with `clear`.
+
 ## Message fixtures
 
 What a program library reads of the messages a view says (Section 9.2), whatever the host did with

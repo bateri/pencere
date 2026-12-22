@@ -23,6 +23,7 @@ import { FileError } from "./files.js";
 import type { MAX_PIECE, Transfer } from "./files.js";
 import type { NoViewReason, ViewSpec } from "./serve.js";
 import type { Host, StageOffer } from "./messages.js";
+import { directoryNow } from "./resume.js";
 import { proveStage } from "./stage.js";
 import { Words } from "./status.js";
 import type { Status } from "./status.js";
@@ -156,6 +157,37 @@ export class ViewControl {
    */
   status(status: Status | undefined): void {
     wordsOf(this).say("program", status);
+    targets.get(this)?.said();
+  }
+
+  /**
+   * Names the command that brings the program back after a restart of the computer or of the
+   * terminal, where the terminal does that (the Program Resume Protocol, `OSC 7577`): `argv`, run
+   * in the directory the program is in as this is called. Without a call the command that started
+   * the program is told, which is enough for one that finds its state again by itself (under
+   * `deno run` it is not: Deno does not say what a script was allowed to do, so name the command,
+   * or build an executable). One that keeps its state elsewhere names it here, and calls again when
+   * it changes.
+   *
+   * The first element is a program to be found on `PATH`, or a path to one. The terminal keeps the
+   * command in a file of the person's: a password does not belong in it
+   * ({@link ViewControl.doNotResume}). It is told while a view is shown, a call before `serve` being
+   * kept, and taken back when the person ends the program. A command the protocol cannot say (a
+   * control character, more than 64 arguments or 2048 bytes) takes back the one before it. Where
+   * the terminal offers no resume, nothing is written.
+   */
+  resumeWith(argv: readonly string[]): void {
+    wordsOf(this).resume = { argv: [...argv], cwd: directoryNow() };
+    targets.get(this)?.said();
+  }
+
+  /**
+   * Asks that the program not be brought back, taking back what was told of it. Say it before
+   * `serve` where the command that started the program is not to be kept, as one with a password in
+   * it. {@link ViewControl.resumeWith} says a command again.
+   */
+  doNotResume(): void {
+    wordsOf(this).resume = false;
     targets.get(this)?.said();
   }
 

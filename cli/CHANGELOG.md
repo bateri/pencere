@@ -8,6 +8,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Added
 
+- **An app comes back after a restart** in a terminal that brings programs back (`OSC 7577`): the terminal is told the command line that started the app while its view is up. An app has no call of its own to name another or to decline.
 - **`pencere.title` and `pencere.status`**: the app names what its view shows and says what it is doing, and the terminal shows both while the person looks elsewhere. A test reads them with `page:title()` and `page:status(id)`.
 - **A test reads how far a cut text fades**: `locator:fade()` is how far in from the end of its room the words of a thing are whole before they thin out, in points (the 22 of `truncate("fade", 22)`), and 0 for words that do not.
 - **`files.receive_folder(handle, to)` and `files.forget(handle)`**: a program builds the folder the person gave under the name `to` (in a hidden folder beside it, entry by entry, named when whole; a link as a link, never followed; what could not be read or made in `left_out`), copying it from `path` where it can show that it reads the person's files, and lets go of the handles of what it was given. A `progress` is told how far the folder has come. A test gives the page a real folder with `page:give_folder(name, dir)`, and the in-process program lists and reads it.

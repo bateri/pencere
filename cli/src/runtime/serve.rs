@@ -364,6 +364,9 @@ pub fn start(core: &Rc<Core>, options: Table, done: Function) -> mlua::Result<()
         .map_err(|_| super::fault("the view cannot be shown: nobody takes it"))?;
         None
     } else {
+        // The app goes on while the thread starts: what it starts from here does not get the
+        // token a terminal that brings programs back gave.
+        pencere::take_resume_token();
         Some(spawn(core, serving, drawn_here)?)
     };
     *core.serve.borrow_mut() = Some(ServeRun {

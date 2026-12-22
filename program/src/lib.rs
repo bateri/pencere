@@ -103,6 +103,7 @@ mod payload;
 #[allow(unsafe_code)]
 mod pipes;
 mod probe;
+mod resume;
 #[allow(unsafe_code)]
 mod screen;
 mod session;
@@ -842,6 +843,14 @@ pub enum NoViewReason {
     Interrupted(i32),
 }
 
+/// Takes `OSC7577_TOKEN` out of the environment now, as the first [`serve`] would. It is for the
+/// runner of this repository, which serves on a thread of its own and would otherwise hand the
+/// token to what is started meanwhile.
+#[doc(hidden)]
+pub fn take_resume_token() {
+    resume::origin();
+}
+
 /// Shows the view of the program: see the crate's description. Returns when the view has closed
 /// or when there is no view to show (after the fallback ran), with the terminal as it was
 /// found.
@@ -857,12 +866,25 @@ pub enum NoViewReason {
 /// failure inside that time, or a terminal that does not answer or refuses the new view, ends
 /// `serve` with the failure as [`EndedBy::Error`].
 ///
+/// Where the terminal can bring a program back after a restart, it is told how while a view is
+/// up ([`ViewControl::resume_with`]). The token it gave for that (`OSC7577_TOKEN`) is taken out
+/// of the environment by the first `serve` of the process, so that what the program starts from
+/// then on does not have it. That is a change of the environment, made before `serve` starts a
+/// thread: a thread of the program that reads the environment other than through `std::env` must
+/// not be doing so as the first `serve` begins.
+///
 /// # Errors
 ///
 /// When what the program offers is not what a program may offer ([`Error::Options`],
 /// [`Error::Bundle`]), when another `serve` has the terminal ([`Error::Busy`]), or when the
 /// terminal fails in a way that is not the end of the view ([`Error::Io`]).
 pub fn serve(mut options: Options) -> Result<Outcome, Error> {
+    // Before anything here starts a thread: the token leaves the environment with this.
+    let resume = if options.host_only {
+        None
+    } else {
+        resume::origin()
+    };
     let app = options.app.take();
     if let Some(app) = &app {
         options.views.extend(app.views()?);
@@ -897,7 +919,7 @@ pub fn serve(mut options: Options) -> Result<Outcome, Error> {
             message: None,
         }))
     } else {
-        session::run(&options, &terminal, doubtful)
+        session::run(&options, &terminal, doubtful, resume)
     };
     drop(watching);
     let outcome = outcome?;

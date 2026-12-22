@@ -15,6 +15,7 @@ use pencere_wire::{base64, text};
 use serde_json::Value;
 
 use crate::handlers::{Outbox, Work};
+use crate::resume::Wish;
 
 /// The method of the call a page names what its view shows with.
 pub(crate) const TITLE_METHOD: &str = "pencere.title";
@@ -324,6 +325,9 @@ pub(crate) struct Words {
     /// program's name alone was asked back.
     title: Option<Option<String>>,
     records: BTreeMap<String, Record>,
+    /// How the program is brought back after a restart, which is told beside these
+    /// ([`crate::resume`]).
+    pub(crate) resume: Wish,
 }
 
 impl Words {
@@ -459,6 +463,8 @@ pub(crate) enum Tag {
     Status(String),
     /// A record and those below it are cleared.
     Clear(String),
+    /// How the program is brought back (`OSC 7577`).
+    Resume,
 }
 
 impl Tag {

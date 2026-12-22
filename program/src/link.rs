@@ -154,7 +154,7 @@ impl Writer {
     /// (a result) is to arrive.
     pub(crate) fn say(&mut self, word: Word) {
         let Word { tag, bytes } = word;
-        if matches!(tag, Tag::Title | Tag::Status(_))
+        if matches!(tag, Tag::Title | Tag::Status(_) | Tag::Resume)
             && let Some(queued) = self
                 .queue
                 .iter_mut()

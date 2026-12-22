@@ -176,6 +176,31 @@ the last to speak stands. Both are written while a view is shown, between the fr
 only when they change, and what is not a result (`done`, `error`) is taken back on every way out of
 the terminal.
 
+## Coming back after a restart
+
+A terminal that can start a program again after the computer or the terminal itself restarts gives
+it a token in `OSC7577_TOKEN` (the
+[Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume)). While a view
+is shown, `serve` tells such a terminal the command that started the program and the directory it
+was in at its first `serve`, and takes that back when the person ends the program: they close the
+view, or press ⌃C. A hangup and `SIGTERM` leave it, being what a program gets when its terminal
+ends. A program that ends itself another way while its view is up (`control.abort()`,
+`process.exit`) leaves it to the terminal, which sees the process gone: close the view with
+`control.close()`, or call `doNotResume()` first. A program whose input or output is no terminal
+says nothing, and neither does one where no view is shown (the fallback, a screen of its own).
+
+A program that finds its state again from its command has nothing to do. One that does not, or that
+changes directory before it serves, names the command that does, and names it again when it changes:
+`control.resumeWith(["notes", "open", "todo.md"])`. One that is not to be brought back, such as one
+with a password on its command line, calls `control.doNotResume()` before `serve`. The command is
+kept in a file of the person's, and no environment goes with it.
+
+The first `serve` takes the token out of `process.env`, where no view is shown too, so that what the
+program starts from then on cannot report in its place. The command that started the program is the
+runtime (by the name `PATH` has for it), its flags, the script and the arguments on Node and Bun, and
+the executable and its arguments for a single executable or `deno compile`. Under `deno run` there is none to tell, as Deno does not say what a script was
+allowed to do: name it with `resumeWith`.
+
 ## Files
 
 For a `lua` view, `ViewControl` moves files between the person's
@@ -222,6 +247,8 @@ on all three (specification §4.9): the tty is not canonical and does not echo, 
   terminal it opens itself, which Deno lets a program write to only with `--allow-all`.
 - **Bun** needs nothing. A `filter` does not work on Bun 1.0, the version this was tried on: its
   stream for a tty does not deliver what the terminal writes to `/dev/tty`, so a filter finds no host.
+  Bun 1.0 also gives a child of `Bun.spawn` and `spawnSync` the environment it started with, the
+  token of _Coming back after a restart_ among it: pass `env: process.env`.
 
 `deno compile` makes one executable of the program, its view and the Deno runtime. A view the
 program reads from a directory at run time is put in with `--include`; see the
@@ -229,7 +256,7 @@ program reads from a directory at run time is put in with `--include`; see the
 task, which keeps the executable down to what the program needs.
 
 ```sh
-deno compile --allow-read --allow-run --no-prompt --include view --output containers main.js
+deno compile --allow-read --allow-run --allow-env=OSC7577_TOKEN --no-prompt --include view --output containers main.js
 ```
 
 The program leaves the terminal as it found it when it ends in any way it can run code in:

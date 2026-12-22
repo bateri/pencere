@@ -1797,6 +1797,56 @@ on_each_runtime!(
     the_tty_is_as_it_was_when_the_person_closes_the_view_and_the_program_ends_on_its_own
 );
 
+/// A program in a terminal that brings programs back (`OSC7577_TOKEN`) tells it how (`OSC 7577`)
+/// while its view is up, takes that back when the person closes the view, and starts nothing that
+/// has the token.
+fn a_program_tells_its_terminal_how_to_bring_it_back(on: &Installed) {
+    for named in [false, true] {
+        let mut command = on.command(Path::new(&program("resume.mjs")));
+        if matches!(on.runtime, Runtime::Deno) {
+            command.insert(2, "--allow-env=OSC7577_TOKEN".into());
+        }
+        if named {
+            command.push("named".into());
+        }
+        // The token is the program's as a terminal gives it: the stand-in passes on none of its own.
+        let command: Vec<String> = command.iter().map(|word| quoted(word)).collect();
+        let script = format!(
+            "OSC7577_TOKEN=dummy-token-replace-me exec {}",
+            command.join(" ")
+        );
+        let run = run(
+            &["--call", "ready", "--then", "close"],
+            &["sh", "-c", &script],
+        );
+        assert!(run.status.success(), "{}", run.text());
+        let written = String::from_utf8_lossy(&run.output);
+        assert!(written.contains("CHILD:none"), "{written:?}");
+        let reports: Vec<&str> = written
+            .split("\x1b]7577;")
+            .skip(1)
+            .filter_map(|rest| rest.split("\x1b\\").next())
+            .collect();
+        // `deno run` does not say what the script was allowed to do: only a named command is told.
+        if matches!(on.runtime, Runtime::Deno) && !named {
+            assert!(reports.is_empty(), "{reports:?}");
+            continue;
+        }
+        let &[said, taken_back] = reports.as_slice() else {
+            panic!("two reports: {written:?}");
+        };
+        assert!(said.contains(":argv="), "{said}");
+        // "tool" and "the place" in base64.
+        assert_eq!(
+            said.contains(":argv=dG9vbA==,dGhlIHBsYWNl:cwd="),
+            named,
+            "{said}"
+        );
+        assert!(taken_back.contains(":clear=1:mac="), "{taken_back}");
+    }
+}
+on_each_runtime!(a_program_tells_its_terminal_how_to_bring_it_back);
+
 /// `exit.mjs` or `suspend.mjs`, on the runtime.
 fn run_test_program(on: &Installed, name: &str, options: &[&str], arguments: &[&str]) -> Run {
     let mut command = on.command(Path::new(&program(name)));
