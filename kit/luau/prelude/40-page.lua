@@ -418,12 +418,25 @@ end
 
 local STATES = { idle = true, working = true, blocked = true, done = true, error = true }
 
+-- The reserved methods the program answered that it does not have: it is told no more of them.
+local untold = {}
+
 -- A call of a reserved method that the program's library answers itself: the page has no use for
--- the answer (a program without the method answers with an error, which is not told either).
+-- the answer, and is not told it.
 local function tell(method, params)
+	if untold[method] then
+		return
+	end
 	local id = next_id
 	next_id += 1
-	asked[id] = { kind = "call" }
+	asked[id] = {
+		kind = "call",
+		done = function(_, err)
+			if type(err) == "table" and err.code == "not-found" then
+				untold[method] = true
+			end
+		end,
+	}
 	enqueue({ call = { id = id, method = method, params = params } })
 end
 

@@ -581,6 +581,25 @@ impl Told {
         self.statuses.insert(id.to_owned(), (status.state, report));
     }
 
+    /// The words `dropped` were let go of before they were written: the terminal has what it had
+    /// before them. What it has of a record is not known any more, and is taken for something under
+    /// way: it is taken back on the way out, and what stands is said again.
+    pub(crate) fn unheard(&mut self, dropped: Vec<Tag>) {
+        for tag in dropped {
+            match tag {
+                Tag::Save => self.saved = false,
+                Tag::Title => self.title = None,
+                Tag::Restore => self.saved = true,
+                Tag::Status(id) | Tag::Clear(id) => {
+                    self.statuses
+                        .insert(id, (StatusState::Working, String::new()));
+                }
+                // Told whole again where the program goes on (`Session::tell_resume`).
+                Tag::Resume => {}
+            }
+        }
+    }
+
     /// What takes back, on the way out of the terminal, what would go on saying the program is
     /// there: its idle, working and blocked records. Results stay. The title is the caller's to
     /// give back ([`RESTORE_TITLE`]), once the save of it has been written.
@@ -690,6 +709,42 @@ mod tests {
             }
             assert_eq!(leaves, case["leaves"].as_str().expect("leaves"), "{name}");
         }
+    }
+
+    #[test]
+    fn a_word_that_did_not_get_out_is_taken_back_and_said_again() {
+        let mut words = Words::default();
+        let mut told = Told::default();
+        words.say(Speaker::Program, Some(&Status::new(StatusState::Working)));
+        told.changes(&words, None);
+        // The work is over, and neither end of it reached the terminal: it has "working" still.
+        for end in [None, Some(Status::new(StatusState::Done))] {
+            words.say(Speaker::Program, end.as_ref());
+            let dropped = told.changes(&words, None).into_iter().map(|word| word.tag);
+            let dropped: Vec<Tag> = dropped.collect();
+            assert_eq!(dropped.len(), 1, "{end:?}");
+            let had = told.unsaid();
+            told.unheard(dropped);
+            assert!(
+                had.is_empty(),
+                "told as said, there was nothing to take back"
+            );
+            assert_eq!(told.unsaid(), clear_bytes(""), "{end:?}");
+            // The terminal is taken again: the result is said, and a clear is not owed.
+            told.taken_back();
+            let again = text_of(&told.changes(&words, None));
+            assert_eq!(again.contains("state=done"), end.is_some(), "{again}");
+            words.say(Speaker::Program, Some(&Status::new(StatusState::Working)));
+            told.changes(&words, None);
+        }
+        // Where the program goes on without giving the terminal back, the clear is said again.
+        words.say(Speaker::Program, None);
+        let dropped = told.changes(&words, None).into_iter().map(|word| word.tag);
+        told.unheard(dropped.collect());
+        assert_eq!(
+            text_of(&told.changes(&words, None)).into_bytes(),
+            clear_bytes("")
+        );
     }
 
     #[test]

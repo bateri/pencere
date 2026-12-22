@@ -864,6 +864,43 @@ fn a_page_that_asks_its_program_things_is_answered_and_pushed_to() {
     assert_eq!(update.closed, None);
 }
 
+/// A program that answers that it has no `pencere.status` is told no other: the page says its title
+/// still, and its own calls go on.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
+fn a_program_without_a_status_is_told_no_more_of_it() {
+    let mut page = open_script(
+        r#"
+        pencere.status({ state = "working" })
+        return {
+            render = function() return pencere.div():child(pencere.text("up")) end,
+            message = function()
+                pencere.status({ state = "done" })
+                pencere.title("b.txt")
+                return true
+            end,
+        }
+        "#,
+        ModuleLimits::default(),
+    );
+    page.module.render(SIZE, 0.0, false);
+    page.until(Duration::from_secs(20), |u| {
+        u.frame.is_some() || u.closed.is_some()
+    });
+    assert_eq!(page.seen.sent.len(), 1, "{:?}", page.seen.sent);
+    page.module.message(
+        r#"{"response":{"id":1,"error":{"code":"not-found","message":"no such method"}}}"#.into(),
+    );
+    page.module.message(r#"{"hello":1}"#.into());
+    until_seen(&mut page, Duration::from_secs(5), |seen| {
+        seen.sent.len() > 1
+    });
+    assert_eq!(
+        page.seen.sent[1..],
+        [r#"{"call":{"id":2,"method":"pencere.title","params":{"title":"b.txt"}}}"#]
+    );
+}
+
 /// What the program says after the page gave a request up, or after a subscription ended, is not the
 /// page's `message`; a subscription that fails tells the page once; what has a number the kit did
 /// not give reaches `message`.

@@ -562,7 +562,8 @@ impl Session<'_> {
             // given back between two frames, never inside one.
             let _ = self.writer.flush_within(FAREWELL);
             // A word that did not get out is not written after the terminal has been given back.
-            self.writer.drop_words();
+            let dropped = self.writer.drop_words();
+            self.unheard(dropped);
             self.taken.suspend();
             // The terminal gave up what was said of the program; it is said again.
             self.told.taken_back();
@@ -755,6 +756,14 @@ impl Session<'_> {
         terminal::set_unsaid(&self.told.unsaid());
     }
 
+    /// The words `dropped` did not reach the terminal: what is owed to it is what it has.
+    fn unheard(&mut self, dropped: Vec<Tag>) {
+        if !dropped.is_empty() {
+            self.told.unheard(dropped);
+            terminal::set_unsaid(&self.told.unsaid());
+        }
+    }
+
     fn over(&mut self, result: Result<Outcome, Error>) {
         // A view that fell, and that the terminal did not bring back (it did not answer, refused,
         // or ended the open): the program's view ended with the failure it fell with. A signal is
@@ -876,7 +885,8 @@ impl Session<'_> {
         // A frame cut in two by the escape that leaves the screen would leave the rest of it on
         // the screen the person is given back.
         let _ = self.writer.flush_within(FAREWELL);
-        self.writer.forget_everything();
+        let dropped = self.writer.forget_everything();
+        self.unheard(dropped);
         self.taken.give_back(self.bye_sent);
         self.spoken.settle(&self.told);
     }
@@ -1512,7 +1522,8 @@ impl Session<'_> {
         // terminal that is not reading has not taken by then is dropped, since nothing may be
         // written while the command has the terminal.
         let _ = self.writer.flush_within(FAREWELL);
-        self.writer.forget_everything();
+        let dropped = self.writer.forget_everything();
+        self.unheard(dropped);
         self.taken.lend();
         self.told.taken_back();
         self.alternate = false;

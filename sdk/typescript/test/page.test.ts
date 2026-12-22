@@ -504,13 +504,14 @@ describe("a page that nothing embeds", () => {
 });
 
 describe("what the page says for the terminal (§9.2)", () => {
-  it("is a call of a reserved method, with no params to take it back, and waits for no answer", () => {
+  it("is a call of a reserved method, with no params to take it back", () => {
     const harness = rig();
     harness.bridge.title("a.txt");
     harness.bridge.title(undefined);
     harness.bridge.status({ state: "working", percent: 4, text: "Copying", id: "copy" });
     harness.bridge.status();
     expect(harness.posted).toEqual([
+      { context: {} },
       { call: { id: 1, method: "pencere.title", params: { title: "a.txt" } } },
       { call: { id: 2, method: "pencere.title" } },
       {
@@ -522,7 +523,20 @@ describe("what the page says for the terminal (§9.2)", () => {
       },
       { call: { id: 4, method: "pencere.status" } },
     ]);
-    expect(harness.listening).toBe(0);
+  });
+
+  it("is not said again to a program that answers that it does not have the method", () => {
+    const harness = rig();
+    harness.bridge.status({ state: "working" });
+    harness.bridge.title("a.txt");
+    harness.host({ response: { id: 1, error: { code: "not-found", message: "no such method" } } });
+    // Another failure is not that answer.
+    harness.host({ response: { id: 2, error: { code: "busy", message: "too many" } } });
+    harness.bridge.status({ state: "done" });
+    harness.bridge.title("b.txt");
+    expect(harness.posted.slice(3)).toEqual([
+      { call: { id: 3, method: "pencere.title", params: { title: "b.txt" } } },
+    ]);
   });
 });
 

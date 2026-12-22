@@ -28,7 +28,7 @@ pub(crate) struct Writer {
     ids: Ids,
     queue: VecDeque<Entry>,
     /// The bytes being written and how many are written already.
-    current: Option<(Vec<u8>, usize)>,
+    current: Option<(Entry, usize)>,
     /// The bytes waiting, the one being written included.
     waiting: usize,
     /// Nothing is queued any more but what is forced: the program is leaving.
@@ -176,23 +176,26 @@ impl Writer {
         self.queue.push_back(Entry::new(bytes, Some(tag)));
     }
 
-    /// Lets go of the words that wait: what gives the terminal back takes back what was said,
+    /// Lets go of the words that wait, and says which they were: the terminal has not heard them
+    /// ([`crate::status::Told::unheard`]). What gives the terminal back takes back what was said,
     /// and it is said again if the program goes on.
-    pub(crate) fn drop_words(&mut self) {
-        self.queue.retain(|entry| entry.tag.is_none());
+    pub(crate) fn drop_words(&mut self) -> Vec<Tag> {
+        let (words, frames): (VecDeque<Entry>, _) = std::mem::take(&mut self.queue)
+            .into_iter()
+            .partition(|entry| entry.tag.is_some());
+        self.queue = frames;
         self.recount();
+        words.into_iter().filter_map(|entry| entry.tag).collect()
     }
 
     fn recount(&mut self) {
-        self.waiting = self
-            .current
-            .as_ref()
-            .map_or(0, |(bytes, written)| bytes.len().saturating_sub(*written))
-            + self
-                .queue
-                .iter()
-                .map(|entry| entry.bytes.len())
-                .sum::<usize>();
+        self.waiting = self.current.as_ref().map_or(0, |(entry, written)| {
+            entry.bytes.len().saturating_sub(*written)
+        }) + self
+            .queue
+            .iter()
+            .map(|entry| entry.bytes.len())
+            .sum::<usize>();
     }
 
     /// What is queued is said before what is queued from here on: a newer word does not move
@@ -226,7 +229,7 @@ impl Writer {
     pub(crate) fn mute(&mut self) {
         self.muted = true;
         self.queue.retain(|entry| entry.tag.is_some());
-        if let Some((bytes, written)) = self.current.as_mut() {
+        if let Some((Entry { bytes, .. }, written)) = self.current.as_mut() {
             // A frame ends with `ESC \`, and nothing inside a frame is an ESC.
             let from = written.saturating_sub(1);
             let end = bytes
@@ -252,10 +255,10 @@ impl Writer {
                     Some(Tag::Restore) => terminal::note_title_saved(false),
                     _ => {}
                 }
-                (entry.bytes, 0)
+                (entry, 0)
             });
         }
-        let Some((bytes, written)) = self.current.as_mut() else {
+        let Some((Entry { bytes, .. }, written)) = self.current.as_mut() else {
             return Ok(());
         };
         let taken = write_piece(self.fd, bytes.get(*written..).unwrap_or_default())?;
@@ -285,10 +288,14 @@ impl Writer {
     }
 
     /// Forgets everything that is queued, the frame under way included: the stream is going away.
-    pub(crate) fn forget_everything(&mut self) {
+    /// The words among it, as [`Self::drop_words`] says them; one that was cut in the middle was
+    /// not heard either.
+    pub(crate) fn forget_everything(&mut self) -> Vec<Tag> {
+        let cut = self.current.take().and_then(|(entry, _)| entry.tag);
+        let waited = self.drop_words();
         self.queue.clear();
-        self.current = None;
         self.waiting = 0;
+        cut.into_iter().chain(waited).collect()
     }
 }
 
@@ -430,6 +437,38 @@ mod tests {
         };
         assert_eq!(shape(&host_first), "mr");
         assert_eq!(shape(&reply_first), "rm");
+    }
+
+    #[test]
+    fn the_words_that_were_let_go_of_are_told_and_the_frames_stay() {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::net::UnixStream;
+
+        let (_read, write) = UnixStream::pair().expect("a pair of sockets");
+        let word = |tag: Tag| Word {
+            tag,
+            bytes: b"\x1b]2;x\x1b\\".to_vec(),
+        };
+        let mut writer = Writer::new(write.as_raw_fd());
+        let status = Tag::Status(String::new());
+        writer.message("msg", None, None, "first").expect("a frame");
+        writer.say(word(Tag::Title));
+        writer.say(word(status.clone()));
+        assert_eq!(writer.drop_words(), [Tag::Title, status.clone()]);
+        assert!(writer.pending(), "the frame is still to be written");
+        assert!(writer.drop_words().is_empty());
+        // One that is cut in the middle was not heard.
+        while writer.pending() {
+            writer.pump().expect("a piece");
+        }
+        writer.say(Word {
+            tag: status.clone(),
+            bytes: vec![b'x'; 1 << 20],
+        });
+        writer.pump().expect("a piece");
+        writer.say(word(Tag::Title));
+        assert_eq!(writer.forget_everything(), [status, Tag::Title]);
+        assert!(!writer.pending());
     }
 
     #[test]

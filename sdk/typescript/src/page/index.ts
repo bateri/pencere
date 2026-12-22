@@ -267,6 +267,7 @@ export function createBridge(channel: Channel): Bridge {
   let next = 1;
   const calls = new Map<number, Pending>();
   const subscriptions = new Map<number, Hearing>();
+  const untold = new Set<string>();
   const listeners = new Set<(context: Context) => void>();
   let current: Context | undefined;
   let stopListening: (() => void) | undefined;
@@ -332,10 +333,19 @@ export function createBridge(channel: Channel): Bridge {
 
   const noHost = (): CallError => new CallError("no-host", "This page is not shown by a terminal");
 
-  // A call the page has no use for the answer of: nothing waits for it, and an answer is ignored.
+  // A call the page has no use for the answer of: nothing waits for it, and a program that answers
+  // that it does not have the method is told no more of it.
   const tell = (method: string, params: unknown): void => {
-    if (!connected) return;
+    if (!connected || untold.has(method)) return;
+    listening();
     const id = next++;
+    calls.set(id, {
+      resolve: () => {},
+      reject: (error) => {
+        if (error instanceof CallError && error.code === "not-found") untold.add(method);
+      },
+      onProgress: undefined,
+    });
     channel.post({ call: params === undefined ? { id, method } : { id, method, params } });
   };
 
