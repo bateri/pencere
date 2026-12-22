@@ -491,6 +491,7 @@ export const PAGES = [
       "what-the-terminal-hands-a-running-program",
       "which-terminal-this-is",
       "what-the-terminal-shows-of-the-program",
+      "coming-back-after-a-restart",
       "files",
       "runtimes",
       "the-router",
