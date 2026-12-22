@@ -2493,6 +2493,7 @@ fn a_push_to_a_terminal_that_is_behind_waits_and_the_app_goes_on_meanwhile() {
                 flood = function(params, sub)
                     for n = 1, 400 do sub:push({ n = n }) end
                     print("pushed all")
+                    sub:push({ n = 401 })
                 end,
             },
         }
@@ -2502,9 +2503,11 @@ fn a_push_to_a_terminal_that_is_behind_waits_and_the_app_goes_on_meanwhile() {
     // The terminal reads nothing for a while: the room of the pushes fills and they wait.
     std::thread::sleep(Duration::from_millis(400));
     // It then reads until the last push has come, however long that takes the app on a busy machine.
+    // The app says "pushed all" before that one: what it does after a push that has come is a race
+    // with the end of the conversation.
     let mut last = 0;
     let until = Instant::now() + Duration::from_secs(30);
-    while last < 400 && Instant::now() < until {
+    while last < 401 && Instant::now() < until {
         match app.conversation.receive(Duration::from_secs(5)) {
             Some(pencere::Said::Message(text)) => {
                 let message: serde_json::Value = serde_json::from_str(&text).expect("JSON");
@@ -2517,7 +2520,7 @@ fn a_push_to_a_terminal_that_is_behind_waits_and_the_app_goes_on_meanwhile() {
             None => {}
         }
     }
-    assert_eq!(last, 400);
+    assert_eq!(last, 401);
     let (exit, printed) = app.finish();
     assert_eq!(exit, Exit::Done(0), "{printed}");
     let at = |what: &str| printed.find(what).expect(what);

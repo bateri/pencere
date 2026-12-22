@@ -199,7 +199,7 @@ fn a_bye_that_is_not_answered_ends_the_wait_and_throws_away_what_is_unread() {
         options.bye_timeout(Duration::from_millis(150))
     });
     let (_, open) = pane.open_a_view(&web_views());
-    pane.send("need", Some(open.id), &json!({ "missing": [] }));
+    taken(&mut pane, open.id);
     interrupt();
     let _bye = pane.expect("bye");
     // The terminal never answers; what it wrote before it knew is in the queue of the tty.
@@ -462,6 +462,22 @@ fn an_error_before_the_view_ran_is_no_view_and_one_after_it_is_a_view_that_faile
     assert_eq!(closed.message.as_deref(), Some("script:12: boom"));
 }
 
+/// The terminal has taken the view of `open` (`need` with nothing missing), and the program has read
+/// that: it answers what the view asks next. A signal is looked at before what the terminal wrote is
+/// read, so one that comes right after the `need` may find a program that still waits for the view,
+/// and `serve` then says that none was shown.
+fn taken(pane: &mut Pane, open: u32) {
+    pane.send("need", Some(open), &json!({ "missing": [] }));
+    let id = u32::MAX;
+    pane.send(
+        "msg",
+        None,
+        &json!({ "subscribe": { "id": id, "topic": "nobody" } }),
+    );
+    let answer: Value = serde_json::from_str(&pane.expect("msg").payload).expect("JSON");
+    assert_eq!(answer["response"]["id"], id, "{answer}");
+}
+
 /// The terminal's `closed` for a view that failed after it ran (§9.8).
 fn view_failed(pane: &mut Pane, open: u32, words: &str) {
     pane.send(
@@ -502,7 +518,7 @@ fn a_view_that_fails_after_it_ran_is_asked_for_again_and_the_tty_is_not_given_ba
     let body: Value = serde_json::from_str(&second.payload).expect("JSON");
     assert_eq!(body["token"], TOKEN_2);
     assert_ne!(second.id, open.id);
-    pane.send("need", Some(second.id), &json!({ "missing": [] }));
+    taken(&mut pane, second.id);
 
     // The view that is back is the view: a `bye` carries its token, and the end is the person's.
     interrupt();
@@ -753,7 +769,7 @@ fn a_terminal_that_comes_up_again_while_a_view_that_fell_is_asked_for_gives_it_t
     let second = pane.expect("open");
     let body: Value = serde_json::from_str(&second.payload).expect("JSON");
     assert_eq!(body["token"], TOKEN_2);
-    pane.send("need", Some(second.id), &json!({ "missing": [] }));
+    taken(&mut pane, second.id);
     interrupt();
     let bye = pane.expect("bye");
     pane.send("closed", Some(bye.id), &json!({ "reason": "program" }));
