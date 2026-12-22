@@ -882,6 +882,59 @@ end)
     assert_eq!(code, 0, "{text}");
 }
 
+/// A terminal that opens no files is played by a test, and the page that asks has its program open them.
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn a_test_plays_a_terminal_that_opens_no_files() {
+    let app = App::template("opens-files");
+    app.write(
+        "src/view/page.lua",
+        r#"return {
+	render = function()
+		return pencere.text(if pencere.has("open.file") then "the terminal" else "the program")
+	end,
+	handle = function(event)
+		if event.type == "key" then
+			if pencere.has("open.file") then
+				pencere.open({ file = "/work/a.txt" })
+			else
+				pencere.call("edit", { path = "/work/a.txt" })
+			end
+		end
+	end,
+}
+"#,
+    );
+    app.write(
+        "test/page_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+local function open(opens_files)
+	return test.open({ calls = { edit = function() return {} end }, opens_files = opens_files })
+end
+
+test("a terminal opens the file", function()
+	local page = open(nil)
+	expect(page):to_say("the terminal")
+	page:press("enter")
+	expect(page):to_have_opened({ file = "/work/a.txt" })
+	expect(#page:calls()):to_equal(0)
+end)
+
+test("the program opens it where the terminal does not", function()
+	local page = open(false)
+	expect(page):to_say("the program")
+	page:press("enter")
+	expect(#page:opened()):to_equal(0)
+	expect(page:calls()[1].method):to_equal("edit")
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
 #[test]
 #[ignore = "heavy: opens pages, which compiles the interpreter"]
 fn what_a_page_leaves_its_program_is_given_back_by_the_library_and_not_asked_of_the_app() {

@@ -574,7 +574,8 @@ end)
   program is told it runs in a terminal named `pencere-test`, which no program treats as its own, so
   that one that shuts something off for a name it does not know fails its own test;
   `test.open({ host = { name = "bateri", version = "0.9.1" } })` plays another terminal, for the branch
-  that looks at the name.
+  that looks at the name, and `opens_files = false` one that opens addresses and no file
+  (`pencere.has("open.file")` is false in the page).
 - **The program's own clock and programs.** The time of a Lua program is the test's: it begins at
   `now` (seconds since 1970; the machine's by default) and goes on with `page:advance`; while the page
   waits for the program to answer a call, the program's time goes on to its next timer for as long as

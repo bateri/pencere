@@ -740,6 +740,8 @@ struct Spec {
     draws: Option<Vec<pencere_view::Drawing>>,
     /// The host shows browsers (`browsers = false`: it shows none).
     browsers: bool,
+    /// The host opens the files a page asks for (`opens_files = false`: only addresses).
+    opens_files: bool,
     patience: Duration,
     place: Where,
     /// The terminal the program is told it runs in (`host = { name =, version = }`), `pencere-test`
@@ -831,6 +833,7 @@ fn spec_of(session: &Shared, options: &Table) -> mlua::Result<Spec> {
             None => pencere_view::TerminalLook::default(),
         },
         browsers: options.get::<Option<bool>>("browsers")?.unwrap_or(true),
+        opens_files: options.get::<Option<bool>>("opens_files")?.unwrap_or(true),
         draws: match options.get::<Option<Vec<String>>>("draws")? {
             Some(names) => Some(crate::look::draws(&names)?),
             None => None,
@@ -870,6 +873,7 @@ impl Spec {
             .at(self.at)
             .terminal_look(self.look)
             .browsers(self.browsers)
+            .opens_files(self.opens_files)
             .patience(self.patience);
         Ok(match &self.draws {
             Some(draws) => opening.draws(draws.clone()),
@@ -1107,6 +1111,7 @@ fn start_command(
         .at(spec.at)
         .terminal_look(spec.look)
         .browsers(spec.browsers)
+        .opens_files(spec.opens_files)
         .patience(spec.patience);
     let opening = match &spec.draws {
         Some(draws) => opening.draws(draws.clone()),

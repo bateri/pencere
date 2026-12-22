@@ -1578,7 +1578,8 @@ end
 -- test.open(options): the app's page opened under a host with no screen, and the page to do things
 -- to. `options` say the page's program (`calls`, a stand-in of handlers, or the app's own: the
 -- command's README, "Testing an app") and how the page is shown (`size`, `scale`, `terminal_look`,
--- `reduce_motion`, `host` …). A handler of `calls` that raises a table `{ code =, message = }`
+-- `reduce_motion`, `host` …; `opens_files = false` is a terminal that opens addresses and no file, as
+-- `pencere.has("open.file")` says to the page). A handler of `calls` that raises a table `{ code =, message = }`
 -- answers its call with that failure. The app's own program is run with the variables of `env` and
 -- nothing of the test process's, and reads the time the test moves (`page:advance`), from `now`
 -- (seconds since 1970, the machine's by default); while the page waits for the program to answer a

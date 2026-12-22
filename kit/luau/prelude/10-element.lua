@@ -1375,7 +1375,7 @@ function pencere.has(name)
 	end
 	-- A terminal of plain cells opens an address and no file: the page's program opens it there.
 	if name == "open.file" then
-		return host.opens_files()
+		return internal.host.opens_files()
 	end
 	return HAS[name] == true
 end

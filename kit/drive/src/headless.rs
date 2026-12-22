@@ -156,6 +156,8 @@ struct Clock {
     look: Mutex<TerminalLook>,
     /// What the host draws that not every host does.
     draws: Vec<Drawing>,
+    /// The host opens the files a page asks for ([`Opening::opens_files`]).
+    opens_files: bool,
 }
 
 /// The system the headless host says it runs on.
@@ -205,6 +207,10 @@ impl Program for Clock {
 
     fn draws(&self) -> Vec<Drawing> {
         self.draws.clone()
+    }
+
+    fn opens_files(&self) -> bool {
+        self.opens_files
     }
 }
 
@@ -345,6 +351,7 @@ pub struct Opening<P: Peer = Calls> {
     system: System,
     look: TerminalLook,
     draws: Vec<Drawing>,
+    opens_files: bool,
     patience: Duration,
     /// Files the program attached before the page opened (`sha256:` names).
     attached: Vec<Arc<[u8]>>,
@@ -713,6 +720,7 @@ impl Opening<Calls> {
             },
             look: TerminalLook::default(),
             draws: vec![Drawing::Shadow],
+            opens_files: true,
             patience: Duration::from_secs(60),
             attached: Vec::new(),
             browsers: true,
@@ -794,6 +802,13 @@ impl<P: Peer> Opening<P> {
         self
     }
 
+    /// Whether the host opens a file or a folder a page asks for (`pencere.has("open.file")`): it does
+    /// unless said. A terminal of plain cells opens an address and no file.
+    pub fn opens_files(mut self, opens: bool) -> Self {
+        self.opens_files = opens;
+        self
+    }
+
     /// How long the host waits for what takes real time — the module made and doing what it was
     /// told, an image decoded, a program in another process answering — before it says so
     /// ([`Error::Slow`]): a minute unless said.
@@ -823,6 +838,7 @@ impl<P: Peer> Opening<P> {
             system: self.system,
             look: self.look,
             draws: self.draws,
+            opens_files: self.opens_files,
             patience: self.patience,
             attached: self.attached,
             browsers: self.browsers,
@@ -844,6 +860,7 @@ impl<P: Peer> Opening<P> {
             system: self.system,
             look: Mutex::new(self.look),
             draws: self.draws,
+            opens_files: self.opens_files,
         });
         let beside = Arc::new(Beside::default());
         for bytes in self.attached {

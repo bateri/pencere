@@ -2900,6 +2900,23 @@ return {
     Ok(())
 }
 
+/// Whether the terminal opens a file is the host's to say, and the page asks it by name.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_page_asks_whether_its_host_opens_files() -> Result<(), Error> {
+    let script = r#"
+return {
+    render = function()
+        return pencere.div():child(pencere.text(tostring(pencere.has("open.file"))))
+    end,
+}
+"#;
+    assert_eq!(Headless::script(script).open()?.tree_words(), ["true"]);
+    let cells = Headless::script(script).opens_files(false).open()?;
+    assert_eq!(cells.tree_words(), ["false"]);
+    Ok(())
+}
+
 /// A picture that spins turns with the clock, a turn in the seconds it says, and is still under
 /// Reduce Motion.
 #[test]
