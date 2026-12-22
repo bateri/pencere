@@ -611,6 +611,10 @@ fn a_layer_takes_the_keyboard_holds_it_and_gives_it_back_when_it_closes() -> Res
 /// leads to: what each of the layer's buttons does with the keyboard as the layer goes.
 const GOING: &str = r#"
 S.sheet, S.ask, S.find = false, false, false
+S.cmds = ui.commands({ { id = "save", title = "Save", keys = "mod+s" } })
+finish = function(u, root)
+    S.cmds:write(u, root)
+end
 view = function(u)
     local root = pencere.div():gap(8)
         :child(u:input("one", { label = "One" }))
@@ -682,6 +686,13 @@ fn a_layer_that_goes_leaves_the_keyboard_where_the_page_sent_it() -> Result<(), 
     page.click("to_two")?;
     page.advance(0.5)?;
     assert_eq!(keys_at(&page), "keys at two/field in two/field");
+
+    // The page's shortcuts are on again as after any layer, though nothing else asks for a frame.
+    page.press("mod+s")?;
+    assert_eq!(
+        log(&page).last().map(String::as_str),
+        Some("commands command id=save")
+    );
 
     // A field the page makes in the same answer is not laid out yet as the layer goes.
     let mut page = on_the_sheet()?;

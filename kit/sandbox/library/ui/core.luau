@@ -647,14 +647,14 @@ function Ctx:_enter(id, tries)
 end
 
 -- A layer closed: the keyboard back where it was before it opened, unless it was sent somewhere since
--- (`sends`: how often it had been as the layer closed).
+-- (`sends`: how often it had been as the layer closed; `saved` is nil where the page had sent it by then). A frame
+-- either way: the page wrote its commands before the layer was known to be gone (`finish`), as if they were behind it.
 function Ctx:_leave(saved, sends)
-	if self.sends ~= sends then
-		return nil
+	if saved ~= nil and self.sends == sends then
+		self.pointer.focus = saved.focus
+		self.holder = saved.keyboard
+		pencere.focus(if saved.keyboard ~= "page" then saved.keyboard else nil)
 	end
-	self.pointer.focus = saved.focus
-	self.holder = saved.keyboard
-	pencere.focus(if saved.keyboard ~= "page" then saved.keyboard else nil)
 	return true
 end
 
@@ -724,12 +724,13 @@ function Ctx:finish(root)
 	end
 	-- A render asks for nothing: the keyboard is moved by the kit's timer, at the next wake (the
 	-- frame after this one).
-	if back ~= nil and not elsewhere then
-		local sends = self.sends
+	if back ~= nil then
+		local saved, sends = if elsewhere then nil else back, self.sends
 		pencere.time.after(0, function()
-			return self:_leave(back, sends)
+			return self:_leave(saved, sends)
 		end)
-	else
+	end
+	if back == nil or elsewhere then
 		back = { focus = self.pointer.focus, keyboard = self.holder }
 	end
 	for id in opened do
