@@ -203,7 +203,8 @@ fn a_page_reads_the_text_of_the_version_it_is_told_of_in_the_event_that_tells_it
             handle = function(event)
                 if event.type == "viewport" and not asked then
                     asked = true
-                    return { editor = { e = { load = "hello\nwörld" } } }
+                    pencere.tell_editor("e", { load = "hello\nwörld" })
+                    return false
                 elseif event.type == "edit" then
                     local length = pencere.layout.editor_length("e")
                     seen = string.format("v%d=%s %s lines %d line1 %d of %s",
@@ -240,7 +241,8 @@ fn an_editor_that_gives_its_keys_to_the_page_is_driven_by_the_page() -> Result<(
                 if event.type == "key" then
                     keys += 1
                     if event.key == "i" then
-                        return { redraw = true, editor = { vim = { command = "insert", text = "x" } } }
+                        pencere.tell_editor("vim", { command = "insert", text = "x" })
+                        return true
                     end
                     return true
                 end
@@ -277,10 +279,11 @@ fn a_change_the_editor_cannot_make_is_refused_and_the_page_told_why() -> Result<
             handle = function(event)
                 if event.type == "viewport" and not asked then
                     asked = true
-                    return { editor = { e = {
+                    pencere.tell_editor("e", {
                         { change = { { from = 1, to = 1, insert = "x" } }, base = 99 },
                         { change = { { from = 3, to = 1, insert = "" } }, base = 0 },
-                    } } }
+                    })
+                    return false
                 elseif event.type == "editor_refused" then
                     said = said == "nothing" and event.reason or (said .. ", " .. event.reason)
                     return true
@@ -311,7 +314,8 @@ return {
     end,
     handle = function(event)
         if event.type == "editor_ready" then
-            return { editor = { e = { load = text } } }
+            pencere.tell_editor("e", { load = text })
+            return false
         elseif event.type == "edit" then
             local length = pencere.layout.editor_length("e")
             local whole = pencere.layout.editor_text("e", 1, length + 1)
@@ -324,7 +328,7 @@ return {
                 "line " .. pencere.layout.line_of("e", i) .. pencere.layout.line_of("e", length + 1),
                 pencere.layout.line_start("e", 2),
             }, " ")
-            return { redraw = true }
+            return true
         end
     end,
 }
@@ -357,7 +361,8 @@ return {
     end,
     handle = function(event)
         if event.type == "editor_ready" then
-            return { editor = { e = { load = "aéb" } } }
+            pencere.tell_editor("e", { load = "aéb" })
+            return false
         elseif event.type == "edit" then
             pencere.layout.editor_text("e", 1, 3)
         end
@@ -365,7 +370,7 @@ return {
 }"#,
     );
     assert!(
-        why.contains(":10:") && why.contains("is inside a character"),
+        why.contains(":11:") && why.contains("is inside a character"),
         "{why}"
     );
     for query in [
@@ -380,7 +385,7 @@ return {{
     end,
     handle = function(event)
         if event.type == "editor_ready" then
-            return {{ editor = {{ e = {{ load = "aéb" }} }} }}
+            pencere.tell_editor("e", {{ load = "aéb" }})
         elseif event.type == "edit" then
             {query}
         end
@@ -410,18 +415,20 @@ return {
     end,
     handle = function(event)
         if event.type == "editor_ready" then
-            return { editor = { e = { load = "aéb" } } }
+            pencere.tell_editor("e", { load = "aéb" })
+            return false
         elseif event.type == "edit" and event.origin == "load" then
             -- Bytes 2 and 3 are `é`: a change at 3, a selection at 3 and a decoration from 3.
-            return { editor = { e = {
+            pencere.tell_editor("e", {
                 { change = { { from = 3, to = 3, insert = "x" } }, base = event.version },
                 { select = { { anchor = 3, head = 3 } }, version = event.version },
                 { decorate = "d", version = event.version, from = 1, to = 4,
                     decorations = { { from = 3, to = 4, background = "accent" } } },
-            } } }
+            })
+            return false
         elseif event.type == "editor_refused" then
             said[#said + 1] = event.reason
-            return { redraw = true }
+            return true
         end
     end,
 }"#,
@@ -453,33 +460,37 @@ return {
     end,
     handle = function(event)
         if event.type == "editor_ready" then
-            return { editor = { e = { load = "héllo\nwörld" } } }
+            pencere.tell_editor("e", { load = "héllo\nwörld" })
+            return false
         elseif event.type == "edit" and event.origin == "load" then
             -- `llo` after the letter of two bytes: bytes 4 to 6, so the range is [4, 7).
-            return { editor = { e = { select = { { anchor = 4, head = 7 } }, version = event.version } } }
+            pencere.tell_editor("e", { select = { { anchor = 4, head = 7 } }, version = event.version })
+            return false
         elseif event.type == "selection" and stage == 0 then
             stage = 1
             local range = event.ranges[1]
             note("selected " .. range.anchor .. "-" .. range.head .. " main " .. event.main)
-            return { editor = { e = {
+            pencere.tell_editor("e", {
                 change = { { from = range.anchor, to = range.head, insert = "Z" } },
                 base = event.version,
-            } } }
+            })
+            return false
         elseif event.type == "edit" and event.origin == "page" and stage == 1 then
             stage = 2
             local change = event.changes[1]
             note("replaced " .. change.from .. "-" .. change.to .. " by " .. change.insert)
             -- An empty range is an insertion: before the letter of two bytes.
-            return { redraw = true, editor = { e = {
+            pencere.tell_editor("e", {
                 change = { { from = 2, to = 2, insert = "[" } },
                 base = event.version,
-            } } }
+            })
+            return true
         elseif event.type == "edit" and event.origin == "page" and stage == 2 then
             stage = 3
             local change = event.changes[1]
             note("inserted " .. change.from .. "-" .. change.to .. " " .. change.insert)
             note("line " .. pencere.layout.line_of("e", pencere.layout.editor_length("e") + 1))
-            return { redraw = true }
+            return true
         end
     end,
 }"#,
@@ -508,16 +519,18 @@ fn a_page_is_told_what_its_search_finds_and_replaces_every_match_in_one_ask() ->
             handle = function(event)
                 if event.type == "viewport" and not asked then
                     asked = true
-                    return { editor = { e = {
+                    pencere.tell_editor("e", {
                         { load = "çiçek bir çiçekçi, Çiçek" },
                         { command = "find", pattern = "çiçek", word = true, case = false },
-                    } } }
+                    })
+                    return false
                 elseif event.type == "found" then
                     table.insert(said, string.format("v%d:%d/%s%s", event.version, event.count,
                         tostring(event.current or "-"), event.more and "+" or ""))
                     if event.count == 2 and not replaced then
                         replaced = true
-                        return { redraw = true, editor = { e = { command = "replace_all", text = "gül" } } }
+                        pencere.tell_editor("e", { command = "replace_all", text = "gül" })
+                        return true
                     end
                     return true
                 end
@@ -643,7 +656,8 @@ fn a_page_says_how_its_language_comments_indents_and_folds_and_the_editor_does_i
             handle = function(event)
                 if event.type == "viewport" and not asked then
                     asked = true
-                    return { editor = { css = { { load = "a { }" }, { command = "toggle_comment" } } } }
+                    pencere.tell_editor("css", { { load = "a { }" }, { command = "toggle_comment" } })
+                    return false
                 end
             end,
         }
@@ -710,7 +724,8 @@ fn a_page_says_which_spaces_and_tabs_its_editor_shows_and_whether_its_indent_has
             handle = function(event)
                 if event.type == "viewport" and not asked then
                     asked = true
-                    return { editor = { code = { { load = "if a then\n\tb  c\nend" } } } }
+                    pencere.tell_editor("code", { { load = "if a then\n\tb  c\nend" } })
+                    return false
                 end
             end,
         }
@@ -902,7 +917,7 @@ return {
             end
         end
         syntax:handle(event)
-        return syntax:reply(ask and { editor = { e = ask } })
+        if ask then pencere.tell_editor("e", ask) end
     end,
 }
 "#;
@@ -1415,8 +1430,9 @@ local function marks(layer)
     for k = 1, 10 do
         made[#made + 1] = { from = k, to = k + 1, background = "accent" }
     end
-    return { editor = { a = { decorate = layer, from = 1, to = 11,
-        version = pencere.layout.editor_version("a"), decorations = made } } }
+    pencere.tell_editor("a", { decorate = layer, from = 1, to = 11,
+        version = pencere.layout.editor_version("a"), decorations = made })
+    return false
 end
 return {
     render = function()
@@ -1425,10 +1441,9 @@ return {
             :child(pencere.editor("b", { gutter = false }):grow(1))
     end,
     handle = function(event)
-        local ask = nil
         if event.type == "viewport" and not loaded[event.editor] then
             loaded[event.editor] = true
-            ask = { editor = { [event.editor] = { load = document } } }
+            pencere.tell_editor(event.editor, { load = document })
         end
         a:handle(event)
         b:handle(event)
@@ -1436,12 +1451,12 @@ return {
             marked = true
             -- The page's own, with the line `b` colours now, and at the wake both syntaxes go on
             -- at with a line each: there, 10 more than the 20 000 a reply may hand the editors.
-            ask = marks("marks")
+            marks("marks")
             pencere.time.after(0, function()
                 return marks("more")
             end)
         end
-        return a:reply(b:reply(ask))
+        return false
     end,
 }
 "#
@@ -1475,15 +1490,13 @@ return {
         return pencere.editor("e", { gutter = false })
     end,
     handle = function(event)
-        local ask = nil
         if event.type == "viewport" and not loaded then
             loaded = true
             -- Half a line, then lines of 10 000 decorations: the second does not go with the first.
-            ask = { editor = { e = { load = string.rep("a1", 2500) .. "\n" .. string.rep("a1", 5000)
-                .. "\n" .. string.rep("a1", 5000) } } }
+            pencere.tell_editor("e", { load = string.rep("a1", 2500) .. "\n" .. string.rep("a1", 5000)
+                .. "\n" .. string.rep("a1", 5000) })
         end
         syntax:handle(event)
-        return syntax:reply(ask)
     end,
 }
 "#
@@ -1498,8 +1511,7 @@ return {
 
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
-fn a_closed_syntax_colours_no_more_and_gives_back_the_ask_that_empties_its_layer()
--> Result<(), Error> {
+fn a_closed_syntax_empties_its_layer_and_colours_no_more() -> Result<(), Error> {
     let mut page = open(&format!(
         "{DENSE}{}",
         r#"
@@ -1514,17 +1526,16 @@ return {
             :child(pencere.text(status):id("close"):press("close"))
     end,
     handle = function(event)
-        local reply = nil
         if event.type == "viewport" and not loaded then
             loaded = true
-            reply = { editor = { e = { load = document } } }
+            pencere.tell_editor("e", { load = document })
         elseif event.type == "press" and pencere.layout.hit({ x = event.x, y = event.y }) == "close" then
-            local cleared = syntax:close()
-            status = "closed " .. #cleared .. " " .. #syntax:close()
-            return { redraw = true, editor = { e = cleared } }
+            syntax:close()
+            syntax:close()
+            status = "closed"
+            return true
         end
         syntax:handle(event)
-        return syntax:reply(reply)
     end,
 }
 "#
@@ -1533,8 +1544,8 @@ return {
     assert!(decorated(&page, "e", "syntax", 0) > 0);
     assert!(page.asks_at().is_some());
     page.click("close")?;
-    // One ask empties the layer; a second `close` gives none.
-    assert!(page.says("closed 1 0"), "{:?}", page.words());
+    // The layer is emptied, and a second `close` does nothing.
+    assert!(page.says("closed"), "{:?}", page.words());
     page.idle()?;
     assert!(page.asks_at().is_none());
     for line in 0..4 {
@@ -1573,13 +1584,11 @@ fn a_token_that_reads_nothing_fails_the_page_with_its_languages_name_and_its_lin
                 return pencere.editor("e", { gutter = false })
             end,
             handle = function(event)
-                local reply = nil
                 if event.type == "viewport" and not loaded then
                     loaded = true
-                    reply = { editor = { e = { load = "fine\nnot!" } } }
+                    pencere.tell_editor("e", { load = "fine\nnot!" })
                 end
                 syntax:handle(event)
-                return syntax:reply(reply)
             end,
         }"#,
     );
@@ -1730,7 +1739,8 @@ return {
             end)
             pencere.time.after(0.1, function()
                 ran[#ran + 1] = "a"
-                return { editor = { e = { load = "from a timer", more = true } } }
+                pencere.tell_editor("e", { load = "from a timer", more = true })
+                return false
             end)
             stopped = pencere.time.after(0.2, function()
                 ran[#ran + 1] = "never"
@@ -1741,7 +1751,8 @@ return {
                 ran[#ran + 1] = "b"
                 ran[#ran + 1] = tostring(stopped:cancel()) .. "/" .. tostring(stopped:cancel())
                     .. "/" .. tostring(stopped:active())
-                return { redraw = true, editor = { e = { load = ", and another" } } }
+                pencere.tell_editor("e", { load = ", and another" })
+                return true
             end)
         end
     end,
@@ -1783,7 +1794,8 @@ clock = pencere.time.every(0.5, function()
     ticks += 1
     if ticks == 3 then
         -- The page's own wake, asked from a timer: its `handle` is told of it.
-        return { wake = 0.25 }
+        pencere.time.wake(0.25)
+        return false
     end
     return true
 end)
@@ -1930,18 +1942,18 @@ fn a_timer_that_fails_fails_the_page_at_its_line_and_a_wake_that_is_no_time_is_a
         assert!(why.starts_with("page.lua:2:"), "{set}: {why}");
         assert!(why.contains(what), "{set}: {why}");
     }
-    // A reply's wake that is not a number of seconds fails the page, as a reply's mistakes do.
+    // A wake asked in what is no number of seconds fails the page, at the line that asked.
     for wake in ["-1", "\"soon\"", "0/0"] {
         let mut page = open(&format!(
             r#"return {{
     render = function() return pencere.div():command("go", "Go") end,
-    handle = function(event) if event.type == "command" then return {{ wake = {wake} }} end end,
+    handle = function(event) if event.type == "command" then pencere.time.wake({wake}) end end,
 }}"#
         ))
         .expect("the page opens");
         let why = failed(page.command("go"));
         assert!(
-            why.contains("wake is a number of seconds, 0 or more"),
+            why.contains("page.lua:3: pencere.time.wake takes a number of seconds, 0 or more"),
             "{why}"
         );
     }
@@ -1968,7 +1980,8 @@ fn an_editor_says_it_is_ready_shown_or_hidden_and_takes_a_load_then() -> Result<
                 if event.type == "editor_ready" then
                     said[#said + 1] = event.editor .. " v" .. event.version .. " read "
                         .. tostring(pencere.layout.editor_version(event.editor))
-                    return { redraw = true, editor = { [event.editor] = { load = event.editor .. " text" } } }
+                    pencere.tell_editor(event.editor, { load = event.editor .. " text" })
+                    return true
                 elseif event.type == "editor_refused" then
                     said[#said + 1] = "refused " .. event.reason
                     return true
@@ -2003,7 +2016,8 @@ fn a_change_kept_out_of_the_history_leaves_what_was_done_before_it_to_undo() -> 
             end,
             handle = function(event)
                 if event.type == "editor_ready" then
-                    return { editor = { e = { load = "abc" } } }
+                    pencere.tell_editor("e", { load = "abc" })
+                    return false
                 elseif event.type == "edit" then
                     said[#said + 1] = event.origin .. (event.tag and (":" .. event.tag) or "")
                     return true
@@ -2011,12 +2025,13 @@ fn a_change_kept_out_of_the_history_leaves_what_was_done_before_it_to_undo() -> 
             end,
             message = function(message)
                 local at = pencere.layout.editor_length("e") + 1
-                return { editor = { e = {
+                pencere.tell_editor("e", {
                     change = { { from = at, to = at, insert = message.insert } },
                     base = pencere.layout.editor_version("e"),
                     history = false,
                     tag = "disk",
-                } } }
+                })
+                return false
             end,
         }
         "#,
@@ -2052,19 +2067,22 @@ fn a_place_is_revealed_where_the_page_asks_and_the_commands_of_lines_are_asked_b
             end,
             handle = function(event)
                 if event.type == "editor_ready" then
-                    return { editor = { e = { load = table.concat(lines, "\n") } } }
+                    pencere.tell_editor("e", { load = table.concat(lines, "\n") })
+                    return false
                 end
             end,
             message = function(message)
                 local version = pencere.layout.editor_version("e")
                 if message.command then
-                    return { editor = { e = { command = message.command } } }
+                    pencere.tell_editor("e", { command = message.command })
+                    return false
                 end
-                return { editor = { e = {
+                pencere.tell_editor("e", {
                     reveal = pencere.layout.line_start("e", message.line),
                     version = version,
                     align = message.align,
-                } } }
+                })
+                return false
             end,
         }
         "#,
@@ -2236,7 +2254,8 @@ return {
 	end,
 	handle = function(event)
 		if event.type == "editor_ready" then
-			return { editor = { code = { { load = "a\nb\nc" } } } }
+			pencere.tell_editor("code", { { load = "a\nb\nc" } })
+			return false
 		elseif event.type == "gutter" then
 			told[#told + 1] = event.kind .. ":" .. event.button
 			return true
@@ -2325,18 +2344,22 @@ end
 
 local function handle(event)
 	if event.type == "editor_ready" then
-		return { editor = { code = { { load = text } } } }
+		pencere.tell_editor("code", { { load = text } })
+		return false
 	elseif event.type == "edit" then
 		version = event.version
-		return { editor = { code = { { decorate = "diagnostics", version = version, from = 1, to = #text + 1,
-			decorations = { { from = 1, to = 6, underline = { wavy = "error" }, id = "e1" } } } } } }
+		pencere.tell_editor("code", { { decorate = "diagnostics", version = version, from = 1, to = #text + 1,
+			decorations = { { from = 1, to = 6, underline = { wavy = "error" }, id = "e1" } } } })
+		return false
 	elseif event.type == "hover" and event.kind == "dwell" then
 		card = { from = event.from, to = event.to,
 			word = pencere.layout.editor_text("code", event.from, event.to) .. #event.hits }
-		return { redraw = true, editor = { code = { layer() } } }
+		pencere.tell_editor("code", { layer() })
+		return true
 	elseif event.type == "hover" and event.kind == "leave" then
 		card = nil
-		return { redraw = true, editor = { code = { layer() } } }
+		pencere.tell_editor("code", { layer() })
+		return true
 	end
 	return nil
 end
@@ -2398,11 +2421,12 @@ return {
 	end,
 	handle = function(event)
 		if event.type == "editor_ready" then
-			return { editor = { code = { { load = "foo.bar  baz" } } } }
+			pencere.tell_editor("code", { { load = "foo.bar  baz" } })
+			return false
 		elseif event.type == "edit" then
 			local word, run = pencere.layout.word_at("code", 5), pencere.layout.word_at("code", 8)
 			said = word.from .. "-" .. word.to .. " " .. run.from .. "-" .. run.to .. " " .. tostring(pencere.layout.word_at("code", 99))
-			return { redraw = true }
+			return true
 		end
 		return nil
 	end,
@@ -2452,20 +2476,23 @@ return {
 	end,
 	handle = function(event)
 		if event.type == "editor_ready" then
-			return { editor = { code = { { load = text } } } }
+			pencere.tell_editor("code", { { load = text } })
+			return false
 		elseif event.type == "edit" then
 			version = event.version
 		elseif event.type == "target" then
 			table.insert(told, event.kind .. ":" .. event.source .. ":" .. tostring(event.id))
 			if event.kind == "enter" then
-				return { redraw = true, editor = { code = { layer({ { from = event.from, to = event.to } }) } } }
+				pencere.tell_editor("code", { layer({ { from = event.from, to = event.to } }) })
+				return true
 			elseif event.kind == "leave" then
-				return { redraw = true, editor = { code = { layer({}) } } }
+				pencere.tell_editor("code", { layer({}) })
+				return true
 			end
-			return { redraw = true }
+			return true
 		elseif event.type == "keymap_pending" then
 			table.insert(told, "chord:" .. table.concat(event.keys, ","))
-			return { redraw = true }
+			return true
 		end
 		return nil
 	end,
@@ -2682,7 +2709,8 @@ return {
 	end,
 	handle = function(event)
 		if event.type == "editor_ready" then
-			return { editor = { code = { { load = "alpha beta\ngamma" } } } }
+			pencere.tell_editor("code", { { load = "alpha beta\ngamma" } })
+			return false
 		elseif event.type == "edit" then
 			local table_of = {}
 			for _, entry in pencere.layout.keymap("code") do
@@ -2691,7 +2719,7 @@ return {
 			said = tostring(table_of["cmd+d"]) .. " " .. tostring(table_of["cmd+a"]) .. " "
 				.. tostring(table_of["cmd+k cmd+u"] ~= nil) .. " " .. tostring(table_of["cmd+c"]) .. " "
 				.. tostring(type(table_of["left"])) .. " " .. tostring(table_of["cmd+backspace"])
-			return { redraw = true }
+			return true
 		end
 		return nil
 	end,
@@ -2747,16 +2775,18 @@ return {
 	end,
 	handle = function(event)
 		if event.type == "editor_ready" then
-			return { editor = { code = { { load = text } } } }
+			pencere.tell_editor("code", { { load = text } })
+			return false
 		elseif event.type == "edit" then
 			version = event.version
-			return { editor = { code = { layer() } } }
+			pencere.tell_editor("code", { layer() })
+			return false
 		elseif event.type == "target" then
 			table.insert(told, event.kind .. ":" .. event.source .. ":" .. tostring(event.id))
-			return { redraw = true }
+			return true
 		elseif event.type == "hover" then
 			table.insert(told, "hover:" .. event.over .. ":" .. tostring(event.id))
-			return { redraw = true }
+			return true
 		end
 		return nil
 	end,
@@ -2820,10 +2850,12 @@ return {
 	render = function() return pencere.editor("code", { gutter = false }):size_full() end,
 	handle = function(event)
 		if event.type == "editor_ready" then
-			return { editor = { code = { { load = "abc" } } } }
+			pencere.tell_editor("code", { { load = "abc" } })
+			return false
 		elseif event.type == "edit" then
-			return { editor = { code = { { decorate = "w", version = event.version, from = 1, to = 4,
-				decorations = { { from = 2, to = 2, widget = string.rep("x", 201) } } } } } }
+			pencere.tell_editor("code", { { decorate = "w", version = event.version, from = 1, to = 4,
+				decorations = { { from = 2, to = 2, widget = string.rep("x", 201) } } } })
+			return false
 		end
 		return nil
 	end,
@@ -2861,14 +2893,16 @@ return {
 	end,
 	handle = function(event)
 		if event.type == "editor_ready" then
-			return { editor = { code = { { load = text } } } }
+			pencere.tell_editor("code", { { load = text } })
+			return false
 		elseif event.type == "edit" then
 			version = event.version
-			return { editor = { code = { { decorate = "lens", version = version, from = 1, to = #text + 1,
-				decorations = { { from = 16, to = 16, zone = "lens", height = 20, side = "above" } } } } } }
+			pencere.tell_editor("code", { { decorate = "lens", version = version, from = 1, to = #text + 1,
+				decorations = { { from = 16, to = 16, zone = "lens", height = 20, side = "above" } } } })
+			return false
 		elseif event.type == "press" and pencere.layout.hit({ x = event.x, y = event.y }) == "run" then
 			pressed = "run"
-			return { redraw = true }
+			return true
 		end
 		return nil
 	end,
@@ -3064,23 +3098,27 @@ return {
 	end,
 	handle = function(event)
 		if event.type == "editor_ready" then
-			return { editor = { e = { { load = "alpha beta\ngamma delta" } } } }
+			pencere.tell_editor("e", { { load = "alpha beta\ngamma delta" } })
+			return false
 		elseif event.type == "edit" then
 			version = event.version
 		elseif event.type == "press" and event.button == "right" and event.place then
 			table.insert(told, "ctx:" .. tostring(event.place.inside) .. ":" .. event.place.at .. ":v" .. event.place.version)
-			return { redraw = true, menu = { at = { x = event.x, y = event.y }, entries = {
+			pencere.menu({ at = { x = event.x, y = event.y }, entries = {
 				{ title = "Cut" }, { title = "Copy" }, "-",
 				{ title = "Paste", paste = "e", enabled = not %READ_ONLY% },
-			} } }
+			} })
+			return true
 		elseif event.type == "menu" then
 			table.insert(told, "pick:" .. event.index)
 			if event.index == 1 then
-				return { redraw = true, editor = { e = { { command = "cut" } } } }
+				pencere.tell_editor("e", { { command = "cut" } })
+				return true
 			elseif event.index == 2 then
-				return { redraw = true, editor = { e = { { command = "copy" } } } }
+				pencere.tell_editor("e", { { command = "copy" } })
+				return true
 			end
-			return { redraw = true }
+			return true
 		end
 		return nil
 	end,
@@ -3192,7 +3230,7 @@ fn the_host_paste_entry_of_a_read_only_editor_is_off_and_a_page_cannot_ask_an_ed
     // No editor command pastes: the word is an error where the page writes it.
     let mut page = open(
         r#"return { render = function() return pencere.div():size_full():child(pencere.editor("e", {}):grow(1)) end,
-            handle = function(e) if e.type == "press" then return { editor = { e = { { command = "paste" } } } } end end }"#,
+            handle = function(e) if e.type == "press" then pencere.tell_editor("e", { { command = "paste" } }); return false end end }"#,
     )?;
     let refused = page.click_at(Point::new(12.0, 12.0));
     let why = failed(refused);
@@ -3272,11 +3310,13 @@ return {
 	end,
 	handle = function(event)
 		if event.type == "editor_ready" and event.editor == "a" then
-			return { editor = { a = { { load = "alpha beta" } } } }
+			pencere.tell_editor("a", { { load = "alpha beta" } })
+			return false
 		elseif event.type == "press" and event.button == "right" and event.place then
-			return { menu = { at = { x = event.x, y = event.y }, entries = {
+			pencere.menu({ at = { x = event.x, y = event.y }, entries = {
 				{ title = "Close", paste = "b" }, { title = "Also close", paste = "a" },
-			} } }
+			} })
+			return false
 		end
 		return nil
 	end,
@@ -3328,7 +3368,8 @@ fn the_editors_of_a_page_have_the_keys_of_the_hosts_keyboard() -> Result<(), Err
             end,
             handle = function(event)
                 if event.type == "editor_ready" then
-                    return { editor = { e = { load = "one two" } } }
+                    pencere.tell_editor("e", { load = "one two" })
+                    return false
                 end
             end,
         }"#;
@@ -3470,7 +3511,8 @@ fn the_keys_chosen_for_the_editor_are_pressed_on_both_layouts_and_the_old_ones_a
             end,
             handle = function(event)
                 if event.type == "editor_ready" then
-                    return { editor = { e = { load = "fn a {\n    if b {\n        c\n        d\n    }\n}\nfoo foo" } } }
+                    pencere.tell_editor("e", { load = "fn a {\n    if b {\n        c\n        d\n    }\n}\nfoo foo" })
+                    return false
                 end
             end,
         }"#;
@@ -3588,13 +3630,15 @@ end
 
 local function handle(event)
 	if event.type == "editor_ready" then
-		return { editor = { [event.editor] = { load = event.editor == "left" and left or right } } }
+		pencere.tell_editor(event.editor, { load = event.editor == "left" and left or right })
+		return false
 	elseif event.type == "edit" and event.editor == "left" then
-		return { editor = { left = { { decorate = "gap", version = event.version, from = 1, to = #left + 1,
-			decorations = { { from = ZONE_AT, to = ZONE_AT, zone = "blank", rows = 2 } } } } } }
+		pencere.tell_editor("left", { { decorate = "gap", version = event.version, from = 1, to = #left + 1,
+			decorations = { { from = ZONE_AT, to = ZONE_AT, zone = "blank", rows = 2 } } } })
+		return false
 	elseif event.type == "press" and pencere.layout.hit({ x = event.x, y = event.y }) == "bigger" then
 		line_height = 2.2
-		return { redraw = true }
+		return true
 	end
 	return nil
 end
@@ -3700,7 +3744,8 @@ fn a_script_asks_for_the_row_and_the_link_and_is_refused_a_zone_of_both_rows_and
             end,
             handle = function(event)
                 if event.type == "editor_ready" then
-                    return { redraw = true, editor = { code = { load = "a\nb\n" } } }
+                    pencere.tell_editor("code", { load = "a\nb\n" })
+                    return true
                 end
             end,
         }
@@ -3718,8 +3763,9 @@ fn a_script_asks_for_the_row_and_the_link_and_is_refused_a_zone_of_both_rows_and
             return pencere.div():size_full():child(pencere.editor("code"):size_full())
         end, handle = function(event)
             if event.type == "editor_ready" then
-                return { editor = { code = { { load = "a\nb\n" }, { decorate = "z", version = 1, from = 1, to = 5,
-                    decorations = { { from = 1, to = 1, zone = "peek", height = 40, rows = 2 } } } } } }
+                pencere.tell_editor("code", { { load = "a\nb\n" }, { decorate = "z", version = 1, from = 1, to = 5,
+                    decorations = { { from = 1, to = 1, zone = "peek", height = 40, rows = 2 } } } })
+                return false
             end
         end }
         "#,
@@ -3754,7 +3800,8 @@ fn a_script_thins_a_line_out_in_an_editor_and_in_a_text_and_asks_the_kit_for_bot
             end,
             handle = function(event)
                 if event.type == "editor_ready" then
-                    return { redraw = true, editor = { code = { load = long .. "\n" } } }
+                    pencere.tell_editor("code", { load = long .. "\n" })
+                    return true
                 end
             end,
         }

@@ -369,7 +369,7 @@ Sections 8.8 to 8.10; a terminal that opens `lua`). The page gets handles; the p
   view has, or the terminal still holds, is not sent again; `files.detach(name)` lets it go. A view
   shown again needs its files again.
 - **Taking a file.** The person drops a file on the page, pastes one, or chooses it in the Open
-  panel the page asks for (a reply's `pick = true` to a press, a key, a menu pick or a command); the
+  panel the page asks for (`pencere.pick_files()`, in answer to a press, a key, a menu pick or a command); the
   page is told `{ type = "files", source =, files = { { handle =, name =, size =, type = }, ... } }`,
   draws an image by `"file:" .. handle`, and passes the handle to its program, which calls
   `files.receive(handle, path, { progress = function(bytes) end })`. The file is written beside
@@ -377,7 +377,7 @@ Sections 8.8 to 8.10; a terminal that opens `lua`). The page gets handles; the p
   up, and a part that is not finished is deleted, ⌃C and a closed view included. A file that is at `path`
   is not replaced unless `{ replace = true }` is given (`exists` is raised). The name is the
   person's: `files.safe_name(name)` keeps its last part, with nothing a path could be made of.
-- **Giving a file.** The page asks for the Save panel (`save = { name =, type = }`), is told `saving`
+- **Giving a file.** The page asks for the Save panel (`pencere.save_file(name)`), is told `saving`
   with the handle of the place the person chose, and passes it on; `files.send(handle, path)` writes
   the file there, and `files.send_data(handle, bytes)` writes bytes the app has.
 - **Giving a folder.** An element may say a folder it carries (`carry({ files = { { name =, folder = true } } })`,
@@ -626,7 +626,7 @@ function(argv, input) return { stdout = "…", code = 0 } end }` answers for the
   comes to an end, and does not wait for what spins. `fill(text)` writes into the field a locator
   finds, however it finds it, and the page is told it as when a person types it; a locator that finds
   no field, or two, is refused with what it found.
-- **Looking**: `expect(page):to_say`, `to_have_called`, `to_have_subscribed`, `to_have_link`,
+- **Looking**: `expect(page):to_say`, `to_have_called`, `to_have_subscribed`, `to_have_opened`,
   `to_have_focus`; `expect(locator):to_exist`, `to_have_count`, `to_be_checked`, `to_have_value` …;
   `expect(value):to_equal` (with the difference), `to_contain`, `to_match`, `to_throw`. `.never` turns
   any of them round. `to_have_value` is a field's text (`""` where nothing was written) or the value

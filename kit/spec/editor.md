@@ -99,7 +99,7 @@ How an editor looks is the page's to say, and what it leaves out is the editor's
 - `gestures`: how a press is taken, by its button, modifiers and count.
   - `{ ["press"] = "place", ["shift+press"] = "extend", ["mod+press"] = "target", ["alt+press"] = "column", ["press*2"] = "word", ["press*3"] = "line" }` are what an editor does where the page says nothing.
   - `"add_caret"` and `false` (nothing) are the others.
-  - `"context"` is a press that opens the page's menu ([Events](events.md#what-a-reply-may-ask)).
+  - `"context"` is a press that opens the page's menu ([Events](events.md#a-press-that-opens-a-menu)).
   - `"target"` is the page's alone: it is told as a `target` event, no caret moves, and the editor has the keyboard. It needs `events = { "target" }`.
   - `"middle+press"` and the other buttons may be `"target"`, `"context"` or `false`.
 

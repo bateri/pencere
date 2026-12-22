@@ -234,11 +234,11 @@ controls.segments = core.component("segments", {
 			return nil
 		end
 		-- The keyboard goes where the pointer chose, so that the arrow keys go on from there.
-		local reply = u:focus(u:name(id, "item", key))
+		local frame = u:focus(u:name(id, "item", key))
 		if key == props.value then
-			return reply
+			return frame
 		end
-		return reply, { kind = "select", key = key }
+		return frame, { kind = "select", key = key }
 	end,
 	key = function(u, id, props, _, event, part, key)
 		if part ~= "item" then
@@ -388,11 +388,11 @@ controls.tabs = core.component("tabs", {
 		elseif event.button == "right" then
 			return true, { kind = "context", key = key, at = { x = event.x, y = event.y } }
 		elseif event.button == "left" then
-			local reply = u:focus(u:name(id, "tab", key))
+			local frame = u:focus(u:name(id, "tab", key))
 			if key == props.active then
-				return reply
+				return frame
 			end
-			return reply, { kind = "select", key = key }
+			return frame, { kind = "select", key = key }
 		end
 		return false
 	end,

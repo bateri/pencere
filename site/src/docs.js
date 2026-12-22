@@ -242,26 +242,27 @@ export const PAGES = [
       "What the host tells a page: the pointer, the keys, the wheel, fields, files and the time.",
   },
   {
-    path: "kit/spec/events-replies",
+    path: "kit/spec/answering-events",
     words: "Answering events",
     area: "apps",
     group: "Behaviour",
     source: "kit/spec/events.md",
-    sections: ["what-a-reply-may-ask"],
+    sections: ["answering-an-event"],
     opening: false,
     heading: "Answering events",
     title: "Answering events: the pencere kit",
-    description: "How a page answers an event: what a reply is, and what it may ask of an editor.",
+    description:
+      "How a page answers an event: the frame it returns, and the functions it asks the host with.",
   },
   {
-    path: "kit/spec/replies",
-    words: "Replies",
+    path: "kit/spec/asks",
+    words: "What a page asks",
     area: "apps",
     group: "Behaviour",
-    source: "kit/spec/replies.md",
-    title: "Replies: the pencere kit",
+    source: "kit/spec/asks.md",
+    title: "What a page asks: the pencere kit",
     description:
-      "What a reply asks of the host: filling a field, opening a link, taking files, picking a file, waking the page, drawing larger, vibrating the trackpad and playing a sound.",
+      "What a page asks of the host and when it goes out: filling a field, opening an address, a file or a folder, taking files, picking a file, waking the page and drawing larger.",
   },
   {
     path: "kit/spec/haptics",
@@ -570,7 +571,7 @@ export const PAGES = [
     whole: ["Every topic on one page, to search in the browser or to print", "/kit/spec/all"],
     title: "The page API: the pencere kit",
     description:
-      "The topics of the pencere kit's page API: elements, events and replies, motion, the editor, the library, colours and what a host does.",
+      "The topics of the pencere kit's page API: elements, events and what a page asks, motion, the editor, the library, colours and what a host does.",
   },
   {
     path: "kit/spec/versions",

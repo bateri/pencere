@@ -797,8 +797,8 @@ number  = "0" / ( %x31-39 *8DIGIT )
 ```
 
 Versions are compared for equality and for nothing else; the order of a list is the preference of
-whoever wrote it. What a version means is the interface's. For the kit, `lua` `0.1` is the page API
-whose `pencere.version` is the string `"0.1"`; the rule that moves the numbers is in Section 5.4.
+whoever wrote it. What a version means is the interface's. For the kit, `lua` `0.2` is the page API
+whose `pencere.version` is the string `"0.2"`; the rule that moves the numbers is in Section 5.4.
 The examples in this document use made-up versions (`0.4`, `0.5`, `0.6`) so that they show several
 at once, which a host of this draft does not open. For `web`, a change to a message of Section 9.4
 that an existing page can notice moves the minor number, and an optional member added to a message
@@ -1955,9 +1955,9 @@ code as the plain failure.
 
 A method or a topic whose name begins with `pencere.` is reserved for this specification and the
 kit. A program MUST NOT give a method or a topic of its own such a name, so that a name defined later
-cannot collide with one a program already serves. This version defines five methods, `pencere.log`,
-`pencere.kept`, `pencere.keep`, `pencere.title` and `pencere.status`, and a topic, `pencere.take`
-(Section 10.9), and a later version MAY define more.
+cannot collide with one a program already serves. This version defines six methods, `pencere.log`,
+`pencere.kept`, `pencere.keep`, `pencere.title`, `pencere.status` and `pencere.open`, and a topic,
+`pencere.take` (Section 10.9), and a later version MAY define more.
 
 **`pencere.log`** is a `call` of the view that asks the program to write a line where it keeps what
 is for the person who writes the program and not for the person who uses it: its log. Its `params`
@@ -2057,6 +2057,26 @@ what the program had said of the same `id` stands again.
 
 ```frame fixtures/to-program/msg-call-status.frame
 <ESC>_pencere;msg;id=3;{"call":{"id":4,"method":"pencere.status","params":{"state":"working","percent":42,"text":"Copying photos"}}}<ESC>\
+```
+
+**`pencere.open`** is a call of the view that asks the program to open a file or a folder in the
+application the program's own machine has for it, outside the terminal. The program does it and not the
+host, because the host would have to start an application on the person's machine for a program that may
+be on another. Its `params` are an object with one of `file` and `folder`, an absolute path. A program
+that serves it starts the application and answers `{}`, which says that it was started and not what came
+of it. It refuses the call, and starts nothing, in three cases:
+
+- the `params` are not as above: the error `invalid`;
+- there is nothing at the path: the error `gone` (and not `not-found`, which says that the program
+  has no such method);
+- the program cannot open it: the error `unsupported`. It is so where the machine has no such
+  application, and where the person is on another machine than the program (it runs in a session over
+  ssh), where what it starts would be on a screen they are not at.
+
+A program that shows a view of the kind `lua` SHOULD serve it.
+
+```frame fixtures/to-program/msg-call-open.frame
+<ESC>_pencere;msg;id=3;{"call":{"id":6,"method":"pencere.open","params":{"file":"/home/alice/report.pdf"}}}<ESC>\
 ```
 
 The program and the view each read what the other says as untrusted: an object that is not one of
@@ -2297,7 +2317,7 @@ The first is put to the person; the second is dropped.
 This section is to the kind `lua` what Sections 9.4 to 9.7 are to `web`: what the kind means,
 and what the host does for it. A kit view has no bridge of the host's own; it talks to its program in the
 six messages (Section 9.2) and nothing else. What it asks of the host itself (to be closed, text for the
-pasteboard, a link to open, to be woken at a time, a size for its text, what its elements carry
+pasteboard, something to open, to be woken at a time, a size for its text, what its elements carry
 when the person drags one out of the view, and the names of the files they are for an application
 that takes files) is not among those messages: it is in what the view
 answers the host, by the rule of the kit, and never reaches the program. A view of the kind `lua`
@@ -2311,8 +2331,8 @@ the page API of the global `pencere`, and it is not part of this document:
 [`kit/SPEC.md`](../../kit/SPEC.md) in this repository describes the page API (the
 elements, the colour strings, the functions), and the prelude it is written in (`kit/luau/prelude`)
 is normative with it. The language is **Luau at the release the kit pins**
-(`0.740` for `lua` `0.1`, `kit/luau/pins`) with the library the interpreter exposes: a script
-that uses syntax a later Luau added is not a `lua` `0.1` script, and such syntax arrives with a
+(`0.740` for `lua` `0.2`, `kit/luau/pins`) with the library the interpreter exposes: a script
+that uses syntax a later Luau added is not a `lua` `0.2` script, and such syntax arrives with a
 new version of `lua` that raises Luau (Section 5.4). A host MUST run the kit's own interpreter
 component (`kit/sandbox/luau/luau.wasm`) rather than another Luau, so that a script means one thing
 on every host. The script is source text: a host does not load compiled code from a program.
@@ -2358,34 +2378,34 @@ a program must be ready for that.
 stays within these opens on every host, so a host MUST give a view at least the following, and MAY
 give it more:
 
-| Limit                                                                                | At least               |
-| ------------------------------------------------------------------------------------ | ---------------------- |
-| Memory of the module (and its tables)                                                | 64 MiB                 |
-| One call (a frame, a settle, an event) before it is cut off                          | 250 ms                 |
-| The start of the module (its first code to run)                                      | 2 s                    |
-| The scripts of a view together (the entry and what it requires)                      | 4 MiB                  |
-| Elements in one frame                                                                | 20 000                 |
-| Depth of the tree of one frame (the root is 1)                                       | 128                    |
-| Bytes of one line of text, of a title, of text for the pasteboard                    | 64 KiB                 |
-| Bytes a frame says apart from its elements' fixed fields (words, paths…)             | 4 MiB                  |
-| Tracks of a grid's columns or rows                                                   | 64                     |
-| Values of a sparkline, steps of a path of a canvas                                   | 4096                   |
-| Parts of a text of many looks, paths of a canvas, commands of an element             | 1024                   |
-| Entries of a menu                                                                    | 256                    |
-| Messages to the program that one call may send                                       | 32                     |
-| Bytes of one message to the program                                                  | 1 MiB (Section 9.3)    |
-| Pictures: the sides, the file, the decoded pixels, the paths named                   | as listed under Images |
-| The document of one editor of the view (bytes of UTF-8)                              | 16 MiB                 |
-| The documents of all the view's editors together                                     | 64 MiB                 |
-| Text one reply hands the view's editors, and text one read of an editor answers with | 1 MiB                  |
-| Decorations one reply sends the view's editors                                       | 20 000                 |
-| Layers of decorations of one editor, and decorations of all its layers               | 16, and 200 000        |
-| Names of ranges of one editor's text                                                 | 64                     |
-| Versions back a change or a decoration of an editor may be made against              | 1 024                  |
+| Limit                                                                               | At least               |
+| ----------------------------------------------------------------------------------- | ---------------------- |
+| Memory of the module (and its tables)                                               | 64 MiB                 |
+| One call (a frame, a settle, an event) before it is cut off                         | 250 ms                 |
+| The start of the module (its first code to run)                                     | 2 s                    |
+| The scripts of a view together (the entry and what it requires)                     | 4 MiB                  |
+| Elements in one frame                                                               | 20 000                 |
+| Depth of the tree of one frame (the root is 1)                                      | 128                    |
+| Bytes of one line of text, of a title, of text for the pasteboard                   | 64 KiB                 |
+| Bytes a frame says apart from its elements' fixed fields (words, paths…)            | 4 MiB                  |
+| Tracks of a grid's columns or rows                                                  | 64                     |
+| Values of a sparkline, steps of a path of a canvas                                  | 4096                   |
+| Parts of a text of many looks, paths of a canvas, commands of an element            | 1024                   |
+| Entries of a menu                                                                   | 256                    |
+| Messages to the program that one call may send                                      | 32                     |
+| Bytes of one message to the program                                                 | 1 MiB (Section 9.3)    |
+| Pictures: the sides, the file, the decoded pixels, the paths named                  | as listed under Images |
+| The document of one editor of the view (bytes of UTF-8)                             | 16 MiB                 |
+| The documents of all the view's editors together                                    | 64 MiB                 |
+| Text one answer hands the view's editors, and text one read of an editor gives back | 1 MiB                  |
+| Decorations one answer sends the view's editors                                     | 20 000                 |
+| Layers of decorations of one editor, and decorations of all its layers              | 16, and 200 000        |
+| Names of ranges of one editor's text                                                | 64                     |
+| Versions back a change or a decoration of an editor may be made against             | 1 024                  |
 
 A view that goes over a limit it is held to is closed as one that fails (below). The limits of an
-editor are of two sorts: a reply that hands the editors more text or decorations than it may is not a
-reply, and the view fails; a change, a load or decorations that would take a document or an editor
+editor are of two sorts: an answer that hands the editors more text or decorations than it may is not an
+answer, and the view fails; a change, a load or decorations that would take a document or an editor
 past what it may hold, or that are made against a version older than the last 1 024, are refused by
 the editor, which tells the view why and does none of it ([`kit/spec/editor-marks.md`](../../kit/spec/editor-marks.md#marks-zones-and-widgets)).
 
@@ -2521,18 +2541,36 @@ host asks for it, like the rest:
 <ESC>_pencere;file;id=3,d=2b965986578b523e5024f97f2cf9a3b1d4fc74ca149eeef172dfc74c0c84f4af;PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSIjODg4Ii8+PC9zdmc+Cg==<ESC>\
 ```
 
-**Links.** A kit view asks the host to open a link in the person's browser in what it answers the
-host (the `link` of a reply: [`kit/spec/replies.md`](../../kit/spec/replies.md)), not in a message, and the host does with it
-what Section 9.7 says of a page's `link`. It MUST accept only a URL that begins with `http://` or
-`https://` (the scheme in either letter case), whose every byte is printable ASCII without the space
-(0x21 to 0x7E) and that is at most 8192 bytes long, drops any other, SHOULD ask the person, and opens
-an accepted one in the person's default browser on the person's machine, never on the machine the
-program runs on. A link it drops is not a failure of the view: the view is not closed for it, and it
-is not told, as it is not told whether the person agreed. A host MAY bound how many questions about
-links are open at once and drop the rest. The 8192 bytes are a part of that rule and not a limit of
-the table above: a link past them is dropped, the view goes on. (Informative: the addresses of the
-fixtures of a page's `link`, `fixtures/bridge/link*.json`, come to the same outcome as the link of a
-kit view's reply.)
+**Opening.** A kit view asks the host to open something in what it answers the host
+([`kit/spec/asks.md`](../../kit/spec/asks.md#opening-an-address-a-file-or-a-folder)), not in a message: an address, or a file (and,
+OPTIONAL, a line and a column in it) or a folder of the program's machine. The host MUST accept only an
+address that Section 9.7 accepts of a page's `link` (`http://` or `https://`, printable ASCII without
+the space, at most 8192 bytes) and a path that a `take` may carry (Section 10.9: absolute, at most 4096
+bytes, no control character), and drops any other.
+
+What it does with the rest turns on whether the person asked for it, that is, whether the view asked
+in its answer to something the person did in it: a press or its release, a key, a pick in a menu, a
+command.
+
+- **The person did.** The host opens it, without a question, in what the person chose for it in the
+  terminal.
+- **The person did not** (a message of the program, a timer, the pointer moving). An address is what a
+  page's `link` is: the host SHOULD ask the person first, and MAY bound how many questions are open at
+  once and drop the rest. A file or a folder MUST be dropped, so that a program cannot start an
+  application by itself.
+
+An address is opened on the person's machine, never on the machine the program runs on. A path is one
+of the program's machine, and a host MUST NOT take it for one of the person's where the two are not the
+same machine. The view MAY ask that an address go to the person's own browser, whatever they chose for
+addresses in the terminal. It does not ask the host to open a file or a folder outside the terminal: it
+asks its program (`pencere.open`, Section 9.2). A host MAY open no files and no folders, and tells the
+view so before it runs (`pencere.has("open.file")`, [`kit/spec/accessibility.md`](../../kit/spec/accessibility.md#asking-whether-the-kit-has-what-a-page-needs)).
+
+What the host drops is not a failure of the view: the view is not closed for it, and it is not told, as
+it is not told what the person answered or what came of what was opened. The 8192 bytes are a part of
+the rule and not a limit of the table above. (Informative: the addresses of the fixtures of a page's
+`link`, `fixtures/bridge/link*.json`, come to the same outcome as an address a kit view asks to open of
+itself.)
 
 **Ending.** Section 10.2 runs as for any view: the view is not told and not waited for, it is stopped.
 A view that fails (a script makes an error, goes over a limit the host holds it to, a message of the view
@@ -2974,14 +3012,14 @@ and is allowed, and the loading of a frame that the policy lets the page nest (S
 top-level navigation. `form-action 'none'` in the
 policy (Section 12.1) says the same of forms to the web view itself. The `link` message of the
 page is the only way out; what the host accepts and what it does with it is in Section 9.7. A view the
-host draws itself has no document to leave, and its only ways out are the `link` of its reply, held to
-the same rule (Section 9.8), and the person's own drag.
+host draws itself has no document to leave, and its only ways out are what it asks to open, an address
+held to the same rule (Section 9.8), and the person's own drag.
 
 A kit view can say of an element what it **carries** (`carry`, a text or a path, an address, and the
 names of files),
 and the host starts the system's drag of it only when the person presses on the element and moves
 the pointer, the host's act of the person's own and never the page's: a copy that goes by a hand
-instead of a key, and the same class of act as the `copy` of a reply. What is carried is one line of
+instead of a key, and the same class of act as the text it puts on the pasteboard. What is carried is one line of
 at most 64 KiB with no line break, no control character, no separator of lines or paragraphs (U+2028,
 U+2029), no byte order mark (U+FEFF) and no control of the direction of text (U+202A to U+202E, U+2066
 to U+2069) (a
@@ -3206,8 +3244,9 @@ it in a sandbox that gives it nothing it was not handed, and bounds its memory a
 view is open — the rule of the first paragraph applies, since a process that can write the pane's
 output can send a `msg` — so a view treats what its program says as untrusted, and a program what
 its view says. What the view says is never written to the program once the view is over. Its only way
-out is a link it asks the host to open, which the host holds to the rule of a page's `link` (Sections
-9.7 and 9.8). The words
+out is what it asks the host to open, an address held to the rule of a page's `link` (Section 9.7) or a
+path of the program's machine, and only the person's own act opens either without a question (Section
+9.8). The words
 a failed view's `closed` carries (`message`) are the view's own and are printed by the program, not
 by the host: a program that prints them treats them as it treats any text from another party.
 

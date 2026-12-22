@@ -80,7 +80,7 @@ The syntax colours the lines in view and `margin` lines on each side (as many as
 ### What a call reads
 
 - One call reads at most `step` bytes (20 000), the lines to colour first, and a line to its first 10 000 characters (the state after it is the state there).
-- The syntax holds at most 10 000 decorations for the page, half of what a reply may hand the editors (a line that would take it past that waits for the next call).
+- The syntax holds at most 10 000 decorations for the page, half of what one answer may hand the editors (a line that would take it past that waits for the next call).
 
 Where the lines in view are further on than a call reads to:
 
@@ -89,13 +89,13 @@ Where the lines in view are further on than a call reads to:
 
 ### What it asks of the editor
 
-What a syntax asks of the editor goes in the page's reply (`syntax:reply(reply)`, its asks before the page's own; or `syntax:asks()`).
+A syntax asks the editor for its colours itself (`pencere.tell_editor`), as it is given an event: the page does nothing for them but call `syntax:handle(event)`.
 
 While there is more to do (`syntax:busy()`) the syntax goes on by itself, a call a frame:
 
 - a timer of its own (`pencere.time.after(0, …)`) wakes the page;
 - the syntax does the next call;
-- and hands what it found to the editor with the wake's reply, so that a large document is coloured to its end with no event of the person's.
+- and asks the editor for what it found, so that a large document is coloured to its end with no event of the person's.
 
 `syntax:work()` does a call at once, for a page that wants one.
 
@@ -104,10 +104,16 @@ While there is more to do (`syntax:busy()`) the syntax goes on by itself, a call
 `syntax:close()` ends the syntax for a page that colours the editor another way from then on (the language of the file changed):
 
 - its timer is cut;
-- `handle`, `work`, `reply` and `asks` do nothing after the close;
-- and it returns the list for the reply's `editor[id]` that takes away what it coloured (one ask that empties the layer; an empty list where it had coloured nothing, and from a second `close`).
+- its layer is emptied of what it coloured;
+- and `handle`, `work` and a second `close` do nothing after it.
 
-That list goes out in a reply before the colours of the syntax that takes its place. That syntax has not seen the viewport the editor told, and is given it (`syntax:handle(event)` with the last `viewport` event) before it colours anything.
+The page makes the syntax that takes its place after the close. That one has not seen the viewport the editor told, and is given it before it colours anything:
+
+```lua
+syntax:close()
+syntax = Syntax.new(language, "code")
+syntax:handle(last_viewport) -- the last `viewport` event of the editor
+```
 
 ## `@pencere/languages`
 
@@ -270,7 +276,7 @@ The call does all at once.
 - `search:progress()` is how many items it went through and of how many;
 - `search:done()` is whether it goes no further (it went through every item or was cancelled);
 - `search:cancel()` stops it, keeping what it found;
-- `search:run(on_progress)` does a step at once and returns what `on_progress(search)` returns for it (a reply, for the page to answer with). It then goes on by itself, a step a frame: a timer of its own (`pencere.time.after(0, …)`) wakes the page, does a step and tells `on_progress`, whose reply is the wake's, until it is done or cancelled;
+- `search:run(on_progress)` does a step at once and returns what `on_progress(search)` returns for it: whether a frame is worth drawing, for the page to return. It then goes on by itself, a step a frame: a timer of its own (`pencere.time.after(0, …)`) wakes the page, does a step and tells `on_progress`, which says the same of that step, until it is done or cancelled;
 - `search:narrow(pattern)` is a search for `pattern` in its place, with its items and options, and cancels it:
   - where every text the new pattern is in, the old one's is in as well (its characters in the new pattern's in order, told apart in case no less), it goes only through what the old one found and the items it had not gone through.
 
@@ -435,7 +441,7 @@ Two draws on one page have different ids.
 
 A link is a part of a text named `<id>/link/<n>`.
 
-Given the page's events, `markdown.handle(event)` answers a click on a link (the left button pressed and let go on it) with what `link(href)` returns: by default `{ link = href }` for an `http` or `https` address, nil for any other. It answers nil to every other event.
+Given the page's events, `markdown.handle(event)` does what a click on a link is to do (the left button pressed and let go on it): it calls `link(href)` and returns what that returns, whether a frame is worth drawing. By default an `http` or `https` address is opened (`pencere.open(href)`) and nothing is done for any other. It returns nil for every other event.
 
 `markdown.href(id)` is the address of the link of that name, for a page that finds what was clicked its own way.
 
@@ -502,7 +508,20 @@ A component is a method of a context that the page makes once (`local u = ui.new
 
 - `u:begin(size, now, reduce_motion)` and `u:finish(root)` (`root`, `animating`, `wake_at`: what `render` returns) bracket a render.
 - `u:settle()` is `settle`'s.
-- `u:handle(event)` is the reply, the actions (`{ from = name, kind = …, … }`) and whether a component took the event, and the page does the rest of the event where none did.
+- `u:handle(event)` returns whether a frame is worth drawing, the actions (`{ from = name, kind = …, … }`) and whether a component took the event, and the page does the rest of the event where none did. What the components want of the host (the keyboard, the pointer's shape, a vibration) they ask for themselves.
+
+```lua
+handle = function(event)
+	local frame, actions, taken = u:handle(event)
+	for _, act in actions do
+		frame = on_action(act) or frame
+	end
+	if not taken then
+		frame = on_event(event) or frame
+	end
+	return frame
+end
+```
 
 ### Looks and nesting
 
@@ -533,7 +552,7 @@ A card does not close of itself when the pointer was on it as `hide_delay` ended
 
 ### The menu of an editor
 
-`u:editor_menu(id, { editor =, at =, read_only =, before =, after = })` is the menu of an editor, the same in every editor of every page: the reply that asks the host for:
+`u:editor_menu(id, { editor =, at =, read_only =, before =, after = })` is the menu of an editor, the same in every editor of every page. Called in `handle`, it asks the host for it and returns `true` (nil where there is no place to open it at). It has:
 
 - Cut, Copy, Paste, Select All, Toggle Line Comment and Select All Occurrences, each with the keys the editor has for it now (`layout.keymap`, as the page changed them);
 - the page's own lines before and after (`before`, `after`, `"-"` for a rule).
@@ -550,7 +569,7 @@ Paste is the host's line (`paste = editor`):
 - the page neither reads the pasteboard nor asks the editor to paste;
 - and the line is on only in the menu a right press opens: in the one Shift F10 asks for it is greyed.
 
-`u:editor_menu_pick(act)` is the reply that asks the editor for the line picked (nil for the page's lines and Paste).
+`u:editor_menu_pick(act)` asks the editor for the line picked and returns `true`. It does nothing and returns nil for the page's own lines, for Paste and for an action that is no pick of that menu.
 
 ### The components
 
@@ -582,13 +601,13 @@ The keyboard stays in the field, enter selects what was typed, and escape or a p
 
 ### A menu from the page
 
-`u:menu(id, entries, { near =, at = })` is the reply that asks the host for a menu at an element (below its left edge) or at a place (`at = { x =, y = }`):
+`u:menu(id, entries, { near =, at = })`, called in `handle`, asks the host for a menu at an element (below its left edge) or at a place (`at = { x =, y = }`), and returns `true`:
 
 - where `near` is not laid out it opens at `at`;
-- and where there is no `at` either there is no menu (nil);
+- and where there is no `at` either there is no menu, and it returns nil;
 - with neither given, it is an error.
 
-A press of the right button on a tab, a row, a cell or a line of a tree is the action `{ kind = "context", … at = { x =, y = } }`, which the page answers with `u:menu`. What is picked in a menu comes back as `{ kind = "menu", entry = key }`.
+A press of the right button on a tab, a row, a cell or a line of a tree is the action `{ kind = "context", … at = { x =, y = } }`, which the page answers by calling `u:menu`. What is picked in a menu comes back as `{ kind = "menu", entry = key }`.
 
 ### Keys, marks and sizes
 
@@ -633,7 +652,7 @@ A press that does not move one of them says nothing.
 
 The middle group of a `status` is in the middle of the bar where there is room for it: a group at a side that is wider than the room it has pushes it, as the middle track of `1fr auto 1fr` is pushed in a style sheet. The last group stands at the end.
 
-As the pointer takes one of them to the limit of its size (a `split`'s `min` or `max`, the narrowest or the widest a `grid`'s column goes), the reply carries a vibration, `haptic`, once as it gets there: not while it is held there or taken past it, and not for the keys; it vibrates again if the pointer leaves the limit and comes back. A press that begins at the limit and pushes on does not. The option `haptic` of the `split` and the `grid` is a ready pattern's name or a pattern of the page's own ([Haptics](haptics.md)); `"tick"` where it says nothing, `false` for none. A kit that has it says so: `pencere.has("ui.split.haptic")` and `pencere.has("ui.grid.haptic")`.
+As the pointer takes one of them to the limit of its size (a `split`'s `min` or `max`, the narrowest or the widest a `grid`'s column goes), the component has the trackpad vibrate, once as it gets there: not while it is held there or taken past it, and not for the keys; it vibrates again if the pointer leaves the limit and comes back. A press that begins at the limit and pushes on does not. The option `haptic` of the `split` and the `grid` is a ready pattern's name or a pattern of the page's own ([Haptics](haptics.md)); `"tick"` where it says nothing, `false` for none. A kit that has it says so: `pencere.has("ui.split.haptic")` and `pencere.has("ui.grid.haptic")`.
 
 ### A grid and a tree to a screen reader
 
@@ -755,7 +774,7 @@ The module's own callbacks (an answer, a timer) ask for a frame, so that what ch
 
 Where `params` is left out, `get`, `peek` and `set` mean the key of no params, and `invalidate` and `forget` every key of the method; `{}` is the key of no params in all five.
 
-A handler changes what the next render shows, and asks for it as any handler does (a reply of `true`). A `get` made where no render is (a handler that must ask at once) is a render's for the module.
+A handler changes what the next render shows, and asks for it as any handler does (it returns `true`). A `get` made where no render is (a handler that must ask at once) is a render's for the module.
 
 ### When data is stale
 
@@ -793,7 +812,7 @@ Data that no render asks for in `keep` seconds is let go of, as `forget` does it
 
 - A `get` that sees a later time than the one before it (a new render) lets go of the keys last asked for more than `keep` seconds before the render that came before it. A `get` that is made where no render is is a render's.
 - Only `get` counts as using data. `peek`, `set` and `invalidate` do not, and none of them lets go of anything.
-- Time with no render is not counted: a view that nothing asks a frame of, while it is not seen, comes back with the data it showed. Where something does ask a frame (an answer, a timer, a handler that replies `true`), the page is made and time goes on, and what it asks for stays while the keys it does not ask for are let go of after `keep`.
+- Time with no render is not counted: a view that nothing asks a frame of, while it is not seen, comes back with the data it showed. Where something does ask a frame (an answer, a timer, a handler that returns `true`), the page is made and time goes on, and what it asks for stays while the keys it does not ask for are let go of after `keep`.
 
 ### The same data
 

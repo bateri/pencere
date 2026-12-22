@@ -1,19 +1,19 @@
 # Haptics
 
-## What a page asks
+## What a page asks of the trackpad
 
-A reply's `haptic` asks the trackpad to vibrate: a tap under the finger when something clicks into place, a long buzz while a thing is dragged. It is one of:
+`pencere.haptic(what)` asks the trackpad to vibrate: a tap under the finger when something clicks into place, a long buzz while a thing is dragged. `what` is one of:
 
-- the name of a ready pattern: `haptic = "snap"`;
-- a ready pattern with its strongest moment as strong as the page says: `haptic = { name = "thud", intensity = 0.5 }`;
-- a pattern of the page's own: `haptic = { events = { … } }`;
-- `false`, which ends what the view is playing.
+- the name of a ready pattern: `pencere.haptic("snap")`;
+- a ready pattern with its strongest moment as strong as the page says: `pencere.haptic({ name = "thud", intensity = 0.5 })`;
+- a pattern of the page's own: `pencere.haptic({ events = { … } })`;
+- `false`, which ends what the view is playing: `pencere.haptic(false)`.
 
 It is no person's permission to give and none to ask: a page that vibrates reads nothing and takes nothing, and the worst it does is annoy. The person's remedy is to close the view, or the host's own switch for vibration where it has one. The page is not told what came of it, or whether a device could vibrate at all, or whether a switch is off.
 
-Any reply may carry it, a press's, a wake's or a program's message's.
+It may be asked in any answer: to a press, a wake or a message of the program.
 
-A view has one vibration at a time: a new one takes the place of the one playing. Replies put together (`pencere.merge`, [Replies](replies.md)) keep the last that says one, and `false` is one.
+A view has one vibration at a time: a new one takes the place of the one playing. Of several asked in one answer the last stands, and `false` is one ([What a page asks](asks.md#when-what-is-asked-goes-out)).
 
 ## The ready patterns
 
@@ -37,7 +37,7 @@ A view has one vibration at a time: a new one takes the place of the one playing
 
 The ready patterns are light: the strongest moment of any of them is 0.3 of what the device gives ([How strong](#how-strong)). `{ name = "thud", intensity = 0.5 }` is the pattern with its strongest moment at 0.5 and every other moment in the proportion it had to the strongest, so its shape stays: the times of its events and how sharp they are are not touched. It can be made stronger than it was as well as lighter: `{ name = "tick", intensity = 1 }` is a tick as strong as the device goes. Where `intensity` is not said, the pattern is as the kit made it.
 
-A name that is not one of these is not the script's error: the page's author is told (a diagnostic, which `pencere test` reads with `page:diagnostics()`) and the rest of the reply goes through.
+A name that is not one of these is not the script's error: the page's author is told (a diagnostic, which `pencere test` reads with `page:diagnostics()`) and the rest of what was asked goes through.
 
 ## A pattern of the page's own
 

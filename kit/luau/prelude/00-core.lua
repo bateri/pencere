@@ -20,7 +20,9 @@
 --   lists      box:list(rows, make), pencere.list_window(id) (a long list in a box the host
 --              scrolls: only the rows near what is in view are made)
 --   time       pencere.time.after, pencere.time.every, pencere.time.now (timers, run when the host
---              wakes the page: a reply's `wake`), pencere.merge (two replies as one)
+--              wakes the page), pencere.time.wake (a wake `handle` is told of)
+--   asks       pencere.open, pencere.copy, pencere.focus, pencere.menu, ... (`24-ask.lua`: what a page
+--              asks of the application; what `handle` returns is only whether to draw a frame)
 --   layout     pencere.layout (what is where on the page as it was last laid out)
 --   program    pencere.send, pencere.call, pencere.subscribe, pencere.cancel, pencere.json
 --              (and `print`, `warn`, globals: a line for the program's log)
@@ -35,7 +37,7 @@
 local internal = ...
 
 -- The version of the page API, a string (`kit/spec/versions.md`).
-pencere.version = "0.1"
+pencere.version = "0.2"
 
 -- A number as the engine holds it, in single precision. The engine measures and draws in
 -- single precision, and a page that adds up highlights or sizes in doubles can come to a

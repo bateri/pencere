@@ -33,21 +33,26 @@ return {
 	handle = function(event)
 		if event.type == "key" then
 			if event.key == "f4" then
-				return { pick = { multiple = false } }
+				pencere.pick_files({ multiple = false })
+				return false
 			elseif event.key == "f5" then
-				return { save = { name = "out.bin" } }
+				pencere.save_file({ name = "out.bin" })
+				return false
 			elseif event.key == "f6" then
-				return { menu = { at = { x = 80, y = 54 }, entries = { { title = "report", tag = "report" } } } }
+				pencere.menu({ at = { x = 80, y = 54 }, entries = { { title = "report", tag = "report" } } })
+				return false
 			elseif event.key == "f9" then
 				-- A name that would put the file somewhere else than where the person chose.
-				return { save = { name = "../escaped.bin" } }
+				pencere.save_file({ name = "../escaped.bin" })
+				return false
 			elseif event.key == "f7" and given then
 				b.call("download", { handle = given }, ended("download-of-a-given-file"))
 			elseif event.key == "f8" and placed then
 				b.call("upload", { handle = placed, name = "never.bin" }, ended("upload-of-a-place"))
 			end
 		elseif event.type == "menu" then
-			return { copy = table.concat(log, ";") }
+			pencere.copy(table.concat(log, ";"))
+			return false
 		elseif event.type == "files" then
 			local file = event.files[1]
 			if file and file.handle then

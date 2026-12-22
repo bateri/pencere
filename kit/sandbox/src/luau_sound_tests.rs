@@ -13,7 +13,7 @@ use crate::test_support::{Open, SIZE};
 
 /// A page that answers the key `k` with the reply `reply` is (a Lua expression) and a message of
 /// its program with `{ sound = message.sound }`.
-fn open(reply: &str) -> Open {
+fn open(does: &str) -> Open {
     let mut page = open_script(
         &format!(
             r##"
@@ -21,11 +21,11 @@ fn open(reply: &str) -> Open {
                 render = function() return pencere.div() end,
                 handle = function(e)
                     if e.type == "key" and e.key == "k" then
-                        return {reply}
+                        {does}
                     end
                 end,
                 message = function(message)
-                    return {{ sound = message.sound }}
+                    pencere.sound(message.sound)
                 end,
             }}
             "##
@@ -53,14 +53,14 @@ fn answer(page: &mut Open) -> Reply {
     page.seen.replies.last().expect("an answer").reply.clone()
 }
 
-/// What a page that says `reply` to the key `k` asks of its sounds.
-fn asked(reply: &str) -> Vec<Ask> {
-    answer(&mut open(reply)).sound
+/// What a page that does `does` for the key `k` asks of its sounds.
+fn asked(does: &str) -> Vec<Ask> {
+    answer(&mut open(does)).sound
 }
 
-/// Why a page that says `reply` to the key `k` is closed.
-fn refused(reply: &str) -> String {
-    let mut page = open(reply);
+/// Why a page that does `does` for the key `k` is closed.
+fn refused(does: &str) -> String {
+    let mut page = open(does);
     page.module.event(Event::Input(Input::Key {
         key: Key::Character('k'),
         base: None,
@@ -91,24 +91,24 @@ fn file(path: &str, volume: f32, pitch: f32) -> Ask {
 #[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
 fn a_sound_of_the_kit_is_asked_for_by_its_name_loud_and_fast_as_the_page_says() {
     assert_eq!(
-        asked(r#"{ sound = "success" }"#),
+        asked(r#"pencere.sound("success")"#),
         [kit("success", 1.0, 1.0)]
     );
     assert_eq!(
-        asked(r#"{ sound = { name = "tap" } }"#),
+        asked(r#"pencere.sound({ name = "tap" })"#),
         [kit("tap", 1.0, 1.0)]
     );
     assert_eq!(
-        asked(r#"{ sound = { name = "tap", volume = 0.5, pitch = 2 } }"#),
+        asked(r#"pencere.sound({ name = "tap", volume = 0.5, pitch = 2 })"#),
         [kit("tap", 0.5, 2.0)]
     );
     // The two ends of what is asked are asked for.
     assert_eq!(
-        asked(r#"{ sound = { name = "snap", volume = 0, pitch = 0.5 } }"#),
+        asked(r#"pencere.sound({ name = "snap", volume = 0, pitch = 0.5 })"#),
         [kit("snap", 0.0, 0.5)]
     );
     // The reply is the page's whole answer: the rest of it goes through.
-    let reply = answer(&mut open(r#"{ redraw = true, sound = "send" }"#));
+    let reply = answer(&mut open(r#"pencere.sound("send") return true"#));
     assert!(reply.redraw);
     assert_eq!(reply.sound, [kit("send", 1.0, 1.0)]);
     assert!(reply.diagnostics.is_empty());
@@ -118,15 +118,15 @@ fn a_sound_of_the_kit_is_asked_for_by_its_name_loud_and_fast_as_the_page_says() 
 #[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
 fn a_file_is_asked_for_by_a_path_a_digest_or_a_handle() {
     assert_eq!(
-        asked(r#"{ sound = { file = "sounds/ding.wav", volume = 0.25, pitch = 1.5 } }"#),
+        asked(r#"pencere.sound({ file = "sounds/ding.wav", volume = 0.25, pitch = 1.5 })"#),
         [file("sounds/ding.wav", 0.25, 1.5)]
     );
     assert_eq!(
-        asked(r#"{ sound = { file = "sha256:abc" } }"#),
+        asked(r#"pencere.sound({ file = "sha256:abc" })"#),
         [file("sha256:abc", 1.0, 1.0)]
     );
     assert_eq!(
-        asked(r#"{ sound = { file = "file:7" } }"#),
+        asked(r#"pencere.sound({ file = "file:7" })"#),
         [file("file:7", 1.0, 1.0)]
     );
 }
@@ -136,7 +136,7 @@ fn a_file_is_asked_for_by_a_path_a_digest_or_a_handle() {
 fn a_list_is_every_sound_in_the_order_it_is_written_with_the_end_of_all_where_it_is() {
     assert_eq!(
         asked(
-            r#"{ sound = { "tap", { name = "snap", volume = 0.5 }, false, { file = "a.ogg" }, "success" } }"#
+            r#"pencere.sound({ "tap", { name = "snap", volume = 0.5 }, false, { file = "a.ogg" }, "success" })"#
         ),
         [
             kit("tap", 1.0, 1.0),
@@ -146,17 +146,17 @@ fn a_list_is_every_sound_in_the_order_it_is_written_with_the_end_of_all_where_it
             kit("success", 1.0, 1.0),
         ]
     );
-    assert_eq!(asked("{ sound = false }"), [Ask::Stop]);
+    assert_eq!(asked("pencere.sound(false)"), [Ask::Stop]);
     // Nothing to say is no ask.
-    assert_eq!(asked("{ sound = {} }"), []);
-    assert_eq!(asked("{ redraw = true }"), []);
+    assert_eq!(asked("pencere.sound({})"), []);
+    assert_eq!(asked("return true"), []);
 }
 
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
 fn a_name_the_kit_has_no_sound_for_is_told_to_the_author_and_the_rest_of_the_reply_goes_through() {
     let reply = answer(&mut open(
-        r#"{ redraw = true, sound = { "tap", "nope", { name = "also_not", volume = 0.5 }, "snap" } }"#,
+        r#"pencere.sound({ "tap", "nope", { name = "also_not", volume = 0.5 }, "snap" }) return true"#,
     ));
     assert!(reply.redraw);
     // The sounds the kit has are asked for, in order; the others are not.
@@ -173,7 +173,7 @@ fn a_name_the_kit_has_no_sound_for_is_told_to_the_author_and_the_rest_of_the_rep
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
 fn a_reply_to_the_program_or_a_timer_may_ask_for_a_sound_too() {
-    let mut page = open("nil");
+    let mut page = open("");
     let before = page.seen.replies.len();
     page.module
         .message(r#"{"sound":{"name":"notify","volume":0.5}}"#.into());
@@ -191,64 +191,73 @@ fn a_reply_to_the_program_or_a_timer_may_ask_for_a_sound_too() {
 fn what_is_no_sound_a_number_out_of_its_range_and_too_many_are_the_scripts_mistake() {
     let taps = |count: usize| {
         format!(
-            "{{ sound = (function() local list = {{}} for i = 1, {count} do list[i] = \"tap\" end return list end)() }}"
+            "pencere.sound((function() local list = {{}} for i = 1, {count} do list[i] = \"tap\" end return list end)())"
         )
     };
     let too_many = taps(MOST_ASKS + 1);
     for (reply, why) in [
-        ("{ sound = true }", "sound is the name of a sound"),
-        ("{ sound = 5 }", "sound is the name of a sound"),
+        ("pencere.sound(true)", "sound is the name of a sound"),
+        ("pencere.sound(5)", "sound is the name of a sound"),
         (
-            r#"{ sound = { name = "tap", file = "a.wav" } }"#,
+            r#"pencere.sound({ name = "tap", file = "a.wav" })"#,
             "sound is the name of a sound",
         ),
-        ("{ sound = { name = 3 } }", "sound is the name of a sound"),
-        ("{ sound = { file = {} } }", "sound is the name of a sound"),
+        (
+            "pencere.sound({ name = 3 })",
+            "sound is the name of a sound",
+        ),
+        (
+            "pencere.sound({ file = {} })",
+            "sound is the name of a sound",
+        ),
         // A table that is neither a sound nor a list is a sound the page forgot to name.
-        ("{ sound = { volume = 1 } }", "sound is the name of a sound"),
+        (
+            "pencere.sound({ volume = 1 })",
+            "sound is the name of a sound",
+        ),
         // Two things said at once: a sound with entries, a list with keys.
         (
-            r#"{ sound = { "tap", volume = 0.2 } }"#,
+            r#"pencere.sound({ "tap", volume = 0.2 })"#,
             "sound is the name of a sound",
         ),
         (
-            r#"{ sound = { name = "tap", "snap" } }"#,
+            r#"pencere.sound({ name = "tap", "snap" })"#,
             "sound is the name of a sound",
         ),
         (
-            r#"{ sound = { { name = "tap" }, extra = true } }"#,
+            r#"pencere.sound({ { name = "tap" }, extra = true })"#,
             "sound is the name of a sound",
         ),
         (
-            r#"{ sound = { "tap", true } }"#,
+            r#"pencere.sound({ "tap", true })"#,
             "sound is the name of a sound",
         ),
         (
-            r#"{ sound = { "tap", { "snap" } } }"#,
+            r#"pencere.sound({ "tap", { "snap" } })"#,
             "sound is the name of a sound",
         ),
         (
-            r#"{ sound = { name = "tap", volume = 1.5 } }"#,
+            r#"pencere.sound({ name = "tap", volume = 1.5 })"#,
             "a sound's volume is a number from 0 to 1",
         ),
         (
-            r#"{ sound = { name = "tap", volume = -0.1 } }"#,
+            r#"pencere.sound({ name = "tap", volume = -0.1 })"#,
             "a sound's volume is a number from 0 to 1",
         ),
         (
-            r#"{ sound = { name = "tap", volume = "loud" } }"#,
+            r#"pencere.sound({ name = "tap", volume = "loud" })"#,
             "a sound's volume is a number from 0 to 1",
         ),
         (
-            r#"{ sound = { name = "tap", volume = 0 / 0 } }"#,
+            r#"pencere.sound({ name = "tap", volume = 0 / 0 })"#,
             "a sound's volume is a number from 0 to 1",
         ),
         (
-            r#"{ sound = { name = "tap", pitch = 0.4 } }"#,
+            r#"pencere.sound({ name = "tap", pitch = 0.4 })"#,
             "a sound's pitch is a number from 0.5 to 2",
         ),
         (
-            r#"{ sound = { file = "a.wav", pitch = 2.1 } }"#,
+            r#"pencere.sound({ file = "a.wav", pitch = 2.1 })"#,
             "a sound's pitch is a number from 0.5 to 2",
         ),
         (too_many.as_str(), "a reply asks for at most 64 sounds"),
@@ -262,19 +271,19 @@ fn what_is_no_sound_a_number_out_of_its_range_and_too_many_are_the_scripts_mista
 
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
-fn replies_put_together_keep_every_sound_in_order_and_the_end_of_all_where_it_was_said() {
+fn asks_put_together_keep_every_sound_in_order_and_the_end_of_all_where_it_was_said() {
     assert_eq!(
-        asked(r#"pencere.merge({ sound = "tap" }, { redraw = true }, { sound = "snap" })"#),
+        asked(r#"pencere.sound("tap") pencere.sound("snap")"#),
         [kit("tap", 1.0, 1.0), kit("snap", 1.0, 1.0)]
     );
     assert_eq!(
-        asked(r#"pencere.merge({ sound = "tap" }, { sound = false }, { sound = "snap" })"#),
+        asked(r#"pencere.sound("tap") pencere.sound(false) pencere.sound("snap")"#),
         [kit("tap", 1.0, 1.0), Ask::Stop, kit("snap", 1.0, 1.0)]
     );
     // A list and a sound, a table of one and a list of two.
     assert_eq!(
         asked(
-            r#"pencere.merge({ sound = { "tap", "select" } }, { sound = { name = "snap", volume = 0.5 } }, { sound = { { file = "a.wav" }, "open" } })"#
+            r#"pencere.sound({ "tap", "select" }) pencere.sound({ name = "snap", volume = 0.5 }) pencere.sound({ { file = "a.wav" }, "open" })"#
         ),
         [
             kit("tap", 1.0, 1.0),
@@ -284,24 +293,24 @@ fn replies_put_together_keep_every_sound_in_order_and_the_end_of_all_where_it_wa
             kit("open", 1.0, 1.0),
         ]
     );
+    assert_eq!(asked(r#"pencere.sound("close")"#), [kit("close", 1.0, 1.0)]);
     assert_eq!(
-        asked(r#"pencere.merge(true, { sound = "close" })"#),
-        [kit("close", 1.0, 1.0)]
-    );
-    assert_eq!(
-        asked(r#"pencere.merge({ sound = false }, nil, { sound = "type" })"#),
+        asked(r#"pencere.sound(false) pencere.sound("type")"#),
         [Ask::Stop, kit("type", 1.0, 1.0)]
     );
-    // What is put together is not changed: a page that keeps the reply it merged says it again.
+    // What was asked is not changed by what is asked after it: a page that keeps a list asks it again.
     assert_eq!(
         asked(
-            r#"(function()
-                local mine = { sound = { "tap" } }
-                pencere.merge(mine, { sound = "snap" })
-                return pencere.merge(mine, { sound = "open" })
-            end)()"#
+            r#"local mine = { "tap" }
+                pencere.sound(mine)
+                pencere.sound("snap")
+                pencere.sound(mine)"#
         ),
-        [kit("tap", 1.0, 1.0), kit("open", 1.0, 1.0)]
+        [
+            kit("tap", 1.0, 1.0),
+            kit("snap", 1.0, 1.0),
+            kit("tap", 1.0, 1.0),
+        ]
     );
 }
 
@@ -314,8 +323,8 @@ fn every_name_and_format_the_kit_has_is_named_by_pencere_has_and_one_it_has_not_
         .collect::<Vec<_>>()
         .join(" and ");
     let mut page = open(&format!(
-        r#"{{ sound = (pencere.has("sound") and pencere.has("sound.wav") and pencere.has("sound.ogg") and {names}
-            and not pencere.has("sound.nope") and not pencere.has("sound.mp3") and not pencere.has("sound.")) and "tap" or "nope" }}"#
+        r#"pencere.sound((pencere.has("sound") and pencere.has("sound.wav") and pencere.has("sound.ogg") and {names}
+            and not pencere.has("sound.nope") and not pencere.has("sound.mp3") and not pencere.has("sound.")) and "tap" or "nope")"#
     ));
     let reply = answer(&mut page);
     assert_eq!(

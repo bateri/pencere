@@ -18,7 +18,9 @@ return {
 
 	handle = function(event)
 		if event.type == "key" and event.key == "f2" then
-			return { link = "https://example.org/pencere?x=1" }
+			-- From a timer: nobody pressed anything for it, so the bar asks.
+			pencere.time.after(0, function() pencere.open("https://example.org/pencere?x=1") end)
+			return false
 		end
 	end,
 }

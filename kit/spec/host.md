@@ -30,7 +30,7 @@ A host puts one field of its own over each text field of the page (`Laid::fields
 The host:
 
 - tells the page what the person types into a field, and where the person clicks into one;
-- takes the texts a reply fills the fields with, and what it selects in them;
+- takes the texts the page fills the fields with, and what it selects in them;
 - and, while a field has the keyboard, gives the page the keys it has no use for there, as the kit's rule says with the field's text and selection (`FieldState::takes`, [Elements](elements.md#text-field)).
 
 A field has three boxes (`Field`), each inside the one before it, the element's own ([The box of an element](layout.md#the-box-of-an-element)): its room (`rect`: the border box), its padding box (`padding_box`: the room less its border) and its text box (`text`: the padding box less the element's padding). The whole room is what the pointer reaches, so that a press in the padding or on the border is a press in the field. A field's text is set in the text of its element (`Field::font`: the face, the size, the weight and the italic the element says, or the boxes around it do, as a style sheet's `font: inherit` has a field take them), in its text box; where nothing says, in the terminal's face at the kit's text size (`ZOOM_TEXT`), regular. The font of the field the drive hands a host (`pencere_drive::Field::font`) has its size in the host's points, the page's points times the host's zoom, as its boxes are; the font of the kit's own `Field` (`pencere_view::Field::font`) has it in the layout's pixels, the font the kit asks `Measure::field_line` of. The hint a field says while it is empty is set in the same font: the words of the text inside the field are the hint, and the size, face and weight that text says are not the host's to draw (the field's box and its baseline are laid out from that text in its own font, so a page gives it the text of the field). A field of lines starts its text at the top of that box and breaks a line that is too long at its width, at a word, keeping every space (`pencere_view::break_rows`); it cuts what it shows, and scrolls, at its padding box: the padding scrolls with the text, so that a row past the text box shows in the padding and no row shows over the border, and the caret is kept in view. A host that scrolls by whole rows shows the row before the first and the row after the last in the padding, cut at the padding box. A field of one line has its line in the middle of its text box.
@@ -39,21 +39,27 @@ The host says how tall one line of its field is, in the field's font, with the u
 
 It says too where the words of the field stand in that line: how far down from the top of the line the baseline is, in the same unit (`Measure::field_baseline`, asked of the same font). The baseline of a label and a field in a row that stands on one (`items_baseline`) is that number, as it is the host that draws the words. Where it says nothing the kit works it out from the line and the ascent of a line of the font it measures (the line has what is above and below the words in halves). A host that draws every field in one face (a terminal's, one cell high) says that face's line and baseline for every font.
 
-The host takes what a reply asks of a field (its text, its selection, the keyboard) only of a field it has put over the page. It holds what a reply asks of a field it has not put over the page until the next frame that lays the page out has been laid and its fields put over the page, then takes it in the order it was asked ([Replies](replies.md): a reply that opens a field and fills it and sends the keyboard to it in one is done as it says). It passes over a name that frame does not have either.
+The host takes what a page asks of a field (its text, its selection, the keyboard) only of a field it has put over the page. It holds what is asked of a field it has not put over the page until the next frame that lays the page out has been laid and its fields put over the page, then takes it in the order it was asked ([What a page asks](asks.md#fill-and-keyboard): a handler that opens a field, fills it and sends the keyboard to it at once is done as it says). It passes over a name that frame does not have either.
 
 ### Words and the pointer's shape
 
 A host draws a run's `underline` and `strike` where its font puts those lines, in the run's colour, and sets an `italic` run in its face's italic.
 
-A host takes the pointer's shape a reply asks for, and tells a press's `count` and a scroll across.
+A host takes the pointer's shape a page asks for in answer to the pointer, and tells a press's `count` and a scroll across.
 
-### Opening links
+### Opening what the page asks for
 
-A host opens the link a reply asks to open as the protocol says of the links of a kit view ([Section 9.8](../../spec/draft/pencere.md#98-kit-views), Links). `pencere_host::session::Session::module_link` does it, and raises `Action::OpenLink` as a page's `link` does.
+A host opens what a page asks for with `pencere.open` as the protocol says of a kit view ([Section 9.8](../../spec/draft/pencere.md#98-kit-views), Opening; [What a page asks](asks.md#opening-an-address-a-file-or-a-folder)). The drive hands it over (`Host::open`) with whether the person asked for it, and `pencere_host::session::Session::module_open` holds it to the rule:
+
+- what the person asked for is an `Action::Open`: the host opens it at once, in what the person chose for it or, with `outside`, an address in their own browser. There is no question and no answer;
+- an address the page asked for of itself is an `Action::OpenLink`, as a page's `link` is: the host asks the person and answers with `link_decision`. It has the `outside` the page said;
+- anything else is dropped: a file or a folder the person did not ask for, an address or a path that is not one the protocol lets a host open, an address where the host opens no links.
+
+A host that opens no files says so before the page starts (`pencere_sandbox::Program::opens_files`, true unless it says otherwise): the page reads it as `pencere.has("open.file")`. A file or a folder to open outside the terminal never reaches a host: the kit asks the program for it.
 
 ### Waking a page
 
-A host wakes a page at the time it asked to be woken at: the earliest of what its replies and frames asked, which the sandbox keeps (`pencere_sandbox::Update::wake`, on render's clock).
+A host wakes a page at the time it asked to be woken at: the earliest of what its answers and frames asked, which the sandbox keeps (`pencere_sandbox::Update::wake`, on render's clock).
 
 - The host arms one wakeup for that time and, at the first frame at or after it, wakes the page with the frame's time (`Module::wake`) before it asks for the frame's page.
 - The host wakes from the frame, never more than once a frame however often a page asks (a page that asks again at once costs a frame's work, as an `animating` one does), and never before the time or for nothing (the sandbox passes over such a wake).
@@ -99,7 +105,7 @@ A gesture no such box took is the page's (`magnify`, `smart_magnify`).
 
 ### The size of the page's words
 
-A host draws the page's words as many points larger than its own text as a reply says (`text_size`, [Replies](replies.md); `Host::text_size`):
+A host draws the page's words as many points larger than its own text as the page asks (`pencere.text_size`, [What a page asks](asks.md#text-size); `Host::text_size`):
 
 - a whole number, below 0 for smaller;
 - held within what the host can draw;
@@ -108,7 +114,7 @@ A host draws the page's words as many points larger than its own text as a reply
 
 ### Vibration of the trackpad
 
-A host vibrates the trackpad as a reply's `haptic` says ([Haptics](haptics.md); `Host::haptic`), and holds the vibration to these rules:
+A host vibrates the trackpad as the page asks with `pencere.haptic` ([Haptics](haptics.md); `Host::haptic`), and holds the vibration to these rules:
 
 - it vibrates only while a finger is on the glass of a device that can, and only for the view the person is working in;
 - a vibration ends when the finger lifts, when a new one takes its place, and when the view is gone;
@@ -121,7 +127,7 @@ A page that asks while no finger is on the glass asks for nothing: it is not tol
 
 ### Playing sounds
 
-A host plays the sounds a reply's `sound` asks for ([Sounds](sounds.md); `Host::sound`). It is given the samples, never a name or a file (the kit makes its own sounds and decodes the page's files, the same on every system), and holds the playing to these rules:
+A host plays the sounds a page asks for with `pencere.sound` ([Sounds](sounds.md); `Host::sound`). It is given the samples, never a name or a file (the kit makes its own sounds and decodes the page's files, the same on every system), and holds the playing to these rules:
 
 - it plays them as the system's volume and silence say, multiplied by the `volume` of each, and a host with no speaker, or with the sound off, ignores them;
 - sounds play over each other, up to eight at once for a view (`pencere_view::sound::Voices` keeps the count): the ninth silences the one that has played longest;
@@ -210,7 +216,7 @@ A host tells the page:
 - the modifiers when they alone change;
 - the files dropped on the page from outside it;
 - and the addresses dropped on it (`link_dropped`):
-  - only an `http` or `https` link of printable ASCII without a space, at most 8192 bytes, as a link of a reply is held to;
+  - only an `http` or `https` link of printable ASCII without a space, at most 8192 bytes, as an address the page asks to open is held to;
   - any other is left and the page is not told.
 
 ### The time and the keyboard
@@ -327,7 +333,7 @@ A host that shows none draws the placeholder of `kit/drive` there and does nothi
 
 A host posts the page the text of each editor before it tells the page of the version it is (the copy costs nothing that grows with the document).
 
-A host holds a reply to what one may hand the editors and the editors to the floors of the protocol ([Section 9.8](../../spec/draft/pencere.md#98-kit-views), its table).
+A host holds an answer to what one may hand the editors, and the editors to the floors of the protocol ([Section 9.8](../../spec/draft/pencere.md#98-kit-views), its table).
 
 ## Pictures
 

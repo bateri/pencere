@@ -20,7 +20,8 @@ fn a_reply_that_hands_an_editor_more_than_a_reply_may_is_not_a_reply() {
         return {
             render = function() return pencere.editor("e") end,
             handle = function()
-                return { editor = { e = { load = string.rep("a", 1024 * 1024 + 1) } } }
+                pencere.tell_editor("e", { load = string.rep("a", 1024 * 1024 + 1) })
+                return false
             end,
         }
         "#,

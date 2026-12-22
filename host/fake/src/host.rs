@@ -22,6 +22,7 @@ use pencere_host::sandbox::Grant;
 use pencere_host::session::{
     Action, FetchError, Offer, Session, StageError, State, ViewKind, ViewStart,
 };
+use pencere_host::take::Take;
 use serde_json::Value;
 
 use crate::args::{Args, Ask, Gestures, Then};
@@ -401,9 +402,12 @@ impl Host {
                     self.react(reaction);
                 }
             }
-            Action::OpenLink { link, url } => {
+            Action::OpenLink { link, url, .. } => {
                 log::line("host", format!("refuses to open {url} for the view"));
                 self.session.link_decision(link, false);
+            }
+            Action::Open { target, .. } => {
+                log::line("host", format!("refuses to open {target:?} for the person"));
             }
             Action::DestroyView => {
                 log::line("view", "destroyed");
@@ -652,11 +656,12 @@ impl Host {
 
     fn react(&mut self, reaction: Reaction) {
         // A link is the host's, not a message to the program: a web page asks with its bridge's
-        // `link`, a view the terminal draws itself with the `link` of a reply, and the session
-        // holds both to the same rule and asks the person the same way.
+        // `link`, a view the terminal draws itself with the `open` of a reply, and the session
+        // holds both to the same rule and, for what the person did not do, asks them the same way.
         for url in &reaction.links {
             if self.native {
-                self.session.module_link(url);
+                self.session
+                    .module_open(Take::Url(url.clone()), false, false);
             } else {
                 self.session
                     .view_message(&serde_json::json!({ "link": { "url": url } }).to_string());

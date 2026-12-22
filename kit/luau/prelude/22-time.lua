@@ -1,35 +1,30 @@
--- The page API, part 4: replies put together, and the time that wakes a page.
+-- The page API, part 4: answers put together, and the time that wakes a page.
 --
 -- A page has no clock of its own. The host gives it the time as it draws it (`render`'s `now`)
--- and when it wakes it: a reply's `wake = seconds` asks the host to wake the page that many
--- seconds from now (0: at the next frame), and once the time has come the page's `handle` is told
--- { type = "wake", now = } and answers as it answers any event. Of the times a page asks the
--- earliest stands (what one part of it asks is not put off by another); a wake that came is gone,
--- and a page that wants another asks again. The host wakes a page at most once a frame.
---
--- The kit's timers run on it, named as the program runner's:
+-- and when it wakes it, at most once a frame. A page is woken by its timers, named as the program
+-- runner's:
 --
 --   local saving = pencere.time.after(0.5, function() pencere.call("save", { text = text }) end)
 --   local clock = pencere.time.every(1, function() return true end)   -- a frame each second
 --   saving:cancel()             -- whether it was still waiting
 --   clock:active()              -- whether it is
+--   pencere.time.wake(5)        -- `handle` is told { type = "wake", now = } in five seconds
 --   pencere.time.now()          -- the time the host last gave the page
 --   pencere.time.wall()         -- the time of day: Unix seconds, and the local offset
 --
 -- `after(seconds, fn)` runs `fn` once, `seconds` (0 or more) from now; `every(seconds, fn)` every
 -- `seconds` (more than 0) from now on, and once, not once for each, for runs it fell behind on. A
 -- timer runs while the page is woken: the timers that are due, in the order of their times (and
--- of their making), before the page's own `handle` hears of the wake, which it does only where it
--- asked a `wake` itself. What `fn` returns is a reply, put together with what the others and the
--- page return (`pencere.merge`), and what is put together is held to what one reply may hand the
--- editors: the decorations past that wait for the next reply. A timer set while the page is woken
+-- of their making). What `fn` returns is what `handle` does, whether a frame is worth drawing, and what
+-- it asks (`24-ask.lua`) goes out with what the others ask, held to what one answer may hand the
+-- editors: the decorations past that wait for the next. A timer set while the page is woken
 -- counts from the time of the wake. One set anywhere else (an event, a message, `render`,
 -- `settle`, the script's start) counts from the next wake, which the kit asks for at once (for one
--- set in `settle`, which has no reply, the kit has the page rendered again): the host's next
+-- set in `settle`, which has no answer, the kit has the page rendered again): the host's next
 -- frame, at most a frame late and never early, for the time the host last gave may be that of a
--- frame long gone. The kit asks the host for the wakes its timers want with the page's replies and
--- frames; a page that sets none and asks none is asked nothing new, and its `handle` is never told
--- `wake`.
+-- frame long gone. The kit asks the host for the wakes its timers want with the page's answers and
+-- frames; a page that sets none is never woken, and `handle` is told `wake` only where it asked to be
+-- (`pencere.time.wake`): once, after the timers that were due, however many it asked that came.
 --
 -- `pencere.time.now()` is the time the host last gave the page, `render`'s `now` or a wake's:
 -- seconds on the host's clock, 0 before it gave any. It does not go on between them.
@@ -49,11 +44,8 @@ local waking = nil
 -- wake places it.
 local timers = {}
 local made = 0
--- What the page asked of its own wakes: the time it asked for, placed, and the fewest seconds it
--- asked where the time was not known (placed at the next wake).
-local own_due, own_delay = nil, nil
--- Something was set where the time was not known (a timer, or the page's own wake) since the kit
--- last asked for its wakes (`hooks.asked`).
+-- Something was set where the time was not known (a timer), or asked where no answer was waited for,
+-- since the kit last asked for its wakes (`hooks.asked`).
 local owed = false
 
 -- What one reply may hand the page's editors, as the host holds it (`kit/spec/host.md`, the
@@ -162,7 +154,7 @@ end
 -- Any number of replies as one, put together in order as two are (`merge_two`); nil where every one
 -- is. None is changed. What a page's parts answer is put together with it: the timers' and the
 -- page's own, and a part's of the page that answers for itself (a module of the library, such as a
--- syntax's `syntax:reply`).
+-- syntax's `pencere.tell_editor`).
 local function merge(...)
 	local out = nil
 	for index = 1, select("#", ...) do
@@ -170,7 +162,7 @@ local function merge(...)
 	end
 	return out
 end
-pencere.merge = merge
+internal.merge = merge
 
 -- Whether an ask of an editor is a decorate, as the interpreter reads it (a load, a change, a
 -- selection or a reveal first).
@@ -292,9 +284,13 @@ local Timer = {}
 Timer.__index = Timer
 table.insert(internal.classes, Timer)
 
+-- What a timer of `time.wake` runs: nothing of its own, the page is told once the others ran.
+local function tell() end
+
 local function add(seconds, every, fn, name)
 	if type(seconds) ~= "number" or not (seconds >= 0 and seconds < math.huge) then
-		refuse("pencere.time." .. name .. " takes a number of seconds, 0 or more, then a function")
+		local more = name == "wake" and "" or ", then a function"
+		refuse("pencere.time." .. name .. " takes a number of seconds, 0 or more" .. more)
 	end
 	if every and seconds == 0 then
 		refuse("pencere.time.every: the time between two runs is more than 0 seconds")
@@ -325,6 +321,12 @@ end
 -- Runs `fn` every `seconds` (more than 0), the first time `seconds` from now. The timer.
 function time.every(seconds, fn)
 	return add(seconds, true, fn, "every")
+end
+
+-- Tells the page's `handle` { type = "wake", now = }, once, `seconds` (0 or more) from now: for what is
+-- to come of the time in `handle`, as an event's is (an action of a component). The timer.
+function time.wake(seconds)
+	return add(seconds, false, tell, "wake")
 end
 
 -- The time the host last gave the page, seconds on its clock (0 before it gave any).
@@ -364,40 +366,20 @@ function hooks.given(now)
 	end
 end
 
--- A reply the page's own code returned, the wake it asks taken out of it and kept: the page is
--- woken (its `handle` told) at the earliest of the times it asked.
-function hooks.taken(reply)
-	if type(reply) ~= "table" or reply.wake == nil then
-		return reply
-	end
-	local seconds = reply.wake
-	if type(seconds) ~= "number" or not (seconds >= 0 and seconds < math.huge) then
-		-- A reply is what a function of the page returned: no line of the script is on the stack to name.
-		error("wake is a number of seconds, 0 or more", 0)
-	end
-	if waking ~= nil then
-		local due = waking + seconds
-		if own_due == nil or due < own_due then
-			own_due = due
-		end
-	elseif own_delay == nil or seconds < own_delay then
-		own_delay = seconds
-		owed = true
-	end
-	local out = table.clone(reply)
-	out.wake = nil
-	return out
+-- Something was asked that no answer may be waited for: a wake is to be asked for it.
+function hooks.owe()
+	owed = true
 end
 
 -- In how many seconds the page is to be woken, for what the kit has learnt since it last asked:
--- at once where a timer (or the page) asked where the time was not known, to place it, or where
--- decorations wait for a reply (`fit`); in a wake, the earliest time waiting. Outside a wake what
+-- at once where a timer was set where the time was not known, to place it, or where decorations
+-- (`fit`) or what the page asked wait for an answer; in a wake, the earliest time waiting. Outside a wake what
 -- was placed was asked when it was, and asking it again from a time that may be old would only ask
 -- it later. Nil for nothing.
 function hooks.asked()
 	owed = false
-	local unplaced = own_delay ~= nil or held ~= nil
-	local earliest = own_due
+	local unplaced = held ~= nil or internal.asks.waiting()
+	local earliest = nil
 	for _, state in next, timers do
 		local due = state.due
 		if due == nil then
@@ -414,17 +396,18 @@ function hooks.asked()
 	return math.max(0, earliest - waking)
 end
 
--- Whether a timer was set (or a wake asked) where the time was not known since the kit last asked
+-- Whether a timer was set where the time was not known, or something asked, since the kit last asked
 -- for its wakes, and the kit is to ask for one: what a call that has no reply (`settle`) says by
 -- asking for the page again, whose frame asks.
 function hooks.owed()
 	return owed and hooks.asked() ~= nil
 end
 
--- The page's reply as it goes to the host: the decorations that waited for it first, held, with
--- the page's, to what a reply may hand the editors (`fit`), and with the wake the kit asks for. The
--- end of a call of the application's.
-function hooks.finish(reply)
+-- The page's answer as it goes to the host: what the page asked, with the frame its functions returned; the
+-- decorations that waited for it first, held, with the page's, to what an answer may hand the editors (`fit`);
+-- and the wake the kit asks for. The end of a call of the application's.
+function hooks.finish(frame)
+	local reply = merge(internal.asks.take(), frame)
 	if held ~= nil then
 		local waiting = held
 		held = nil
@@ -440,9 +423,9 @@ function hooks.finish(reply)
 end
 
 -- The page is woken at `now`: what was set where the time was not known is placed from it, the
--- timers that are due run in the order of their times, then the page's `handle` is told where it
--- asked a wake itself. What they return, put together. A timer set by these counts from `now`
--- and runs at a later wake, not in this one.
+-- timers that are due run in the order of their times, then the page's `handle` is told where it asked
+-- to be. The frame they ask for, put together. A timer set by these counts from `now` and runs at a
+-- later wake, not in this one.
 function hooks.woken(now, handle)
 	hooks.given(now)
 	waking = now
@@ -450,13 +433,6 @@ function hooks.woken(now, handle)
 		if state.due == nil then
 			state.due = now + state.delay
 		end
-	end
-	if own_delay ~= nil then
-		local due = now + own_delay
-		if own_due == nil or due < own_due then
-			own_due = due
-		end
-		own_delay = nil
 	end
 	local due = {}
 	for timer, state in next, timers do
@@ -471,13 +447,7 @@ function hooks.woken(now, handle)
 		end
 		return first.order < second.order
 	end)
-	-- The page's own wake is gone once it comes, before the page is told, so that what it asks
-	-- then stands.
-	local own = own_due ~= nil and own_due <= now
-	if own then
-		own_due = nil
-	end
-	local reply = nil
+	local frame, told = nil, false
 	for _, timer in ipairs(due) do
 		-- One that ran before it may have stopped it.
 		local state = timers[timer]
@@ -491,11 +461,15 @@ function hooks.woken(now, handle)
 			else
 				timers[timer] = nil
 			end
-			reply = merge(reply, hooks.taken(state.fn()))
+			if state.fn == tell then
+				told = true
+			else
+				frame = merge(frame, internal.asks.frame(state.fn()))
+			end
 		end
 	end
-	if own and handle then
-		reply = merge(reply, hooks.taken(handle({ type = "wake", now = now })))
+	if told and handle then
+		frame = merge(frame, internal.asks.frame(handle({ type = "wake", now = now })))
 	end
-	return reply
+	return frame
 end

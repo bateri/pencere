@@ -27,19 +27,16 @@ return function(draw, options)
 			return u:settle()
 		end,
 		handle = function(event)
-			local reply, actions = u:handle(event)
+			local frame, actions = u:handle(event)
 			if options.on_event then
-				reply = pencere.merge(reply, options.on_event(event))
+				frame = options.on_event(event) or frame
 			end
 			for _, action in actions do
 				if options.on_action then
-					reply = pencere.merge(reply, options.on_action(action))
+					frame = options.on_action(action) or frame
 				end
 			end
-			if options.reply then
-				reply = options.reply(reply)
-			end
-			return reply
+			return frame
 		end,
 	}
 end

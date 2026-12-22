@@ -22,10 +22,10 @@ use super::failure::Failure;
 use super::work::{self, Lane};
 use crate::files::{ASSETS, Files, VIEW, is_page_script};
 
-/// The versions of the page API this runner shows views of, the one it prefers first: `lua` 0.1, which
+/// The versions of the page API this runner shows views of, the one it prefers first: `lua` 0.2, which
 /// has the files beside the bundle (`files` of the module). While the specification is a draft the
 /// kit has the one version.
-pub(super) const VERSIONS: [&str; 1] = ["0.1"];
+pub(super) const VERSIONS: [&str; 1] = ["0.2"];
 
 /// The page of the kit and the web page of an app, where `pencere new` puts them: in `view/`.
 const PAGE: &str = "view/page.lua";

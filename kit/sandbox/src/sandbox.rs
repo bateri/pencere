@@ -101,6 +101,13 @@ pub trait Program: Send + Sync + 'static {
         }
     }
 
+    /// Whether the application opens a file or a folder of the program's machine that a page asks for
+    /// (the interface's `system.opens-files`; the page reads it as `pencere.has("open.file")`): by
+    /// default it does. From the module's thread.
+    fn opens_files(&self) -> bool {
+        true
+    }
+
     /// How long the calling thread has run on a processor, if the application can read it: by
     /// default it cannot (`None`). Read on the module's thread before and after each call, so that
     /// a call that is cut off says how much of its time the module ran and how much it waited

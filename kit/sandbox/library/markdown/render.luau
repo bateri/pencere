@@ -169,11 +169,12 @@ function render.owner(id, fresh)
 	return owner
 end
 
--- What a press on a link of this module answers by default: the address opened in the person's
--- browser, where it is one a host opens (the web's).
+-- What a press on a link of this module does by default: the address is opened (`pencere.open`), where it
+-- is one a host opens (the web's).
 local function open(href)
 	if find(href, "^[Hh][Tt][Tt][Pp][Ss]?://") then
-		return { link = href }
+		pencere.open(href)
+		return false
 	end
 	return nil
 end
@@ -192,7 +193,7 @@ function render.href(id)
 	return href, owner
 end
 
--- What a press on the link named `id` answers: the page's `link` function's reply, or the default.
+-- What a press on the link named `id` answers: what the page's `link` function returns, or the default.
 function render.answer(id)
 	local href, owner = render.href(id)
 	if href == nil then

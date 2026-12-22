@@ -25,12 +25,13 @@ use pencere_view::{
     BrowserWindows, Brush, Button, Cap, Carry, CarryFile, Color, Command, CopyFiles, Cursor, Cycle,
     Ease, Element, Event, Extent, Family, FileSource, Fill, GesturePhase, Gradient, Id, Input,
     Join, Key, KeyConvention, Keyboard, Laid, LinkAxis, MOST_KEYS, Matrix, Menu, MenuEntry, Mix,
-    Mods, Motion, PROFILE_CHARS, Panel, Path, Payload, Phase, Point, Rect, Reply, Rgba, Ring, Role,
-    ScrollLink, ScrollTo, ScrollbarWidth, Segment, Shadow, Shift, Shortcut, Side, Size, Sort,
-    Source, Span, State, Stop, Stroke, Tip, Track, Truncate, Zoom, profile_allowed,
+    Mods, Motion, Open, OpenTarget, PROFILE_CHARS, Panel, Path, Payload, Phase, Point, Rect, Reply,
+    Rgba, Ring, Role, ScrollLink, ScrollTo, ScrollbarWidth, Segment, Shadow, Shift, Shortcut, Side,
+    Size, Sort, Source, Span, State, Stop, Stroke, Tip, Track, Truncate, Zoom, profile_allowed,
 };
 use pencere_wire::bundle::{LUA_MEDIA_TYPE, is_path};
 use pencere_wire::json::unescaped_len;
+use pencere_wire::take::Take;
 use wasmtime::Store;
 use wasmtime::component::{Component, HasSelf, Linker};
 
@@ -146,6 +147,10 @@ impl pencere::view::system::Host for Host {
             KeyConvention::Windows => Wit::Windows,
             KeyConvention::Linux => Wit::Linux,
         }
+    }
+
+    fn opens_files(&mut self) -> bool {
+        self.program.opens_files()
     }
 }
 
@@ -2270,6 +2275,28 @@ fn wake_out(wake: Option<f64>, what: &str) -> Result<Option<f64>, Fault> {
     }
 }
 
+/// What a page asks to open, held to what the wire carries of such a thing (`pencere_wire::take`: an
+/// address by the rule of a web page's `link`, §9.7, an absolute path of at most 4096 bytes with no
+/// control character, a column only with a line). What is not that is dropped, and the page is neither
+/// closed for it nor told; so is a file or a folder asked for outside, which is the program's to open.
+fn open_out(open: wit::Open) -> Option<Open> {
+    let (target, take) = match open.target {
+        wit::OpenTarget::Url(url) => (OpenTarget::Url(url.clone()), Take::Url(url)),
+        wit::OpenTarget::File(wit::OpenFile { path, line, column }) => (
+            OpenTarget::File {
+                path: path.clone(),
+                line,
+                column,
+            },
+            Take::File { path, line, column },
+        ),
+        wit::OpenTarget::Folder(path) => (OpenTarget::Folder(path.clone()), Take::Folder(path)),
+    };
+    let outside = open.outside;
+    (take.is_valid() && (!outside || matches!(target, OpenTarget::Url(_))))
+        .then_some(Open { target, outside })
+}
+
 fn reply_out(reply: wit::Reply, limits: &ModuleLimits) -> Result<Reply, Fault> {
     let text = |text: String| {
         if text.len() > limits.text.saturating_mul(16) {
@@ -2360,12 +2387,7 @@ fn reply_out(reply: wit::Reply, limits: &ModuleLimits) -> Result<Reply, Fault> {
         copy_files: reply.copy_files.map(copy_files_out).transpose()?,
         editor: editor_asks_out(reply.editor, limits)?,
         browser: browser_asks_out(reply.browser)?,
-        // The rule of a web page's `link` (the protocol, §9.7): a link the host may not open is
-        // dropped, and the page is neither closed for it nor told. What is handed on is one the
-        // host's own session takes (`pencere_wire::link`), never more than 8192 bytes.
-        link: reply
-            .link
-            .filter(|url| pencere_wire::link::is_openable(url)),
+        open: reply.open.and_then(open_out),
         wake: wake_out(reply.wake, "a reply")?,
         // A number of points more than the host's text: the host holds it within what it draws.
         text_size: reply.text_size,
@@ -4884,7 +4906,7 @@ mod tests {
             cursor: wit::Cursor::Arrow,
             editor,
             browser: Vec::new(),
-            link: None,
+            open: None,
             wake: None,
             text_size: None,
             haptic: None,
@@ -5022,7 +5044,7 @@ mod tests {
             cursor: wit::Cursor::Pointer,
             editor: Vec::new(),
             browser: Vec::new(),
-            link: None,
+            open: None,
             wake: None,
             text_size: None,
             haptic: None,
@@ -5128,7 +5150,7 @@ mod tests {
             cursor: wit::Cursor::Arrow,
             editor: Vec::new(),
             browser: Vec::new(),
-            link: None,
+            open: None,
             wake: None,
             text_size: None,
             haptic: None,
@@ -5178,14 +5200,14 @@ mod tests {
     }
 
     #[test]
-    fn a_link_the_host_may_open_is_handed_on_and_any_other_is_dropped_without_failing_the_page() {
-        // A text of a reply is held to 64 bytes here: a link is held to the rule of a web page's
-        // `link`, not to that, and one past the rule is dropped, never a fault.
+    fn what_the_host_may_open_is_handed_on_and_the_rest_is_dropped_without_failing_the_page() {
+        // A text of a reply is held to 64 bytes here: what is to be opened is held to the rule of
+        // the wire, not to that, and what is past the rule is dropped, never a fault.
         let limits = ModuleLimits {
             text: 4,
             ..ModuleLimits::default()
         };
-        let reply = |link: Option<String>| wit::Reply {
+        let reply = |open: Option<wit::Open>| wit::Reply {
             redraw: true,
             close: false,
             menu: None,
@@ -5196,7 +5218,7 @@ mod tests {
             cursor: wit::Cursor::Arrow,
             editor: Vec::new(),
             browser: Vec::new(),
-            link,
+            open,
             wake: None,
             text_size: None,
             haptic: None,
@@ -5204,10 +5226,18 @@ mod tests {
 
             panel: None,
         };
-        let read = |link: &str| {
-            reply_out(reply(Some(link.to_owned())), &limits)
+        let read = |target: wit::OpenTarget, outside: bool| {
+            reply_out(reply(Some(wit::Open { target, outside })), &limits)
                 .expect("a reply")
-                .link
+                .open
+        };
+        let url = |url: &str| wit::OpenTarget::Url(url.to_owned());
+        let file = |path: &str, line, column| {
+            wit::OpenTarget::File(wit::OpenFile {
+                path: path.to_owned(),
+                line,
+                column,
+            })
         };
         let at_the_limit = format!("https://example.com/{}", "a".repeat(8192 - 20));
         for good in [
@@ -5215,7 +5245,10 @@ mod tests {
             "HTTP://example.com",
             at_the_limit.as_str(),
         ] {
-            assert_eq!(read(good).as_deref(), Some(good));
+            for outside in [false, true] {
+                let target = OpenTarget::Url(good.to_owned());
+                assert_eq!(read(url(good), outside), Some(Open { target, outside }));
+            }
         }
         for bad in [
             "file:///etc/passwd",
@@ -5227,12 +5260,50 @@ mod tests {
             "",
             &format!("{at_the_limit}a"),
         ] {
-            assert_eq!(read(bad), None, "{bad:?}");
+            assert_eq!(read(url(bad), false), None, "{bad:?}");
         }
+        assert_eq!(
+            read(file("/home/me/a b.txt", Some(12), Some(3)), false),
+            Some(Open {
+                target: OpenTarget::File {
+                    path: "/home/me/a b.txt".into(),
+                    line: Some(12),
+                    column: Some(3),
+                },
+                outside: false,
+            })
+        );
+        assert_eq!(
+            read(wit::OpenTarget::Folder("/home/me".into()), false),
+            Some(Open {
+                target: OpenTarget::Folder("/home/me".into()),
+                outside: false,
+            })
+        );
+        for bad in [
+            file("notes.txt", None, None),
+            file("/a\nb", None, None),
+            file("/a", Some(0), None),
+            file("/a", None, Some(3)),
+            file(&format!("/{}", "a".repeat(4096)), None, None),
+            wit::OpenTarget::Folder("src".into()),
+        ] {
+            assert_eq!(read(bad.clone(), false), None, "{bad:?}");
+        }
+        // Outside, a file and a folder are the program's to open, on its own machine.
+        assert_eq!(read(file("/a", None, None), true), None);
+        assert_eq!(read(wit::OpenTarget::Folder("/a".into()), true), None);
         // Dropped, it leaves the rest of the reply as it was.
-        let dropped = reply_out(reply(Some("ssh://host".into())), &limits).expect("a reply");
+        let dropped = reply_out(
+            reply(Some(wit::Open {
+                target: url("ssh://host"),
+                outside: false,
+            })),
+            &limits,
+        )
+        .expect("a reply");
         assert!(dropped.redraw);
-        assert_eq!(reply_out(reply(None), &limits).expect("a reply").link, None);
+        assert_eq!(reply_out(reply(None), &limits).expect("a reply").open, None);
     }
 
     #[test]
@@ -5248,7 +5319,7 @@ mod tests {
             cursor: wit::Cursor::Arrow,
             editor: Vec::new(),
             browser: Vec::new(),
-            link: None,
+            open: None,
             wake,
             text_size: None,
             haptic: None,

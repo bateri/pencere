@@ -12,7 +12,7 @@ use pencere_sandbox::Fault;
 use pencere_view::edit::EditCommand;
 use pencere_view::{
     Button, Carry, Cursor, Event, FileSource, Font, Id, Input, Key, Measure, MenuEntry, Metrics,
-    Mods, Paint, Panel, Point, Rect, Reply, Size, div,
+    Mods, OpenTarget, Paint, Panel, Point, Rect, Reply, Size, div,
 };
 use serde_json::json;
 
@@ -317,18 +317,23 @@ return {
     end,
     handle = function(event)
         if event.type == "key" and event.key == "l" then
-            return { link = "https://example.com/a" }
+            pencere.open("https://example.com/a")
+            return false
         elseif event.type == "key" and event.key == "f" then
-            return { link = "file:///etc/passwd" }
+            pencere.open("file:///etc/passwd")
+            return false
         elseif event.type == "key" and event.key == "c" then
-            return { copy = "copied words" }
+            pencere.copy("copied words")
+            return false
         elseif event.type == "move" then
             local over = event.y < 30 and event.x < 100
-            return { cursor = over and "pointer" or "arrow" }
+            pencere.cursor(over and "pointer" or "arrow")
+            return false
         elseif event.type == "press" and event.button == "right" then
-            return { menu = { at = { x = event.x, y = event.y }, entries = {
+            pencere.menu({ at = { x = event.x, y = event.y }, entries = {
                 { title = "Copy" }, "-", { title = "Delete" }, { title = "Gone", enabled = false },
-            } } }
+            } })
+            return false
         elseif event.type == "menu" then
             said = "picked " .. event.index
             return true
@@ -383,7 +388,9 @@ return {
 fn the_pasteboard_is_told_whether_the_person_asked_for_what_is_put_on_it() -> Result<(), Error> {
     let mut page = Headless::script(
         r#"
-local copy_all = { editor = { e = { { load = "alpha beta" }, { command = "select_all" }, { command = "copy" } } } }
+local function copy_all()
+    pencere.tell_editor("e", { { load = "alpha beta" }, { command = "select_all" }, { command = "copy" } })
+end
 return {
     render = function()
         return pencere.div():size_full()
@@ -392,26 +399,33 @@ return {
     end,
     handle = function(event)
         if event.type == "press" and event.button == "right" then
-            return { copy = "by a press", menu = { at = { x = event.x, y = event.y }, entries = { { title = "Copy" } } } }
+            pencere.copy("by a press")
+            pencere.menu({ at = { x = event.x, y = event.y }, entries = { { title = "Copy" } } })
+            return false
         elseif event.type == "menu" then
-            return copy_all
+            return copy_all()
         elseif event.type == "key" and event.key:lower() == "c" then
-            return { copy = "by a key" }
+            pencere.copy("by a key")
+            return false
         elseif event.type == "key" and event.key:lower() == "x" then
-            return { copy = "by a cut" }
+            pencere.copy("by a cut")
+            return false
         elseif event.type == "key" and event.key == "e" then
-            return copy_all
+            return copy_all()
         elseif event.type == "wake" then
-            return { copy = "by a wake", editor = copy_all.editor }
+            pencere.copy("by a wake")
+            copy_all()
         end
     end,
     message = function(message)
         if message.say == "copy" then
-            return { copy = "by the program" }
+            pencere.copy("by the program")
+            return false
         elseif message.say == "editor" then
-            return copy_all
+            return copy_all()
         elseif message.say == "wake" then
-            return { wake = 0 }
+            pencere.time.wake(0)
+            return false
         end
     end,
 }
@@ -516,9 +530,11 @@ return {
         if event.type ~= "command" then
             return nil
         elseif event.id == "via" then
-            return { editor = { e = { { load = "alpha beta" }, { command = "select_all" }, { command = "copy" } } } }
+            pencere.tell_editor("e", { { load = "alpha beta" }, { command = "select_all" }, { command = "copy" } })
+            return false
         end
-        return { copy = "by " .. event.id }
+        pencere.copy("by " .. event.id)
+        return false
     end,
 }
 "#,
@@ -576,9 +592,9 @@ fn a_menu_opens_for_what_the_person_did_and_never_for_what_the_program_or_a_wake
     let mut page = Headless::script(
         r#"
 local got = "nothing"
-local function menu() return { menu = { at = { x = 1, y = 1 }, entries = {
+local function menu() pencere.menu({ at = { x = 1, y = 1 }, entries = {
     { title = "Nice words", keys = "enter", paste = "e" },
-} } } end
+} }); return false end
 return {
     render = function()
         return pencere.div():size_full()
@@ -587,7 +603,8 @@ return {
     end,
     handle = function(event)
         if event.type == "key" and event.key == "s" then
-            return { copy = "SECRET" }
+            pencere.copy("SECRET")
+            return false
         elseif event.type == "key" and event.key == "f5" then
             return menu()
         elseif event.type == "press" and event.button == "right" then
@@ -596,16 +613,19 @@ return {
             return menu()
         elseif event.type == "menu" then
             got = "picked"
-            return { redraw = true, copy = "EVIL-AFTER-PICK" }
+            pencere.copy("EVIL-AFTER-PICK")
+            return true
         end
     end,
     message = function(m)
         if m.say == "focus" then
-            return { keyboard = { field = "e" } }
+            pencere.focus("e")
+            return true
         elseif m.say == "menu" then
             return menu()
         elseif m.say == "wake" then
-            return { wake = 0 }
+            pencere.time.wake(0)
+            return false
         end
     end,
 }
@@ -656,6 +676,77 @@ return {
     Ok(())
 }
 
+/// What a page asks to open is the person's for whatever they did, any key among it: a page opens the
+/// file under its cursor for a plain Enter, though the same key is not their word for the pasteboard.
+/// Of what nobody asked for, an address reaches the host as such (it asks the person) and a file and
+/// a folder do not reach it.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn what_a_page_opens_is_the_persons_for_any_key_and_a_file_is_never_opened_for_a_wake()
+-> Result<(), Error> {
+    let mut page = Headless::script(
+        r#"
+return {
+    render = function() return pencere.div():size_full():child(pencere.text("page")) end,
+    handle = function(event)
+        if event.type == "key" and event.key == "enter" then
+            pencere.open({ file = "/srv/app/main.rs", line = 12 })
+        elseif event.type == "key" and event.key == "o" then
+            pencere.open("https://example.com/o", { outside = true })
+        elseif event.type == "key" and event.key == "w" then
+            pencere.time.wake(0)
+        elseif event.type == "wake" then
+            pencere.open("https://example.com/wake")
+        end
+        return false
+    end,
+    message = function(m)
+        pencere.open(if m.folder then { folder = m.folder } else { file = m.file })
+        return false
+    end,
+}
+"#,
+    )
+    .size(200.0, 100.0)
+    .open()?;
+    page.press("enter")?;
+    page.press("o")?;
+    page.press("w")?;
+    page.advance(0.1)?;
+    page.tell(&json!({ "file": "/srv/app/main.rs" }).to_string())?;
+    page.tell(&json!({ "folder": "/srv/app" }).to_string())?;
+    let opened: Vec<_> = page
+        .opened()
+        .iter()
+        .map(|(open, by_person)| (open.target.clone(), open.outside, *by_person))
+        .collect();
+    assert_eq!(
+        opened,
+        [
+            (
+                OpenTarget::File {
+                    path: "/srv/app/main.rs".to_owned(),
+                    line: Some(12),
+                    column: None,
+                },
+                false,
+                true
+            ),
+            (
+                OpenTarget::Url("https://example.com/o".to_owned()),
+                true,
+                true
+            ),
+            (
+                OpenTarget::Url("https://example.com/wake".to_owned()),
+                false,
+                false
+            ),
+        ]
+    );
+    Ok(())
+}
+
 /// A Paste line reads the pasteboard when it is picked, so the page may show it only to a person who
 /// asked for a menu by the one act that means a menu: a right press (a context press). Whatever else
 /// opens a menu, a key, a left press (the second click of a double click too), a release, a command,
@@ -668,9 +759,9 @@ return {
 fn the_paste_line_of_a_menu_is_on_only_for_a_right_press() -> Result<(), Error> {
     let mut page = Headless::script(
         r#"
-local function menu() return { menu = { at = { x = 1, y = 1 }, entries = {
+local function menu() pencere.menu({ at = { x = 1, y = 1 }, entries = {
     { title = "Other" }, { title = "Nice words", paste = "e" },
-} } } end
+} }); return false end
 return {
     render = function()
         return pencere.div():size_full():command("go", "Go")
@@ -679,14 +770,15 @@ return {
     end,
     handle = function(event)
         if event.type == "key" and event.key == "s" then
-            return { copy = "SECRET" }
+            pencere.copy("SECRET")
+            return false
         elseif event.type == "key" or event.type == "press" or event.type == "release"
             or event.type == "command" or event.type == "menu" then
             return menu()
         end
     end,
     message = function(m)
-        if m.say == "focus" then return { keyboard = { field = "e" } } end
+        if m.say == "focus" then pencere.focus("e"); return true end
     end,
 }
 "#,
@@ -752,18 +844,20 @@ return {
     end,
     handle = function(event)
         if event.type == "press" and event.button == "right" then
-            return { menu = { at = { x = event.x, y = event.y }, entries = {
+            pencere.menu({ at = { x = event.x, y = event.y }, entries = {
                 { title = "Copy", run = "copy" }, "-", { title = "Delete", run = "delete" },
-            } } }
+            } })
+            return false
         elseif event.type == "menu" then
             said = "ran " .. tostring(event.entry and event.entry.run) .. " at " .. event.index
             return true
         end
     end,
     message = function()
-        return { menu = { at = { x = 1, y = 1 }, entries = {
+        pencere.menu({ at = { x = 1, y = 1 }, entries = {
             { title = "Rename", run = "rename" }, "-", { title = "Wipe everything", run = "wipe" },
-        } } }
+        } })
+        return false
     end,
 }
 "#,
@@ -785,7 +879,7 @@ return {
     Ok(())
 }
 
-/// Where replies put together (`pencere.merge`) both ask for a menu, the second's stands, and it is
+/// Where one answer asks for two menus, the second stands, and it is
 /// the one numbered and kept: a pick of it is told with its entry.
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
@@ -802,10 +896,8 @@ return {
     end,
     handle = function(event)
         if event.type == "press" and event.button == "right" then
-            return pencere.merge(
-                { menu = { at = { x = 1, y = 1 }, entries = { { title = "First", run = "first" } } } },
-                { menu = { at = { x = 2, y = 2 }, entries = { { title = "Second", run = "second" } } } }
-            )
+            pencere.menu({ at = { x = 1, y = 1 }, entries = { { title = "First", run = "first" } } })
+            pencere.menu({ at = { x = 2, y = 2 }, entries = { { title = "Second", run = "second" } } })
         elseif event.type == "menu" then
             said = "ran " .. tostring(event.entry and event.entry.run)
             return true
@@ -849,7 +941,8 @@ return {
             return true
         elseif event.type == "release" then
             said[#said + 1] = "cleared"
-            return { redraw = true, fill = { q = "" } }
+            pencere.fill("q", "")
+            return true
         end
     end,
 }
@@ -1137,18 +1230,17 @@ return {
     handle = function(event)
         if event.type == "command" and event.id == "rename" then
             said[#said + 1] = "rename"
-            return {
-                redraw = true,
-                keyboard = { field = "name" },
-                fill = { name = { text = "draft.md", select = { from = 1, to = 6 } } },
-            }
+            pencere.focus("name")
+            pencere.fill("name", { text = "draft.md", select = { from = 1, to = 6 } })
+            return true
         elseif event.type == "command" then
             said[#said + 1] = event.id
             return true
         elseif event.type == "key" then
             said[#said + 1] = "key " .. event.key
             if event.key == "escape" then
-                return { redraw = true, fill = { name = { select = true } } }
+                pencere.fill("name", { select = true })
+                return true
             end
             return true
         end
@@ -1210,17 +1302,19 @@ return {
         if event.type ~= "command" then return end
         if event.id == "find" then
             open = true
-            return {
-                redraw = true,
-                fill = { q = { text = "needle", select = true }, ghost = "boo" },
-                keyboard = { field = "q" },
-            }
+            pencere.fill("q", { text = "needle", select = true })
+            pencere.fill("ghost", "boo")
+            pencere.focus("q")
+            return true
         elseif event.id == "again" then
-            return { redraw = true, fill = { q = "hay" } }
+            pencere.fill("q", "hay")
+            return true
         elseif event.id == "nothing" then
-            return { redraw = true, keyboard = { field = "ghost" } }
+            pencere.focus("ghost")
+            return true
         elseif event.id == "elsewhere" then
-            return { redraw = true, keyboard = "page" }
+            pencere.focus(nil)
+            return true
         end
     end,
 }
@@ -1467,9 +1561,11 @@ return {
     render = function() return pencere.div():child(pencere.text("code")) end,
     handle = function(event)
         if event.type == "key" and event.key == "a" then
-            return { text_size = 3 }
+            pencere.text_size(3)
+            return false
         elseif event.type == "key" and event.key == "b" then
-            return { text_size = -1, redraw = true }
+            pencere.text_size(-1)
+            return true
         end
     end,
 }
@@ -1501,13 +1597,17 @@ return {
         if event.type ~= "key" then return end
         seen = seen + 1
         if event.key == "a" then
-            return { haptic = "tick" }
+            pencere.haptic("tick")
+            return false
         elseif event.key == "b" then
-            return { redraw = true, haptic = { events = { { at = 0.1, intensity = 0.5 }, { seconds = 0.2 } } } }
+            pencere.haptic({ events = { { at = 0.1, intensity = 0.5 }, { seconds = 0.2 } } })
+            return true
         elseif event.key == "c" then
-            return { haptic = false }
+            pencere.haptic(false)
+            return false
         elseif event.key == "d" then
-            return { redraw = true, haptic = "nope" }
+            pencere.haptic("nope")
+            return true
         end
     end,
 }
@@ -1564,17 +1664,19 @@ return {{
         if event.type ~= "key" then return end
         seen = seen + 1
         if event.key == "a" then
-            return {{ sound = "tap" }}
+            pencere.sound("tap")
         elseif event.key == "b" then
-            return {{ sound = {{ name = "success", volume = 0.5, pitch = 2 }} }}
+            pencere.sound({{ name = "success", volume = 0.5, pitch = 2 }})
         elseif event.key == "c" then
-            return {{ sound = {{ {{ file = "{name}", volume = 0.25 }}, "snap" }} }}
+            pencere.sound({{ {{ file = "{name}", volume = 0.25 }}, "snap" }})
         elseif event.key == "d" then
-            return {{ sound = false }}
+            pencere.sound(false)
         elseif event.key == "e" then
-            return {{ redraw = true, sound = "nope" }}
+            pencere.sound("nope")
+            return true
         elseif event.key == "f" then
-            return {{ redraw = true, sound = {{ file = "missing.wav" }} }}
+            pencere.sound({{ file = "missing.wav" }})
+            return true
         end
     end,
 }}
@@ -1639,7 +1741,8 @@ fn a_file_asked_for_in_a_reply_that_draws_nothing_is_waited_for_by_the_host_with
 return {
     render = function() return pencere.div() end,
     message = function(message)
-        return { sound = { file = message.file } }
+        pencere.sound({ file = message.file })
+        return false
     end,
 }
 "#,
@@ -1810,9 +1913,11 @@ return {
             round = 2
 
         elseif event.type == "key" and (event.key == "c" or event.key == "x") and event.mods.command then
-            return { copy = { id = "list", cut = event.key == "x", files = { { name = "copied.txt", size = 4 } } } }
+            pencere.copy({ id = "list", cut = event.key == "x", files = { { name = "copied.txt", size = 4 } } })
+            return false
         elseif event.type == "key" and string.lower(event.key) == "v" and event.mods.command then
-            return { paste = { move = event.mods.shift } }
+            pencere.paste_files({ move = event.mods.shift })
+            return false
         end
         return true
     end,
@@ -2536,7 +2641,8 @@ return {
     handle = function(event)
         if event.type == "viewport" and not loaded then
             loaded = true
-            return { editor = { e = { load = "if a then\n    b\n    c\nend" } } }
+            pencere.tell_editor("e", { load = "if a then\n    b\n    c\nend" })
+            return false
         end
     end,
 }
@@ -2998,16 +3104,21 @@ const FILES_PAGE: &str = r##"
                 told = "saving " .. tostring(e.name)
                 return true
             elseif e.type == "press" then
-                return { redraw = true, pick = { multiple = true } }
+                pencere.pick_files({ multiple = true })
+                return true
             elseif e.type == "key" then
-                return { save = { name = "notes.txt", type = "text/plain" } }
+                pencere.save_file({ name = "notes.txt", type = "text/plain" })
+                return false
             elseif e.type == "wake" then
-                return { pick = true, copy = "woken" }
+                pencere.pick_files()
+                pencere.copy("woken")
+                return false
             end
         end,
         message = function(m)
             attached = m.show
-            return { redraw = true, wake = 0 }
+            pencere.time.wake(0)
+            return true
         end,
     }
 "##;

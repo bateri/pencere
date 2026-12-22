@@ -233,7 +233,7 @@ local function dropped_on(u, id, props, state, dropped, event, part_name)
 end
 
 -- What a press on the row `key` (or the tile) does where it chooses, marks, opens or asks for a menu: the
--- reply and the action. The shift key held marks the rows from the anchor to it (`multi`); command or control
+-- frame and the action. The shift key held marks the rows from the anchor to it (`multi`); command or control
 -- marks or unmarks it alone; either way the anchor is the row.
 local function press_on(props, state, key, event)
 	local mods = event.mods or {}
@@ -707,7 +707,7 @@ local function onward(props, count, to, step, wrap)
 end
 
 -- Moves the cursor of the list in `mount` as `name` says ("up", "down", "home", "end", "page_up",
--- "page_down"), scrolls it into view and says what came of it: the reply and the `select` action; false where
+-- "page_down"), scrolls it into view and says what came of it: whether to draw and the `select` action; false where
 -- there was nothing to do (the cursor is where the key would take it, and in view); nil where it could not go on
 -- yet (the row is one the page has not read) or only showed the row it was on again.
 local function move(u, mount, name)
@@ -1823,8 +1823,8 @@ local Palette = core.component("palette", {
 			if list == nil then
 				return false
 			end
-			local reply = move(u, list, name)
-			return reply or false
+			local frame = move(u, list, name)
+			return frame or false
 		elseif event.key == "backspace" and (state.query or "") == "" then
 			return true, { kind = "back" }
 		end
@@ -2108,8 +2108,8 @@ local Picker = core.component("picker", {
 			if list == nil then
 				return false
 			end
-			local reply = move(u, list, name)
-			return reply or false
+			local frame = move(u, list, name)
+			return frame or false
 		end
 		return nil
 	end,
@@ -2123,25 +2123,26 @@ local Picker = core.component("picker", {
 				state.query = act.text
 				return true, { kind = "query", text = act.text }
 			elseif act.kind == "submit" then
-				local reply, chosen = choose(props, at_cursor(state))
+				local frame, chosen = choose(props, at_cursor(state))
 				if chosen ~= nil and props.multi and (state.query or "") ~= "" then
 					-- What was typed is selected, so that the next word replaces it.
 					local name = u:name(u:part(id, "input"), "field")
-					reply = { redraw = true, fill = { [name] = { text = state.query, select = true } } }
+					pencere.fill(name, { text = state.query, select = true })
+					frame = true
 				end
-				return reply, chosen
+				return frame, chosen
 			end
 		elseif part.part == "list" then
 			if act.kind == "select" and act.how == "pointer" or act.kind == "open" then
 				-- A press on a row leaves the keyboard in the field, for the person to type the next.
-				local reply = props.search ~= false and u:focus(u:name(u:part(id, "input"), "field")) or true
+				local frame = props.search ~= false and u:focus(u:name(u:part(id, "input"), "field")) or true
 				for _, row in state.found and state.found.rows or {} do
 					if row.key == act.key then
 						local _, chosen = choose(props, row)
-						return reply, chosen or nil
+						return frame, chosen or nil
 					end
 				end
-				return reply
+				return frame
 			end
 			return true
 		end
@@ -2246,8 +2247,8 @@ local Completions = core.component("completions", {
 			if list == nil then
 				return false
 			end
-			local reply = move(u, list, part == "move" and props.key_map[key] or part == "next" and "down" or "up")
-			return reply or false
+			local frame = move(u, list, part == "move" and props.key_map[key] or part == "next" and "down" or "up")
+			return frame or false
 		elseif part == "pick" or part == "tab" then
 			for _, item in props.items do
 				if item.key == state.cursor and item.enabled ~= false then

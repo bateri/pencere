@@ -1234,8 +1234,10 @@ for _, name in ipairs({
 	-- last by default) is: the page is told `lending` with a handle, which this gives. The drag has to
 	-- have said `lends = true`; no such drag or file fails the test.
 	"lend",
-	-- page:links(): the addresses the page asked to open, in order, each one the sandbox let through.
-	"links",
+	-- page:opened(): what the page asked to open (`pencere.open`), in order, each one the sandbox let
+	-- through: `url`, `file` (with its `line` and `column`) or `folder`, `outside`, and `person` (it asked
+	-- in answer to something the person did, so a terminal opens it with no question).
+	"opened",
 
 	-- ## The program
 	-- page:tell(message): the program says `message` (one JSON object, as text) to the page, whatever
@@ -1934,20 +1936,26 @@ function Expect:to_have_subscribed(topic)
 	return expectation(self, ok, nil, string.format("expected the page to have subscribed to %q", topic))
 end
 
--- expect(page):to_have_link(url): the page has asked to open `url`, exactly as written, and the
--- sandbox let it through. Looked at again for `within` seconds if the page has its own program; a
--- failure lists the links it opened.
-function Expect:to_have_link(url)
-	local page = need_page(self, "to_have_link")
+-- expect(page):to_have_opened(what): the page has asked to open `what`, an address exactly as written or
+-- a table with some of what `page:opened()` says of it ({ file = path, line = 12 }, { url = url, outside =
+-- true }), and the sandbox let it through. Looked at again for `within` seconds if the page has its own
+-- program; a failure lists what it opened.
+function Expect:to_have_opened(what)
+	local page = need_page(self, "to_have_opened")
+	local wanted = if type(what) == "table" then what else { url = what }
 	local ok, detail = eventually(self, function()
-		for _, link in ipairs(page.raw:links()) do
-			if link == url then
+		for _, opened in ipairs(page.raw:opened()) do
+			local same = true
+			for name, value in pairs(wanted) do
+				same = same and opened[name] == value
+			end
+			if same then
 				return true
 			end
 		end
-		return false, "the page opened these links: " .. inspect(page.raw:links())
+		return false, "the page opened these: " .. inspect(page.raw:opened())
 	end)
-	return expectation(self, ok, (not ok) and detail or nil, string.format("expected the page to have opened the link %q", url))
+	return expectation(self, ok, (not ok) and detail or nil, "expected the page to have opened " .. inspect(what))
 end
 
 -- expect(page):to_have_focus(name): the keyboard is in the field, editor or browser named `name`,

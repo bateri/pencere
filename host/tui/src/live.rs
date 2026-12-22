@@ -23,7 +23,7 @@ use pencere_drive::{CarryOut, FrameAt, Host, Page, Route, Setup};
 use pencere_sandbox::{Assets, Fault, Program, Script};
 use pencere_view::{
     Button, Cursor, Drawing, FieldKind, FileSource, Fill, Id, Input, Key, KeyConvention, Keyboard,
-    Menu, Mods, Panel, Phase, Point, Press as KeyPress, Rect, copy_key,
+    Menu, Mods, Open, OpenTarget, Panel, Phase, Point, Press as KeyPress, Rect, copy_key,
 };
 
 use crate::chord;
@@ -39,7 +39,7 @@ use crate::pixel::{self, Pixel};
 use crate::probe::{self, Found, Guess};
 
 /// The version of the kit's interface (the `lua` view's) this screen runs.
-pub const KIT_VERSION: &str = "0.1";
+pub const KIT_VERSION: &str = "0.2";
 
 /// The rows a turn of the wheel moves.
 const WHEEL_ROWS: f32 = 3.0;
@@ -257,6 +257,11 @@ impl Program for Clock {
         KeyConvention::Linux
     }
 
+    /// There is no other pane to open a file in: the page's program has the terminal for that.
+    fn opens_files(&self) -> bool {
+        false
+    }
+
     /// The terminal is sent the page as pixels, shadows and all.
     fn draws(&self) -> Vec<Drawing> {
         vec![Drawing::Shadow]
@@ -318,6 +323,8 @@ struct Effects {
     menu: Option<Menu>,
     panel: Option<Panel>,
     link: Option<String>,
+    /// The address the person asked to open: opened with no question.
+    follow: Option<String>,
 }
 
 impl Host for Effects {
@@ -349,8 +356,16 @@ impl Host for Effects {
         self.copies.push((text, by_person));
     }
 
-    fn link(&mut self, url: String) {
-        self.link.get_or_insert(url);
+    // A file and a folder are not opened (`Clock::opens_files`), and `outside` is the only place there is.
+    fn open(&mut self, open: Open, by_person: bool) {
+        if let OpenTarget::Url(url) = open.target {
+            let to = if by_person {
+                &mut self.follow
+            } else {
+                &mut self.link
+            };
+            to.get_or_insert(url);
+        }
     }
 
     fn menu(&mut self, menu: Menu) {
@@ -1525,7 +1540,7 @@ impl Live<'_> {
         self.pump()
     }
 
-    /// The person said yes to a link: where they are it is opened, by the system's opener, and where
+    /// The person asked for a link, or said yes to one: where they are it is opened, by the system's opener, and where
     /// they are not (an ssh session), or where there is no opener or it fails, the address is put on
     /// the terminal's pasteboard and they are told so. The page is told nothing (§9.7).
     fn follow(&mut self, url: String) -> Flow {
@@ -1651,6 +1666,11 @@ impl Live<'_> {
 
     fn apply(&mut self, mut effects: Effects) -> Flow {
         self.show(&mut effects);
+        if let Some(url) = effects.follow.take()
+            && overlay::openable(&url)
+        {
+            self.follow(url)?;
+        }
         for message in &effects.sent {
             self.conversation.send(message);
         }

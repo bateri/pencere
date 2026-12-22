@@ -1671,7 +1671,7 @@ mod tests {
 
     #[test]
     fn a_view_of_lua_has_files_and_a_page_has_none() {
-        // The view this library opens (`lua` 0.1, as the app of a command does) is the kind that has
+        // The view this library opens (`lua` 0.2, as the app of a command does) is the kind that has
         // files, whatever its version says.
         assert!(has_files(Kind::Lua));
         assert!(!has_files(Kind::Web));

@@ -341,6 +341,12 @@ int l_keyboard(lua_State* state) {
     return 1;
 }
 
+// Whether the application opens a file or a folder a page asks for.
+int l_opens_files(lua_State* state) {
+    lua_pushboolean(state, pencere_view_system_opens_files());
+    return 1;
+}
+
 // How the application's terminal draws its cursor and its selection, as the person set them: a table
 // with only what the application says (an application with no such settings says none: `{}`), in
 // the words and units of an editor's `caret` and `selection` options.
@@ -889,6 +895,7 @@ void host_functions(lua_State* state) {
         {"word_at", l_word_at},
         {"wall_clock", l_wall_clock},
         {"keyboard", l_keyboard},
+        {"opens_files", l_opens_files},
         {"terminal_look", l_terminal_look},
         {"draws", l_draws},
         {"json_read", bridge::json_read},

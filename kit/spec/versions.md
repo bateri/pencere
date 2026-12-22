@@ -2,13 +2,13 @@
 
 | Kind  | The version is                                                                                       | Source of truth                                  |
 | ----- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `lua` | `0.1`: the page API whose `pencere.version` is the string `"0.1"`, in Luau `0.740` (`kit/luau/pins`) | `luau/prelude`, [the kit's document](../SPEC.md) |
+| `lua` | `0.2`: the page API whose `pencere.version` is the string `"0.2"`, in Luau `0.740` (`kit/luau/pins`) | `luau/prelude`, [the kit's document](../SPEC.md) |
 
 ## What the version is bound to
 
-`lua` is the one kind of the kit, and `0.1` the one version a host opens while the protocol is a draft. The rules the versions follow are the protocol's ([Section 5.4](../../spec/draft/pencere.md#54-versions)).
+`lua` is the one kind of the kit, and `0.2` the one version a host opens while the protocol is a draft. The rules the versions follow are the protocol's ([Section 5.4](../../spec/draft/pencere.md#54-versions)).
 
-`lua` `0.x` is bound to the release of Luau that the kit pins. A script that needs syntax or a library function a later Luau added is not a `lua` `0.1` script, and such a Luau arrives with a new version of `lua`.
+`lua` `0.x` is bound to the release of Luau that the kit pins. A script that needs syntax or a library function a later Luau added is not a `lua` `0.2` script, and such a Luau arrives with a new version of `lua`.
 
 The interpreter a host runs is the kit's own ([Section 9.8](../../spec/draft/pencere.md#98-kit-views)). The interface [`wit/view.wit`](../wit/view.wit) is the link between that interpreter and the sandbox that runs it: an internal one, which no view is written against and whose version is no promise to anyone.
 

@@ -1079,9 +1079,10 @@ function Containers:reveal_cursor()
 	end
 end
 
--- --- The reply ---------------------------------------------------------------------------------
+-- --- What an event leaves ----------------------------------------------------------------------
 
-function Containers:reply(redraw)
+-- The pointer's shape over what it is on now, and whether a frame is worth drawing.
+function Containers:shaped(redraw)
 	local hover = self.ui.hover
 	local cursor = "arrow"
 	if hover == SEARCH then
@@ -1090,7 +1091,8 @@ function Containers:reply(redraw)
 	elseif hover ~= nil then
 		cursor = "pointer"
 	end
-	return { redraw = redraw, cursor = cursor }
+	pencere.cursor(cursor)
+	return redraw
 end
 
 -- --- What the person does ----------------------------------------------------------------------
@@ -1101,29 +1103,29 @@ function Containers:input(event, laid)
 	if kind == "move" then
 		local at = { x = event.x, y = event.y }
 		self.pointer = at
-		return self:reply(self:hover_to(laid, at))
+		return self:shaped(self:hover_to(laid, at))
 	elseif kind == "leave" then
 		self.pointer = nil
-		return self:reply(self:hover_to(laid, nil))
+		return self:shaped(self:hover_to(laid, nil))
 	elseif kind == "press" then
 		return self:press(laid, { x = event.x, y = event.y }, event.button, event.mods)
 	elseif kind == "release" then
 		if event.button == "left" then
 			return self:release(laid, { x = event.x, y = event.y })
 		end
-		return self:reply(false)
+		return self:shaped(false)
 	elseif kind == "wheel" then
 		-- The host scrolls the list; a wheel it did not use is nothing to the page.
 		self.pointer = { x = event.x, y = event.y }
-		return self:reply(false)
+		return self:shaped(false)
 	elseif kind == "scrolled" then
 		-- The host scrolled the list: the kit builds it again where what is in view comes near the
 		-- end of the rows made.
-		return self:reply(false)
+		return self:shaped(false)
 	elseif kind == "key" then
 		return self:key(event.key, event.mods, laid)
 	end
-	return self:reply(false)
+	return self:shaped(false)
 end
 
 function Containers:row_of(id)
@@ -1140,16 +1142,15 @@ function Containers:press(laid, at, button, mods)
 	self.press_mods = mods
 	local id = self.ui:press(laid, at)
 	if id == nil then
-		return self:reply(false)
+		return self:shaped(false)
 	end
 	if id == SEARCH then
-		local reply = self:reply(false)
-		reply.keyboard = { field = FIELD }
-		return reply
+		pencere.focus(FIELD)
+		return self:shaped(false)
 	end
 	local row = self:row_of(id)
 	if not row then
-		return self:reply(false)
+		return self:shaped(false)
 	end
 	local changed = self:set_cursor(row.key)
 	if button == "left" and (mods.command or mods.control or mods.shift) then
@@ -1158,17 +1159,15 @@ function Containers:press(laid, at, button, mods)
 		changed = changed or marked
 	end
 	if button == "right" then
-		local reply = self:reply(changed)
-		reply.menu = self:open_menu(at)
-		return reply
+		self:open_menu(at)
 	end
-	return self:reply(changed)
+	return self:shaped(changed)
 end
 
 function Containers:release(laid, at)
 	local id = self.ui:release(laid, at)
 	if id == nil then
-		return self:reply(false)
+		return self:shaped(false)
 	end
 	local rows = self:rows()
 	local was = self:cursor_at(rows)
@@ -1177,21 +1176,21 @@ function Containers:release(laid, at)
 			local changed = self.status ~= status
 			self.status = status
 			self:rehome(was)
-			return self:reply(changed)
+			return self:shaped(changed)
 		end
 	end
 	if id == GROUP_BUTTON then
 		self.grouped = not self.grouped
 		self:rehome(was)
-		return self:reply(true)
+		return self:shaped(true)
 	end
 	local row = self:row_of(id)
 	local mods = self.press_mods
 	if row and row.what.group and row.what.project and not (mods.command or mods.control or mods.shift) then
 		self:fold(row.what.project, not row.what.folded)
-		return self:reply(true)
+		return self:shaped(true)
 	end
-	return self:reply(false)
+	return self:shaped(false)
 end
 
 function Containers:fold(project, folded)
@@ -1257,7 +1256,7 @@ local COMMANDS = { s = "stop", r = "restart", p = "pause", y = "copy_id", K = "k
 -- and ⌘ chords are the application's and are not read here.
 function Containers:key(key, mods, laid)
 	if mods.control or mods.alt or mods.command then
-		return self:reply(false)
+		return self:shaped(false)
 	end
 	local rows = self:rows()
 	local at = self:cursor_at(rows)
@@ -1285,14 +1284,14 @@ function Containers:key(key, mods, laid)
 		local row = rows[target]
 		local changed = row ~= nil and self:set_cursor(row.key)
 		self:reveal_cursor()
-		return self:reply(changed)
+		return self:shaped(changed)
 	end
 	if key == "escape" then
-		return { close = true }
+		pencere.close()
+		return false
 	elseif key == "tab" or key == "/" then
-		local reply = self:reply(false)
-		reply.keyboard = { field = FIELD }
-		return reply
+		pencere.focus(FIELD)
+		return self:shaped(false)
 	elseif key == "enter" then
 		return self:fold_key(rows, at, nil)
 	elseif key == "right" then
@@ -1300,7 +1299,7 @@ function Containers:key(key, mods, laid)
 	elseif key == "left" then
 		local row = at and rows[at]
 		if not row then
-			return self:reply(false)
+			return self:shaped(false)
 		end
 		if row.what.group then
 			return self:fold_key(rows, at, true)
@@ -1309,11 +1308,11 @@ function Containers:key(key, mods, laid)
 		local project = self.containers[row.what.container].project
 		local changed = self.grouped and self:set_cursor(group_key(project))
 		self:reveal_cursor()
-		return self:reply(changed)
+		return self:shaped(changed)
 	elseif key == " " then
 		local row = at and rows[at]
 		if not row then
-			return self:reply(false)
+			return self:shaped(false)
 		end
 		local changed = self:toggle_mark(row)
 		-- Marking a container goes on to the next, to mark a run with the bar.
@@ -1322,7 +1321,7 @@ function Containers:key(key, mods, laid)
 			self:set_cursor(next_row.key)
 			self:reveal_cursor()
 		end
-		return self:reply(changed or at ~= nil)
+		return self:shaped(changed or at ~= nil)
 	elseif key == "a" then
 		local marked = {}
 		for _, row in ipairs(rows) do
@@ -1331,11 +1330,11 @@ function Containers:key(key, mods, laid)
 			end
 		end
 		self.marked = marked
-		return self:reply(true)
+		return self:shaped(true)
 	elseif key == "A" then
 		local changed = #self.marked > 0
 		self.marked = {}
-		return self:reply(changed)
+		return self:shaped(changed)
 	elseif key == "f" then
 		local place = 1
 		for index, status in ipairs(STATUSES) do
@@ -1346,12 +1345,12 @@ function Containers:key(key, mods, laid)
 		self.status = STATUSES[place % 4 + 1]
 		self:rehome(at)
 		self:reveal_cursor()
-		return self:reply(true)
+		return self:shaped(true)
 	elseif key == "P" then
 		self.grouped = not self.grouped
 		self:rehome(at)
 		self:reveal_cursor()
-		return self:reply(true)
+		return self:shaped(true)
 	elseif key == "." then
 		-- Under the row, a little in from its start: where the key's menu opens.
 		local anchor = { x = 48, y = 120 }
@@ -1359,33 +1358,32 @@ function Containers:key(key, mods, laid)
 		if bounds then
 			anchor = { x = f32(bounds.x + 40), y = f32(f32(bounds.y + bounds.h) - 4) }
 		end
-		local reply = self:reply(false)
-		reply.menu = self:open_menu(anchor)
-		return reply
+		self:open_menu(anchor)
+		return self:shaped(false)
 	end
 	local act = COMMANDS[key]
 	if act then
 		return self:apply(act, self:targets(), at)
 	end
-	return self:reply(false)
+	return self:shaped(false)
 end
 
 -- ⏎ (nil: fold or unfold), → (false: unfold) and ← (true: fold) on a project's row.
 function Containers:fold_key(rows, at, fold)
 	local row = at and rows[at]
 	if not (row and row.what.group and row.what.project) then
-		return self:reply(false)
+		return self:shaped(false)
 	end
 	local to = fold
 	if to == nil then
 		to = not row.what.folded
 	end
 	if to == row.what.folded then
-		return self:reply(false)
+		return self:shaped(false)
 	end
 	self:fold(row.what.project, to)
 	self:reveal_cursor()
-	return self:reply(true)
+	return self:shaped(true)
 end
 
 -- --- The filter --------------------------------------------------------------------------------
@@ -1393,14 +1391,14 @@ end
 -- The text of the filter field changed.
 function Containers:set_query(words)
 	if self.query == words then
-		return self:reply(false)
+		return self:shaped(false)
 	end
 	local rows = self:rows()
 	local was = self:cursor_at(rows)
 	self.query = words
 	self:rehome(was)
 	self:reveal_cursor()
-	return self:reply(true)
+	return self:shaped(true)
 end
 
 -- --- Acting on containers ----------------------------------------------------------------------
@@ -1439,7 +1437,7 @@ end
 -- pauses or resumes.
 function Containers:apply(act, names, was)
 	if #names == 0 then
-		return self:reply(false)
+		return self:shaped(false)
 	end
 	local any_up, any_paused = false, false
 	for _, c in ipairs(self:selected(names)) do
@@ -1452,7 +1450,6 @@ function Containers:apply(act, names, was)
 	elseif act == "pause" and any_paused then
 		act = "resume"
 	end
-	local copy = nil
 	local removed = {}
 	for _, c in ipairs(self.containers) do
 		if contains(names, c.name) then
@@ -1471,7 +1468,7 @@ function Containers:apply(act, names, was)
 			elseif act == "remove" then
 				removed[#removed + 1] = c.name
 			elseif act == "copy_id" then
-				copy = container_id(c)
+				pencere.copy(container_id(c))
 			end
 		end
 	end
@@ -1493,18 +1490,16 @@ function Containers:apply(act, names, was)
 	end
 	self:rehome(was)
 	self:reveal_cursor()
-	local reply = self:reply(true)
-	reply.copy = copy
-	return reply
+	return self:shaped(true)
 end
 
--- The menu of the row the cursor is on (or of the marked containers): the entries, in the order
--- of the list's own keys; those that would need a program behind the list are shown and grey.
--- Nil where there is nothing to act on.
+-- Opens the menu of the row the cursor is on (or of the marked containers): the entries, in the
+-- order of the list's own keys; those that would need a program behind the list are shown and grey.
+-- None where there is nothing to act on.
 function Containers:open_menu(at)
 	local targets = self:targets()
 	if #targets == 0 then
-		return nil
+		return
 	end
 	local selected = self:selected(targets)
 	local single = #selected == 1
@@ -1551,14 +1546,14 @@ function Containers:open_menu(at)
 		item("Kill", "K", "kill")
 	end
 	item("Remove", "d", "remove")
-	return { at = at, entries = entries }
+	pencere.menu({ at = at, entries = entries })
 end
 
 -- The person picked `entry`, a line of the menu that was shown.
 function Containers:pick(entry)
 	local act = entry.act
 	if not act then
-		return self:reply(false)
+		return self:shaped(false)
 	end
 	local rows = self:rows()
 	return self:apply(act, entry.targets, self:cursor_at(rows))

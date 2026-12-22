@@ -1496,26 +1496,28 @@ fn a_script_is_told_the_new_events_and_answers_with_fields_and_cursors() {
             handle = function(e)
                 if e.type == "press" then
                     said = "press " .. e.count
-                    return { redraw = true, cursor = "resize_horizontal", keyboard = { field = "name" } }
+                    pencere.cursor("resize_horizontal")
+                    pencere.focus("name")
+                    return true
                 elseif e.type == "wheel" then
                     said = "scroll " .. e.dx .. " " .. e.dy
-                    return { redraw = true, cursor = "not_allowed", keyboard = "page" }
+                    pencere.cursor("not_allowed")
+                    pencere.focus(nil)
+                    return true
                 elseif e.type == "key" then
                     said = "key " .. e.key
-                    return { redraw = true, cursor = "grab" }
+                    pencere.cursor("grab")
+                    return true
                 elseif e.type == "text" then
                     said = "text " .. e.field .. " " .. e.text
-                    return { redraw = true, fill = { name = "" } }
+                    pencere.fill("name", "")
+                    return true
                 elseif e.type == "focus" then
                     said = "focus " .. tostring(e.field)
                     if e.field then
-                        return {
-                            redraw = true,
-                            fill = {
-                                name = { text = "draft.md", select = { from = 1, to = 6 } },
-                                notes = { select = true },
-                            },
-                        }
+                        pencere.fill("name", { text = "draft.md", select = { from = 1, to = 6 } })
+                        pencere.fill("notes", { select = true })
+                        return true
                     end
                     return true
                 end
@@ -1791,13 +1793,14 @@ fn a_script_gives_a_menus_entries_their_keys_and_a_key_of_an_entry_is_no_keys() 
             render = function() return pencere.div() end,
             handle = function(e)
                 if e.type == "press" then
-                    return { menu = { at = { x = 1, y = 1 }, entries = {
+                    pencere.menu({ at = { x = 1, y = 1 }, entries = {
                         { title = "Close", keys = "ctrl+w" },
                         { title = "Rename", keys = "f2" },
                         { title = "Old", key = "⌘W" },
                         { title = "Copy", key = "copy", keys = "s" },
                         "-",
-                    } } }
+                    } })
+                    return false
                 end
             end,
         }
@@ -1887,10 +1890,10 @@ fn a_menu_of_words_untitled_entries_or_no_entries_fails_the_page_and_says_why() 
             r#"{ at = { x = 1, y = 1 }, entries = { { title = 5 } } }"#,
             "has a title",
         ),
-        (r#"{ at = { x = 1, y = 1 } }"#, "a menu has entries"),
+        (r#"{ at = { x = 1, y = 1 } }"#, "pencere.menu takes { at ="),
         (
             r#"{ at = { x = 1, y = 1 }, entries = "Copy" }"#,
-            "a menu has entries",
+            "pencere.menu takes { at =",
         ),
     ] {
         let mut page = open_script(
@@ -1898,7 +1901,7 @@ fn a_menu_of_words_untitled_entries_or_no_entries_fails_the_page_and_says_why() 
                 r##"return {{
                     render = function() return pencere.div() end,
                     handle = function(e)
-                        if e.type == "press" then return {{ menu = {menu} }} end
+                        if e.type == "press" then pencere.menu({menu}) end
                     end,
                 }}"##
             ),
@@ -1934,11 +1937,13 @@ fn a_pick_is_told_the_script_with_the_entry_of_its_menu_and_only_once() {
             render = function() return pencere.div() end,
             handle = function(e)
                 if e.type == "press" then
-                    return { menu = { at = { x = 1, y = 1 }, entries = {
+                    pencere.menu({ at = { x = 1, y = 1 }, entries = {
                         { title = "Copy", says = "copy" }, "-", { title = "Cut", says = "cut" },
-                    } } }
+                    } })
+                    return false
                 elseif e.type == "menu" then
-                    return { copy = e.entry.says .. " " .. e.index .. " " .. tostring(e.serial) }
+                    pencere.copy(e.entry.says .. " " .. e.index .. " " .. tostring(e.serial))
+                    return false
                 end
             end,
         }
@@ -2002,14 +2007,18 @@ fn a_script_asks_to_open_a_link_and_only_one_the_host_may_open_reaches_it() {
             end,
             handle = function(e)
                 if e.type == "key" and e.key == "d" then
-                    return { link = "https://example.com/docs" }
+                    pencere.open("https://example.com/docs")
+                    return false
                 elseif e.type == "key" and e.key == "f" then
-                    return { redraw = true, cursor = "pointer", link = "file:///etc/passwd" }
+                    pencere.cursor("pointer")
+                    pencere.open("file:///etc/passwd")
+                    return true
                 elseif e.type == "key" and e.key == "n" then
-                    return { link = 5 }
+                    pencere.open(5)
+                    return false
                 end
             end,
-            message = function(message) return { link = message.open } end,
+            message = function(message) pencere.open(message.open); return false end,
         }
         "##,
         ModuleLimits::default(),
@@ -2033,11 +2042,11 @@ fn a_script_asks_to_open_a_link_and_only_one_the_host_may_open_reaches_it() {
     // An address the host may open reaches it as the reply's link, and nothing is said to the
     // program: a link is the host's, not one of the six messages.
     let opened = key(&mut page, 'd');
-    assert_eq!(opened.link.as_deref(), Some("https://example.com/docs"));
+    assert_eq!(opened.open, Some(address("https://example.com/docs")));
     // One it may not open is dropped, as a web page's is; the rest of the reply stands, and the
     // page is not closed for it.
     let dropped = key(&mut page, 'f');
-    assert_eq!(dropped.link, None);
+    assert_eq!(dropped.open, None);
     assert!(dropped.redraw);
     assert_eq!(dropped.cursor, Cursor::Pointer);
     // A reply to what the program said is the same: the address it sent is opened.
@@ -2048,14 +2057,8 @@ fn a_script_asks_to_open_a_link_and_only_one_the_host_may_open_reaches_it() {
         seen.replies.len() > before
     });
     assert_eq!(
-        page.seen
-            .replies
-            .last()
-            .expect("an answer")
-            .reply
-            .link
-            .as_deref(),
-        Some("https://example.com/from-the-program")
+        page.seen.replies.last().expect("an answer").reply.open,
+        Some(address("https://example.com/from-the-program"))
     );
     assert!(page.seen.sent.is_empty(), "{:?}", page.seen.sent);
     // What is not an address at all is the script's mistake.
@@ -2066,7 +2069,7 @@ fn a_script_asks_to_open_a_link_and_only_one_the_host_may_open_reaches_it() {
     }));
     let update = page.until(Duration::from_secs(5), |u| u.closed.is_some());
     let why = failed(&update);
-    assert!(why.contains("link is a string"), "{why}");
+    assert!(why.contains("pencere.open takes an address"), "{why}");
 }
 
 #[test]
@@ -2078,16 +2081,20 @@ fn a_script_says_how_much_larger_than_the_hosts_text_it_is_to_be_drawn_in_any_re
             render = function() return pencere.div() end,
             handle = function(e)
                 if e.type == "key" and e.key == "l" then
-                    return { text_size = 3 }
+                    pencere.text_size(3)
+                    return false
                 elseif e.type == "key" and e.key == "s" then
-                    return { redraw = true, text_size = -2 }
+                    pencere.text_size(-2)
+                    return true
                 elseif e.type == "key" and e.key == "z" then
-                    return { text_size = 0 }
+                    pencere.text_size(0)
+                    return false
                 elseif e.type == "key" and e.key == "f" then
-                    return { text_size = 1.5 }
+                    pencere.text_size(1.5)
+                    return false
                 end
             end,
-            message = function(message) return { text_size = message.size } end,
+            message = function(message) pencere.text_size(message.size); return false end,
         }
         "##,
         ModuleLimits::default(),
@@ -3441,44 +3448,137 @@ fn a_long_list_asked_to_its_end_is_built_at_the_end_it_has_now() {
     );
 }
 
+/// What a page asks in one answer goes out as one, from wherever in it each was asked: the asks of an
+/// editor in order, the last word on what says one thing, and a frame only where the handler returned
+/// `true`, something in it asked for one or the keyboard moved.
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
-fn replies_put_together_ask_all_they_ask_in_order_and_the_earliest_wake() {
-    let update = first(
-        r#"
-        local merge = pencere.merge
-        local one = { editor = { e = { decorate = "a" } }, fill = { name = "one", note = "1" },
-            keyboard = "page", wake = 2 }
-        local two = { editor = { e = { { decorate = "b" }, { decorate = "c" } }, f = { decorate = "d" } },
-            fill = { name = "two" }, wake = 0.5, copy = "text" }
-        local three = { keyboard = { field = "name" }, wake = 1, redraw = false }
-        local out = merge(one, nil, two, true, three)
-        local said = {}
-        for _, ask in ipairs(out.editor.e) do
-            said[#said + 1] = ask.decorate
-        end
-        said[#said + 1] = out.editor.f.decorate
-        said[#said + 1] = out.fill.name .. "/" .. out.fill.note
-        said[#said + 1] = out.keyboard.field
-        said[#said + 1] = out.copy
-        said[#said + 1] = tostring(out.wake)
-        said[#said + 1] = tostring(out.redraw)
-        -- None of them is changed.
-        said[#said + 1] = one.fill.name .. " " .. tostring(one.redraw) .. " " .. #two.editor.e
-        -- Replies that are no tables.
-        said[#said + 1] = tostring(merge()) .. " " .. tostring(merge(nil, nil)) .. " "
-            .. tostring(merge(false, nil)) .. " " .. tostring(merge(nil, false, true))
-        return { render = function()
-            return pencere.text(table.concat(said, ","))
-        end }
-        "#,
+fn what_is_asked_in_one_answer_goes_out_together_and_in_order() {
+    let mut page = open_script(
+        r##"
+        return {
+            render = function()
+                return pencere.div():child(pencere.editor("e")):child(pencere.div():text_field("name"))
+            end,
+            handle = function(e)
+                if e.type ~= "key" then return end
+                if e.key == "a" then
+                    pencere.tell_editor("e", { command = "copy" })
+                    pencere.fill("name", "one")
+                    pencere.copy("first")
+                    pencere.tell_editor("e", { { command = "undo" }, { command = "redo" } })
+                    pencere.fill("name", "two")
+                    pencere.copy("second")
+                    return true
+                elseif e.key == "b" then
+                    pencere.focus("name")
+                    return false
+                elseif e.key == "c" then
+                    pencere.text_size(1)
+                elseif e.key == "d" then
+                    pencere.redraw()
+                    return false
+                end
+            end,
+        }
+        "##,
         ModuleLimits::default(),
     );
-    assert_eq!(update.closed, None, "{}", failed(&update));
+    page.module.render(SIZE, 0.0, false);
+    page.until(Duration::from_secs(20), |u| {
+        u.frame.is_some() || u.closed.is_some()
+    });
+    let mut key = |character: char| {
+        let before = page.seen.replies.len();
+        page.module.event(Event::Input(Input::Key {
+            key: Key::Character(character),
+            base: None,
+            mods: Mods::default(),
+        }));
+        until_seen(&mut page, Duration::from_secs(10), |seen| {
+            seen.replies.len() > before
+        });
+        page.seen.replies.last().expect("an answer").reply.clone()
+    };
+    let all = key('a');
+    assert!(all.redraw);
+    assert_eq!(all.editor.len(), 3, "{:?}", all.editor);
     assert_eq!(
-        words(&update.frame.expect("a page").root),
-        ["a,b,c,d,two/1,name,text,0.5,true,one nil 2,nil nil false true"]
+        all.fill,
+        [(Id::named("name"), pencere_view::Fill::text("two"))]
     );
+    assert_eq!(all.copy.as_deref(), Some("second"));
+    // The keyboard goes with a frame, whatever was returned.
+    let moved = key('b');
+    assert!(moved.redraw && moved.keyboard.is_some());
+    assert_eq!((&moved.copy, moved.editor.len()), (&None, 0));
+    let quiet = key('c');
+    assert!(!quiet.redraw);
+    assert_eq!(quiet.text_size, Some(1));
+    assert!(key('d').redraw);
+}
+
+/// A table returned from a handler is how a page once asked for things: it fails the page, and names the
+/// function to call. So does what only the person may ask for, asked as the page is drawn.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
+fn a_table_returned_and_an_ask_of_the_persons_in_a_render_fail_the_page_and_say_why() {
+    for (handle, render, why) in [
+        (
+            "return { link = 'https://example.com/' }",
+            "",
+            "ask with pencere.open(url)",
+        ),
+        (
+            "return { redraw = true, copy = 'x' }",
+            "",
+            "ask with pencere.copy(text)",
+        ),
+        ("return { redraw = true }", "", "a handler returns true"),
+        ("return 5", "", "a handler returns true"),
+        (
+            "",
+            "pencere.open('https://example.com/')",
+            "pencere.open is called in answer to something",
+        ),
+        (
+            "",
+            "pencere.copy('x')",
+            "pencere.copy is called in answer to something",
+        ),
+        (
+            "",
+            "pencere.redraw()",
+            "pencere.redraw is called in answer to something",
+        ),
+    ] {
+        let mut page = open_script(
+            &format!(
+                r##"return {{
+                    render = function() {render} return pencere.div() end,
+                    handle = function(e) if e.type == "key" then {handle} end end,
+                }}"##
+            ),
+            ModuleLimits::default(),
+        );
+        page.module.render(SIZE, 0.0, false);
+        page.module.event(Event::Input(Input::Key {
+            key: Key::Character('k'),
+            base: None,
+            mods: Mods::default(),
+        }));
+        let update = page.until(Duration::from_secs(20), |u| u.closed.is_some());
+        let said = failed(&update);
+        assert!(said.contains(why), "{handle}{render}: {said}");
+    }
+}
+
+/// What a page opens, as its reply has it: an address, by the person's choice for addresses.
+fn address(url: &str) -> pencere_view::Open {
+    pencere_view::Open {
+        target: pencere_view::OpenTarget::Url(url.into()),
+        outside: false,
+    }
 }
 
 /// A Lua string that says exactly `bytes`, whatever they are.
@@ -4131,11 +4231,15 @@ fn a_page_lends_copies_pastes_and_is_given_the_files_of_a_pane() {
                 elseif event.type == "delivering" then
                     last = table.concat({ "delivering", event.drag, tostring(event.pane) }, " ")
                 elseif event.type == "key" and event.key == "c" then
-                    return { copy = { text = "words", id = "list", cut = true, files = { { name = "a.txt", size = 3, type = "text/plain" }, { name = "dir", folder = true } } } }
+                    pencere.copy({ text = "words", id = "list", cut = true, files = { { name = "a.txt", size = 3, type = "text/plain" }, { name = "dir", folder = true } } })
+                    return false
                 elseif event.type == "key" and event.key == "v" then
-                    return { paste = { move = true } }
+                    pencere.paste_files({ move = true })
+                    return false
                 elseif event.type == "key" and event.key == "w" then
-                    return { paste = true, pick = true }
+                    pencere.paste_files()
+                    pencere.pick_files()
+                    return false
                 end
                 return true
             end,
@@ -4267,12 +4371,11 @@ fn a_page_lends_copies_pastes_and_is_given_the_files_of_a_pane() {
         page.seen.replies.last().expect("a reply").reply.panel,
         Some(pencere_view::Panel::Paste { moving: true })
     );
-    // One panel a reply: where one reply asks for two, the Save panel's comes first, then the paste's,
-    // then the Open panel's.
+    // One panel at a time: of two asked for in one answer, the last.
     told(key("w"), &mut page);
     assert_eq!(
         page.seen.replies.last().expect("a reply").reply.panel,
-        Some(pencere_view::Panel::Paste { moving: false })
+        Some(pencere_view::Panel::Pick { multiple: false })
     );
 }
 

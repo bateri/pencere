@@ -110,21 +110,21 @@ local function render()
 	return root
 end
 
-local function reply(extra)
-	extra = extra or {}
-	extra.redraw = true
-	extra.editor = { [CODE] = layers() }
-	return extra
+-- The layers as they are now, handed to the editor.
+local function mark()
+	pencere.tell_editor(CODE, layers())
+	return true
 end
 
 local function handle(event)
 	local kind = event.type
 	if kind == "editor_ready" and event.editor == CODE then
-		return { editor = { [CODE] = { { load = text } } } }
+		pencere.tell_editor(CODE, { { load = text } })
+		return false
 	elseif kind == "edit" and event.editor == CODE then
 		version = event.version
 		card, link = nil, nil
-		return reply()
+		return mark()
 	elseif kind == "hover" and event.kind == "dwell" then
 		local word = pencere.layout.editor_text(CODE, event.from, event.to)
 		local notes = #event.hits > 0 and ("warning: " .. event.hits[1].id) or "no diagnostics"
@@ -132,20 +132,20 @@ local function handle(event)
 			word, notes = "hint", event.id
 		end
 		card = { from = event.from, to = event.to, word = word, notes = notes }
-		return reply()
+		return mark()
 	elseif kind == "hover" and event.kind == "leave" then
 		card = nil
-		return reply()
+		return mark()
 	elseif kind == "target" and event.kind == "enter" then
 		link = { from = event.from, to = event.to }
-		return reply()
+		return mark()
 	elseif kind == "target" and event.kind == "leave" then
 		link = nil
-		return reply()
+		return mark()
 	elseif kind == "target" and event.kind == "press" then
 		local word = pencere.layout.editor_text(CODE, event.from, event.to)
 		status = (event.source == "widget" and "Pressed the hint " or "Go to the definition of ") .. tostring(event.id or word)
-		return reply()
+		return mark()
 	end
 	return nil
 end

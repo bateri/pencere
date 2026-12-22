@@ -1,7 +1,7 @@
 -- The view of files-lua: the picture its program attached, a place to drop files on, and the files
 -- received, each with a button that saves a copy of it. It is a page of the kit's page API at `lua`
--- 0.1: the person's files come as `files` events, each with a handle the page passes on to its
--- program and draws an image by, and the Open and the Save panels are asked for in a reply to a
+-- 0.2: the person's files come as `files` events, each with a handle the page passes on to its
+-- program and draws an image by, and the Open and the Save panels are asked for in answer to a
 -- press. The page never sees a file's bytes.
 
 local b = pencere
@@ -103,13 +103,15 @@ return {
 		elseif event.type == "release" then
 			local released = ui:release(b.layout, event)
 			if released == "choose" then
-				return { pick = { multiple = true } }
+				pencere.pick_files({ multiple = true })
+				return false
 			end
 			local handle = released and string.match(released, "^save (.+)$")
 			for _, entry in ipairs(received) do
 				if entry.handle == handle then
 					saving_for = entry
-					return { save = { name = entry.name, type = entry.type } }
+					pencere.save_file({ name = entry.name, type = entry.type })
+					return false
 				end
 			end
 		elseif event.type == "files_over" then

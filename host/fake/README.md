@@ -6,7 +6,7 @@ a pty and plays the host of the views that program opens, with the
 view, what is refused, which files of a bundle are missing, what the page is told,
 what ends it. The page is a script, not a web view, so a program can be tried, and the
 libraries tested, without a terminal that hosts pencere. It opens the two kinds of view the
-protocol has: a page (`web`) and a Lua script that a terminal draws itself (`lua`, at 0.1); it
+protocol has: a page (`web`) and a Lua script that a terminal draws itself (`lua`, at 0.2); it
 draws neither, and plays both the same way.
 
 ```sh

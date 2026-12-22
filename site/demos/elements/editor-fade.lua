@@ -24,10 +24,8 @@ end, {
 	on_event = function(event)
 		syntax:handle(event)
 		if event.type == "editor_ready" and event.editor == "code" then
-			return { editor = { code = { load = DOC } } }
+			pencere.tell_editor("code", { load = DOC })
+			return false
 		end
-	end,
-	reply = function(reply)
-		return syntax:reply(reply)
 	end,
 })

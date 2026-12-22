@@ -22,7 +22,7 @@ return {
 				return true
 			elseif event.key == "f2" then
 				note = "a key after"
-				return { redraw = true }
+				return true
 			end
 		end
 	end,

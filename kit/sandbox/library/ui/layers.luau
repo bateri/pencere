@@ -6,7 +6,7 @@
 --       actions = { { key = "save", title = "Save", primary = true }, { key = "drop", title = "Don't save", danger = true } } })
 --       -- answer { key, value }; key is nil where the person gave it up (escape, a click on the scrim)
 --   u:toasts("toasts", { items = S.toasts })                          -- close { key }
---   u:menu("tab-menu", { { key = "close", title = "Close", keys = "cmd+w" }, "-", ... }, { near = "tab/…" })  -- a reply
+--   u:menu("tab-menu", { { key = "close", title = "Close", keys = "cmd+w" }, "-", ... }, { near = "tab/…" })  -- asked of the host
 --   u:popover("hint", { anchor = "save", side = "below" }, body)      -- dismiss
 
 local core = require("./core")
@@ -440,10 +440,9 @@ local Toasts = core.component("toasts", {
 -- --- A menu of the host's ---------------------------------------------------------------------------------------
 
 -- The host's menu, at the element `options.near` (below its left edge), or at `options.at` (`{ x, y }`)
--- where `near` is not laid out (not drawn, or not yet): the reply that asks for it, to be returned from
--- `handle`, or nil where there is no place to open it at (`near` alone, and not laid out). `entries` are
--- `{ key, title, keys, enabled }` and `"-"` for a rule. What the person picks comes back as
--- `{ from = id, kind = "menu", entry = key }`, with
+-- where `near` is not laid out (not drawn, or not yet): true, or nil where there is no place to open it at
+-- (`near` alone, and not laid out). `entries` are `{ key, title, keys, enabled }` and `"-"` for a rule. What the
+-- person picks comes back as `{ from = id, kind = "menu", entry = key }`, with
 -- `editor = options.editor` where the menu is of an editor (`u:editor_menu`): the pick is of the menu the person
 -- was shown, which may not be the last the page asked for, so what it is of is told with the pick and not kept.
 function core.Ctx:menu(id, entries, options)
@@ -479,7 +478,8 @@ function core.Ctx:menu(id, entries, options)
 			}
 		end
 	end
-	return { redraw = true, menu = { at = at, entries = asked } }
+	pencere.menu({ at = at, entries = asked })
+	return true
 end
 
 -- --- A card by an element ----------------------------------------------------------------------------------------
@@ -649,17 +649,20 @@ local Popover = core.component("popover", {
 			return true, { kind = "dismiss" }
 		elseif kind == "hover" and set.leave then
 			if event.kind == "leave" then
-				state.leaving = pencere.time.now()
-				return { wake = state.leaving + (props.hide_delay or HIDE_DELAY) }
+				state.leaving = pencere.time.wake(props.hide_delay or HIDE_DELAY)
+				return false
 			end
 			-- Another word was rested on: the card is the page's to move to it.
-			state.leaving = nil
+			if state.leaving ~= nil then
+				state.leaving:cancel()
+				state.leaving = nil
+			end
 		end
 		return nil
 	end,
-	wake = function(u, id, props, state, event)
-		local leaving = state.leaving
-		if leaving == nil or event.now < leaving + (props.hide_delay or HIDE_DELAY) - 1e-6 then
+	wake = function(u, id, _, state)
+		-- Another part of the page may have asked for the wake that came.
+		if state.leaving == nil or state.leaving:active() then
 			return nil
 		end
 		state.leaving = nil

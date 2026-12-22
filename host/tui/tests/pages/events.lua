@@ -20,7 +20,8 @@ local function report()
 end
 
 local function menu_of(title, tag)
-	return { menu = { at = { x = 80, y = 54 }, entries = { { title = title, tag = tag } } } }
+	pencere.menu({ at = { x = 80, y = 54 }, entries = { { title = title, tag = tag } } })
+	return false
 end
 
 local function names(event)
@@ -49,20 +50,24 @@ return {
 			elseif event.key == "f7" then
 				return menu_of("Leave it", "leave")
 			elseif event.key == "f4" then
-				return { pick = { multiple = false } }
+				pencere.pick_files({ multiple = false })
+				return false
 			elseif event.key == "f5" then
-				return { save = { name = "out.txt" } }
+				pencere.save_file({ name = "out.txt" })
+				return false
 			end
 			say("key " .. event.key .. names(event))
 		elseif event.type == "move" then
-			return { cursor = over_hand(event) and "pointer" or "arrow" }
+			pencere.cursor(over_hand(event) and "pointer" or "arrow")
+			return false
 		elseif event.type == "press" then
 			say(over_hand(event) and "press hand" or "press away")
 		elseif event.type == "wheel" then
 			say("wheel")
 		elseif event.type == "menu" then
 			if string.sub(event.entry.tag, 1, 7) == "report:" then
-				return { copy = string.sub(event.entry.tag, 8) }
+				pencere.copy(string.sub(event.entry.tag, 8))
+				return false
 			end
 			say("picked " .. event.entry.tag)
 			return true

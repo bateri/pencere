@@ -10,7 +10,7 @@
 -- for as long as it is drawn: one that a render does not draw is forgotten, as a long list is.
 --
 -- What came of the person's doing is said in `handle`, never in `render`: `u:handle(event)` gives the
--- event to the component it is for and returns the reply, the actions that came of it (`{ from =
+-- event to the component it is for and returns whether to draw a frame, the actions that came of it (`{ from =
 -- id, kind = "press" }`: what the page does something about) and whether a component took it.
 --
 --   local u = ui.new()
@@ -19,16 +19,26 @@
 --       return u:finish(pencere.div():child(u:button("save", { title = "Save" })))
 --   end,
 --   handle = function(event)
---       local reply, actions, taken = u:handle(event)
+--       local frame, actions, taken = u:handle(event)
 --       for _, act in actions do ... end
---       return reply
+--       return frame
 --   end,
 
 local theme = require("./theme")
 local keys = require("@pencere/keys")
 
 local layout = pencere.layout
-local merge = pencere.merge
+
+-- What two handlers return as one: whether a frame is worth drawing (`true`), whether one took the event
+-- (`false`), or neither (nil).
+local function either(first, second)
+	if first == true or second == true then
+		return true
+	elseif first == nil then
+		return second
+	end
+	return first
+end
 
 local core = {}
 
@@ -138,7 +148,7 @@ end
 --   editor(u, id, props, state, event)                an event of the editor `props.editor`
 --   away(u, id, props, state, event, hit)             a button went down outside it, or into a field outside
 --                                                     it (`hit`: the field), and a popover closes
---   wake(u, id, props, state, event)                  the time a reply of it asked to be woken at has come
+--   wake(u, id, props, state, event)                  a time it asked to be woken at (`pencere.time.wake`) has come
 --   dismiss(u, id, props, state)                      escape came to it as the layer in front: what it says
 --                                                     of that (`{ kind = "dismiss" }` where it says nothing)
 --   action(u, id, props, state, action)               an action of a component inside it
@@ -148,7 +158,7 @@ end
 --   dragging(u, id, props, state, drag) -> shape      the pointer's shape while what is dragged is a part of it
 --                                                     (`drag`: `{ source, at, target }`, as `Ui:dragging` says)
 --
--- A handler answers `reply, action`: a reply of the kit's (`false` for "taken, no frame") and the
+-- A handler answers `frame, action`: whether a frame is worth drawing (`false` for "taken, no frame") and the
 -- action that came of it, or nil for "not mine", and the event goes on to the component around it.
 -- An action is `{ kind = ..., ... }`; `from` is the component's name unless it says another.
 function core.component(name, spec)
@@ -391,7 +401,7 @@ function Ctx:front_modal()
 	return self.top
 end
 
--- The element `id` is a field or an editor: the keyboard goes into it as text, and a reply sends it
+-- The element `id` is a field or an editor: the keyboard goes into it as text, and `u:focus` sends it
 -- there (`keyboard = { field = id }`). A component says so of its fields as it draws them; a page
 -- says it of its own that the context moves the keyboard to.
 function Ctx:field(id)
@@ -400,8 +410,8 @@ function Ctx:field(id)
 end
 
 -- The text the page wants in the field `name`, which the context sees to: where the host is not known
--- to hold it, the reply that fills it is asked of the next wake (`select`: what is selected in it, as
--- a reply's `fill` says it). A field is empty when it is made, and a person's typing is told back
+-- to hold it, it is filled at the next wake (`select`: what is selected in it, as `pencere.fill`
+-- takes it). A field is empty when it is made, and a person's typing is told back
 -- (`text`), so the page that keeps the text in a table need only say it every render.
 function Ctx:field_text(name, wanted, select)
 	if wanted == nil or self.held[name] == wanted then
@@ -416,7 +426,8 @@ function Ctx:field_text(name, wanted, select)
 		if self.held[name] ~= wanted then
 			return nil
 		end
-		return { fill = { [name] = { text = wanted, select = select } } }
+		pencere.fill(name, { text = wanted, select = select })
+		return nil
 	end)
 end
 
@@ -495,7 +506,7 @@ local ENTER_TRIES = 4
 
 
 -- Puts the keyboard on `id`: into it, where it is a field or an editor (`u:field`), else on it as
--- the page's. The reply that asks the host for it.
+-- the page's. True: the page is to be drawn with it there.
 function Ctx:focus(id, tries)
 	if id ~= nil and not self.fields[id] and self.fields[id .. "/field"] then
 		-- A component that is a field (an input) is named by its own name.
@@ -504,10 +515,11 @@ function Ctx:focus(id, tries)
 	if id == nil then
 		self.pointer.focus = nil
 		self.holder = "page"
-		return { redraw = true, keyboard = "page" }
+		pencere.focus(nil)
+		return true
 	end
 	if not self.fields[id] and layout.bounds(id) == nil and (tries or 0) < ENTER_TRIES then
-		-- Nothing of that name is laid out yet (a reply that opens a find bar and sends the keyboard
+		-- Nothing of that name is laid out yet (an answer that opens a find bar and sends the keyboard
 		-- into it): the keyboard goes there at the next frame, when the page has it.
 		pencere.time.after(0, function()
 			return self:focus(id, (tries or 0) + 1)
@@ -517,10 +529,12 @@ function Ctx:focus(id, tries)
 	self.pointer:focus_on(id)
 	if self.fields[id] then
 		self.holder = id
-		return { redraw = true, keyboard = { field = id } }
+		pencere.focus(id)
+		return true
 	end
 	self.holder = "page"
-	return { redraw = true, keyboard = "page" }
+	pencere.focus(nil)
+	return true
 end
 
 -- Whether `id` is inside the layer `layer`, as the page was last laid out.
@@ -550,7 +564,7 @@ function Ctx:_order()
 end
 
 -- Moves the keyboard to the next that takes it (the one before, `back`), round from the last to
--- the first. The reply, or nil where nothing takes it.
+-- the first. True, or nil where nothing takes it.
 function Ctx:_step(back)
 	local order = self:_order()
 	local count = #order
@@ -624,10 +638,8 @@ function Ctx:_leave(saved)
 	end
 	self.pointer.focus = saved.focus
 	self.holder = saved.keyboard
-	if saved.keyboard ~= "page" then
-		return { redraw = true, keyboard = { field = saved.keyboard } }
-	end
-	return { redraw = true, keyboard = "page" }
+	pencere.focus(if saved.keyboard ~= "page" then saved.keyboard else nil)
+	return true
 end
 
 -- --- The render -------------------------------------------------------------------------------------
@@ -679,8 +691,8 @@ function Ctx:finish(root)
 			last_modal = layer
 		end
 	end
-	-- A render has no reply: the keyboard is moved by the kit's timer, at the next wake (the
-	-- frame after this one), with what it returns.
+	-- A render asks for nothing: the keyboard is moved by the kit's timer, at the next wake (the
+	-- frame after this one).
 	for id in opened do
 		if self.open[id] == nil then
 			self.saved[id] = { focus = self.pointer.focus, keyboard = self.holder }
@@ -725,9 +737,9 @@ end
 
 -- --- Events ----------------------------------------------------------------------------------------
 
--- What one event came to: the reply, the actions for the page, whether a component took it.
+-- What one event came to: whether to draw, the actions for the page, whether a component took it.
 local function outcome()
-	return { reply = nil, actions = {}, taken = false }
+	return { frame = nil, actions = {}, taken = false }
 end
 
 local function call(u, mount, handler, ...)
@@ -742,10 +754,10 @@ end
 -- none; the event is taken.
 function Ctx:_give_up(out, mount)
 	out.taken = true
-	out.reply = merge(out.reply, true)
+	out.frame = either(out.frame, true)
 	if mount.spec.dismiss then
-		local reply, action = call(self, mount, "dismiss")
-		out.reply = merge(out.reply, reply)
+		local frame, action = call(self, mount, "dismiss")
+		out.frame = either(out.frame, frame)
 		self:_emit(out, mount, action)
 	else
 		self:_emit(out, mount, { kind = "dismiss" })
@@ -768,9 +780,9 @@ function Ctx:_emit(out, mount, action)
 		if parent == nil then
 			break
 		end
-		local reply, instead = call(self, parent, "action", action)
-		if reply ~= nil then
-			out.reply = merge(out.reply, reply)
+		local frame, instead = call(self, parent, "action", action)
+		if frame ~= nil then
+			out.frame = either(out.frame, frame)
 			if instead == nil then
 				return
 			end
@@ -787,9 +799,9 @@ end
 function Ctx:_bubble(out, mount, handler, ...)
 	local at = mount
 	while at do
-		local reply, action = call(self, at, handler, ...)
-		if reply ~= nil then
-			out.reply = merge(out.reply, reply)
+		local frame, action = call(self, at, handler, ...)
+		if frame ~= nil then
+			out.frame = either(out.frame, frame)
 			out.taken = true
 			self:_emit(out, at, action)
 			return true
@@ -805,11 +817,11 @@ function Ctx:_tell(out, name, handler, ...)
 	if mount == nil then
 		return false
 	end
-	local reply, action = call(self, mount, handler, part, key, ...)
-	if reply == nil then
+	local frame, action = call(self, mount, handler, part, key, ...)
+	if frame == nil then
 		return false
 	end
-	out.reply = merge(out.reply, reply)
+	out.frame = either(out.frame, frame)
 	out.taken = true
 	self:_emit(out, mount, action)
 	return true
@@ -840,20 +852,20 @@ function Ctx:_cursor()
 	return nil
 end
 
--- Every reply to the pointer says its shape, and one that says none is the arrow: the shape a
+-- Every answer to the pointer says its shape, and one that says none is the arrow: the shape a
 -- component asks for is said at each input of the pointer over it, not only when it changes. Where
 -- none asks, the arrow is said once, as the pointer leaves the one that did (what the page says
 -- of its own is the page's). `self.cursor` is the shape a component asks for now, nil where none.
 function Ctx:_pointer_shape(out)
 	local shape = self:_cursor()
 	if shape ~= nil or shape ~= self.cursor then
-		out.reply = merge(out.reply, { cursor = shape or "arrow" })
+		pencere.cursor(shape or "arrow")
 	end
 	self.cursor = shape
 end
 
 -- The inputs of the pointer besides a move, a leave, a press and a release (which say the shape
--- where they are handled): their reply is the pointer's too.
+-- where they are handled): their answer is the pointer's too.
 local OTHER_POINTER_INPUTS = {
 	wheel = true,
 	extra_press = true,
@@ -915,7 +927,7 @@ function core.scrollbar_check(props, what)
 	return nil
 end
 
--- Gives the event to the component it is for: the reply, the actions that came of it for the page,
+-- Gives the event to the component it is for: whether to draw a frame, the actions that came of it for the page,
 -- and whether a component took it (an event no component took is the page's to do something with).
 function Ctx:handle(event)
 	local out = outcome()
@@ -926,18 +938,18 @@ function Ctx:handle(event)
 	if kind == "mods" then
 		-- A modifier went down or up with no other key: a drag that shows what it does with alt held shows it.
 		if self.pointer:dragging() ~= nil then
-			out.reply = merge(out.reply, true)
+			out.frame = either(out.frame, true)
 		end
 	elseif kind == "move" or kind == "leave" then
 		local at = kind == "move" and { x = event.x, y = event.y } or nil
 		self.at = at
 		if self.pointer:point(layout, at) then
-			out.reply = merge(out.reply, true)
+			out.frame = either(out.frame, true)
 			local mount, part, key = self:_owner(self.pointer.hover)
 			if mount then
-				local reply, action = call(self, mount, "hover", part, key)
-				if reply ~= nil then
-					out.reply = merge(out.reply, reply)
+				local frame, action = call(self, mount, "hover", part, key)
+				if frame ~= nil then
+					out.frame = either(out.frame, frame)
 					self:_emit(out, mount, action)
 				end
 			end
@@ -946,13 +958,13 @@ function Ctx:handle(event)
 		if capture and at then
 			local mount = self.mounts[capture.mount]
 			if mount then
-				local reply, action = call(self, mount, "drag", capture.part, capture.key, {
+				local frame, action = call(self, mount, "drag", capture.part, capture.key, {
 					x = at.x,
 					y = at.y,
 					dx = at.x - capture.from.x,
 					dy = at.y - capture.from.y,
 				})
-				out.reply = merge(out.reply, reply)
+				out.frame = either(out.frame, frame)
 				out.taken = true
 				self:_emit(out, mount, action)
 			end
@@ -968,7 +980,7 @@ function Ctx:handle(event)
 		end
 		local at = { x = event.x, y = event.y }
 		local hit = self.pointer:press(layout, at)
-		out.reply = merge(out.reply, true)
+		out.frame = either(out.frame, true)
 		self.held_drag = nil
 		local held = self.pointer.drag
 		if held ~= nil then
@@ -980,18 +992,18 @@ function Ctx:handle(event)
 		-- A component that a press outside it closes (a popover) is told of it.
 		for _, away in self.mounts do
 			if away.spec.away and not (hit ~= nil and inside(hit, away.id)) then
-				local reply, action = call(self, away, "away", event, hit)
-				if reply ~= nil then
-					out.reply = merge(out.reply, reply)
+				local frame, action = call(self, away, "away", event, hit)
+				if frame ~= nil then
+					out.frame = either(out.frame, frame)
 					self:_emit(out, away, action)
 				end
 			end
 		end
 		local mount, part, key = self:_owner(hit)
 		if mount then
-			local reply, action, grip = call(self, mount, "press", part, key, event)
-			if reply ~= nil then
-				out.reply = merge(out.reply, reply)
+			local frame, action, grip = call(self, mount, "press", part, key, event)
+			if frame ~= nil then
+				out.frame = either(out.frame, frame)
 				out.taken = true
 				self:_emit(out, mount, action)
 				if event.button == "left" and grip and mount.spec.drag then
@@ -1007,26 +1019,26 @@ function Ctx:handle(event)
 		if capture then
 			local mount = self.mounts[capture.mount]
 			if mount then
-				local reply, action = call(self, mount, "release", capture.part, capture.key, {
+				local frame, action = call(self, mount, "release", capture.part, capture.key, {
 					x = at.x,
 					y = at.y,
 					dx = at.x - capture.from.x,
 					dy = at.y - capture.from.y,
 				})
-				out.reply = merge(out.reply, reply)
+				out.frame = either(out.frame, frame)
 				out.taken = true
 				self:_emit(out, mount, action)
 			end
 		end
 		local clicked = self.pointer:release(layout, at)
-		out.reply = merge(out.reply, true)
+		out.frame = either(out.frame, true)
 		local dropped = self.pointer:take_drop()
 		if dropped then
 			local mount = self:_owner(dropped.source)
 			if mount then
-				local reply, action = call(self, mount, "drop", dropped, event)
-				if reply ~= nil then
-					out.reply = merge(out.reply, reply)
+				local frame, action = call(self, mount, "drop", dropped, event)
+				if frame ~= nil then
+					out.frame = either(out.frame, frame)
 					out.taken = true
 					self:_emit(out, mount, action)
 				end
@@ -1039,8 +1051,8 @@ function Ctx:handle(event)
 		self.keyed = true
 		if event.key == "escape" and self.pointer:cancel_drag() then
 			out.taken = true
-			out.reply = merge(out.reply, true)
-			return out.reply, out.actions, out.taken
+			out.frame = either(out.frame, true)
+			return out.frame, out.actions, out.taken
 		end
 		local mount, part, key = self:_owner(self:target())
 		if mount == nil and self.top then
@@ -1048,9 +1060,9 @@ function Ctx:handle(event)
 		end
 		local taken = false
 		if mount then
-			local reply, action = call(self, mount, "key", event, part, key)
-			if reply ~= nil then
-				out.reply = merge(out.reply, reply)
+			local frame, action = call(self, mount, "key", event, part, key)
+			if frame ~= nil then
+				out.frame = either(out.frame, frame)
 				out.taken = true
 				self:_emit(out, mount, action)
 				taken = true
@@ -1063,18 +1075,18 @@ function Ctx:handle(event)
 			local mods = event.mods or {}
 			local plain = not (mods.command or mods.control or mods.alt)
 			if event.key == "tab" and plain then
-				local reply = self:_step(mods.shift)
-				if reply then
-					out.reply = merge(out.reply, reply)
+				local frame = self:_step(mods.shift)
+				if frame then
+					out.frame = either(out.frame, frame)
 					out.taken = true
 				end
 			elseif event.key == "escape" and self.front and self.mounts[self.front] then
 				local front = self.mounts[self.front]
 				out.taken = true
-				out.reply = merge(out.reply, true)
+				out.frame = either(out.frame, true)
 				if front.spec.dismiss then
-					local reply, action = call(self, front, "dismiss")
-					out.reply = merge(out.reply, reply)
+					local frame, action = call(self, front, "dismiss")
+					out.frame = either(out.frame, frame)
 					self:_emit(out, front, action)
 				else
 					self:_emit(out, front, { kind = "dismiss" })
@@ -1084,9 +1096,9 @@ function Ctx:handle(event)
 	elseif kind == "wake" then
 		for _, mount in self.mounts do
 			if mount.spec.wake then
-				local reply, action = call(self, mount, "wake", event)
-				if reply ~= nil then
-					out.reply = merge(out.reply, reply)
+				local frame, action = call(self, mount, "wake", event)
+				if frame ~= nil then
+					out.frame = either(out.frame, frame)
 					self:_emit(out, mount, action)
 				end
 			end
@@ -1104,9 +1116,9 @@ function Ctx:handle(event)
 			-- a press outside it closes is told of it too, where the field is not inside it.
 			for _, away in self.mounts do
 				if away.spec.away and not inside(event.field, away.id) then
-					local reply, action = call(self, away, "away", event, event.field)
-					if reply ~= nil then
-						out.reply = merge(out.reply, reply)
+					local frame, action = call(self, away, "away", event, event.field)
+					if frame ~= nil then
+						out.frame = either(out.frame, frame)
 						self:_emit(out, away, action)
 					end
 				end
@@ -1114,7 +1126,7 @@ function Ctx:handle(event)
 		else
 			self.holder = "page"
 		end
-		out.reply = merge(out.reply, true)
+		out.frame = either(out.frame, true)
 	elseif kind == "command" and event.target ~= nil then
 		-- A command done on one element (the row an agent or a screen reader chose "Delete" of): the page
 		-- is told the command and which element it is done on, and the part of a component the element is
@@ -1129,7 +1141,7 @@ function Ctx:handle(event)
 			end
 		else
 			out.taken = true
-			out.reply = merge(out.reply, true)
+			out.frame = either(out.frame, true)
 			table.insert(out.actions, { from = "commands", kind = "command", id = event.id, target = event.target, key = key })
 		end
 	elseif kind == "command" and event.id == core.DISMISS then
@@ -1142,7 +1154,7 @@ function Ctx:handle(event)
 	elseif kind == "command" then
 		if not self:_tell(out, event.id, "command", event) and self.commands[event.id] then
 			out.taken = true
-			out.reply = merge(out.reply, true)
+			out.frame = either(out.frame, true)
 			table.insert(out.actions, { from = "commands", kind = "command", id = event.id })
 		end
 	elseif kind == "reveal" then
@@ -1151,10 +1163,10 @@ function Ctx:handle(event)
 		-- moves its cursor there (`reveal`), and the page is told what came of it.
 		local mount, part, key = self:_owner(event.target)
 		if mount then
-			local reply, action = call(self, mount, "reveal", part, key, event)
-			if reply ~= nil then
+			local frame, action = call(self, mount, "reveal", part, key, event)
+			if frame ~= nil then
 				out.taken = true
-				out.reply = merge(out.reply, reply)
+				out.frame = either(out.frame, frame)
 				self:_emit(out, mount, action)
 			end
 		end
@@ -1164,24 +1176,24 @@ function Ctx:handle(event)
 		local made = event.entry and event.entry.ui
 		if made ~= nil and made.key ~= nil then
 			out.taken = true
-			out.reply = merge(out.reply, true)
+			out.frame = either(out.frame, true)
 			table.insert(out.actions, { from = made.menu, kind = "menu", entry = made.key, editor = made.editor })
 		end
 	elseif kind == "scrolled" then
 		for _, box in event.boxes do
 			local mount, part, key = self:_owner(box.id)
 			if mount then
-				local reply, action = call(self, mount, "scrolled", part, key, box)
-				out.reply = merge(out.reply, reply)
+				local frame, action = call(self, mount, "scrolled", part, key, box)
+				out.frame = either(out.frame, frame)
 				self:_emit(out, mount, action)
 			end
 		end
 	elseif EDITOR_EVENTS[kind] then
 		for _, mount in self.mounts do
 			if mount.props.editor == event.editor and mount.spec.editor then
-				local reply, action = call(self, mount, "editor", event)
-				if reply ~= nil then
-					out.reply = merge(out.reply, reply)
+				local frame, action = call(self, mount, "editor", event)
+				if frame ~= nil then
+					out.frame = either(out.frame, frame)
 					out.taken = true
 					self:_emit(out, mount, action)
 				end
@@ -1194,9 +1206,9 @@ function Ctx:handle(event)
 		for _, name in layout.ids_at({ x = event.x, y = event.y }) do
 			local mount, part, key = self:_owner(name)
 			if mount then
-				local reply, action = call(self, mount, "wheel", event, part, key)
-				if reply ~= nil then
-					out.reply = merge(out.reply, reply)
+				local frame, action = call(self, mount, "wheel", event, part, key)
+				if frame ~= nil then
+					out.frame = either(out.frame, frame)
 					out.taken = true
 					self:_emit(out, mount, action)
 					break
@@ -1207,20 +1219,19 @@ function Ctx:handle(event)
 	elseif OTHER_POINTER_INPUTS[kind] then
 		self:_pointer_shape(out)
 	end
-	return out.reply, out.actions, out.taken
+	return out.frame, out.actions, out.taken
 end
 
 -- What an edge that the pointer drags says as it reaches a limit of its size (`at_limit`: the pointer asks
 -- for the limit or for what is past it): the vibration `haptic` names (a ready pattern's name or a pattern; a
 -- "tick" where the component's page says nothing, none where it says `false`), the once it gets there, and
 -- none while it stays or goes on past the limit; it vibrates again as it leaves and reaches the limit again.
--- `held` is what the last move of the drag returned (nil at its first); it returns the new one and the
--- reply, or nil.
+-- `held` is what the last move of the drag returned (nil at its first); it returns the new one.
 function core.limit_touch(held, at_limit, haptic)
 	if at_limit and not held and haptic ~= false then
-		return true, { haptic = haptic or "tick" }
+		pencere.haptic(haptic or "tick")
 	end
-	return at_limit, nil
+	return at_limit
 end
 
 -- Why the `haptic` of `what` (a component, in words) is none of the vibrations, or nil.

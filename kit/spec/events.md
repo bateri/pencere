@@ -68,11 +68,11 @@
     - `"pick"` in the Open panel the page asked for, with none when the person turned it away;
     - `"pane"` from another pane of the application, dragged or pasted (`pencere.has("element.carry_lends")`): `move` says whether the person moves them, and a file that was lent has `path`, `mark` and `token`;
   - `move`: of `"pane"` and of a paste that follows a cut, true when the person moves the files, not copies them. Whether it can be done is the program's to say, by its proof ([§8.13](../../spec/draft/pencere.md)): the page passes it on;
-  - `files`: each `{ handle =, name =, size =, type =, path =, mark =, token =, kind = }` ([Replies](replies.md)); `mark` and `token` only of a file another pane lent, which the page passes on to its program with the `path`;
+  - `files`: each `{ handle =, name =, size =, type =, path =, mark =, token =, kind = }` ([What a page asks](asks.md#the-files-the-person-gives)); `mark` and `token` only of a file another pane lent, which the page passes on to its program with the `path`;
   - `paths`: those the files have.
 - `files_over`: `x`, `y`, `count`. Files dragged from outside the page are over it, for showing where they would go.
 - `files_left` (no field): they went from it without being dropped.
-- `link_dropped`: `x`, `y`, `url`. The person dropped an address on the page, from another application or from the terminal. It is an `http` or `https` link. The page opens it (in a browser of its own, or by asking the host to) or leaves it. A kit that has `pencere.has("event.link_dropped")` tells it.
+- `link_dropped`: `x`, `y`, `url`. The person dropped an address on the page, from another application or from the terminal. It is an `http` or `https` link. The page opens it (in a browser of its own, or with `pencere.open`) or leaves it. A kit that has `pencere.has("event.link_dropped")` tells it.
 - `carried`: the system's drag is over.
   - `id`: the element whose `carry` the system dragged out of the view;
   - `done`: it was let go where something took it.
@@ -121,7 +121,7 @@
 
 ### The clock and the terminal
 
-- `wake`: `now`. The time the page asked to be woken at (a reply's `wake`, [Replies](replies.md)) has come. It is in seconds on `render`'s clock. It is told only to a page that asked, after the timers that were due ran ([Layout and scrolling](layout.md)).
+- `wake`: `now`. The time the page asked to be woken at (`pencere.time.wake`, [What a page asks](asks.md#being-woken)) has come. It is in seconds on `render`'s clock. It is told only to a page that asked, after the timers that were due ran ([Layout and scrolling](layout.md)).
 - `terminal_look` (no field): what `pencere.terminal_look()` says is not what it was. The person changed a setting of the host's terminal that is its cursor's or its selection's.
   - It is told once for each change, and not for what was the same.
   - The page reads it again and answers as it answers any event. A page that takes it for its editors answers `true`: the editor's options are asked again.
@@ -232,53 +232,81 @@ An answer that comes late is written with the `version` the event carries. The e
 
 The page reads the word at its own caret by the same rule (`pencere.layout.word_at`), so that a command that does what the pointer's rest does (Show Hover) answers as the rest does.
 
-## What a reply may ask
+## Answering an event
 
-What `handle`, `message` and `room` return is the page's reply, and so is what the `done`, `progress`, `on_value` and `on_error` of a request return ([What a call is given](program.md#what-a-call-is-given)). A reply is one of:
+What `handle`, `message` and `room` return says one thing: whether a frame is worth drawing. So does what the functions given to a timer, a call or a subscription return (`done`, `progress`, `on_value` and `on_error`: [What a call is given](program.md#what-a-call-is-given)).
 
-- `nil` (nothing changed);
-- `true` or `false` (a frame is worth drawing or not: the same as `{ redraw = true }` and `{ redraw = false }`);
-- a table.
+- `true`: something the page shows changed, draw it;
+- `false` or nothing: nothing to draw.
 
-Anything else (a number, a string, an id) is a mistake of the script. Where it is the whole reply, the page ends with `a reply is nothing, true, false or a table`; where the page says something else in the same turn (a call it sent, a wake), it is dropped without a word: a page returns neither. A handler does not return what a call gave it as it is: [What a Ui keeps](layout.md#what-a-ui-keeps) says what each call of `Ui` gives.
+A part of the page that is not the one that returns says the same with `pencere.redraw()`: a frame is drawn where either says so.
 
-A table may have `redraw` and `close`, and the members below:
+Anything else (a number, an id, a table) is a mistake of the script and ends the page: `a handler returns true (draw a frame), false or nothing, not a number`. A handler does not return what a call gave it as it is: [What a Ui keeps](layout.md#what-a-ui-keeps) says what each call of `Ui` gives.
 
-- `redraw`: `true` where a frame is worth drawing, as a reply of `true` says; `false` or left out where it is not;
-- `close`: `true` where the page asks to be closed; `false` or left out where it does not.
+What a page wants of the host it asks for by calling a function, in the handler or in whatever the handler calls:
 
-Both are read as truth: any value but `false` and `nil` is `true`.
+```lua
+handle = function(event)
+	if event.type == "press" and hit(event) == "copy" then
+		pencere.copy(address)
+		pencere.haptic("tick")
+		copied = true
+		return true
+	end
+end
+```
+
+| function                                                                       | what it asks                                                                                                |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `pencere.open(target, options)`                                                | An address, a file or a folder to open ([What a page asks](asks.md#opening-an-address-a-file-or-a-folder)). |
+| `pencere.copy(what)`                                                           | Text, or files, for the pasteboard ([Copy](#copy)).                                                         |
+| `pencere.redraw()`                                                             | A frame, as `true` does where it is returned.                                                               |
+| `pencere.close()`                                                              | The page is done: the view closes.                                                                          |
+| `pencere.focus(name)`                                                          | The keyboard into a field, an editor or a browser, or back to the page ([Keyboard](#keyboard)).             |
+| `pencere.fill(field, what)`                                                    | What a field is to hold, and what is selected in it ([Fill](#fill)).                                        |
+| `pencere.cursor(shape)`                                                        | The pointer's shape ([Cursor](#cursor)).                                                                    |
+| `pencere.menu(menu)`                                                           | A menu of the host's ([Menu](#menu)).                                                                       |
+| `pencere.pick_files(options)`, `pencere.save_file(what)`                       | The Open panel and the Save panel ([Panels and menus](asks.md#panels-and-menus)).                           |
+| `pencere.paste_files(options)`                                                 | The files the person last copied ([Panels and menus](asks.md#panels-and-menus)).                            |
+| `pencere.time.wake(seconds)`, `pencere.time.after(seconds, fn)` and the others | To be woken at a time ([Being woken](asks.md#being-woken), [Timers](layout.md#timers)).                     |
+| `pencere.text_size(points)`                                                    | How many points larger than the host's own text the view is drawn ([Text size](asks.md#text-size)).         |
+| `pencere.haptic(what)`                                                         | The trackpad's vibration, or with `false` the end of the one playing ([Haptics](haptics.md)).               |
+| `pencere.sound(what)`                                                          | A sound, or a list of them, or with `false` the end of every sound the view plays ([Sounds](sounds.md)).    |
+| `pencere.tell_editor(name, ask)`                                               | Something of an editor ([What the page asks of its editors](#what-the-page-asks-of-its-editors)).           |
+| `pencere.tell_browser(name, ask)`                                              | Something of a browser ([What the page asks of its browsers](#what-the-page-asks-of-its-browsers)).         |
+
+None of them gives anything back but the timers. What is asked goes out as one with the answer, once the handler is done: [What a page asks](asks.md#when-what-is-asked-goes-out) says how, and what becomes of what is asked where there is no answer to go with. A call that is given what it does not take fails at the line that made it.
 
 ### Copy
 
-`copy`: text for the pasteboard.
+`pencere.copy(text)` puts text on the pasteboard.
 
-`copy` may also be a table, `{ text =, files =, id =, cut = }` (`pencere.has("reply.copy_files")`): `files` are what the page copies, by name and never by path (`{ { name =, size =, type =, folder = } }`, as `carry` says them, at most 64), `id` is what it calls them (the `carry` of the `delivering` and `lending` that ask for a file of them) and `cut` says they are cut: pasted where the application moves them, they are moved. The host keeps what the page said, as it keeps a drag's, until the person copies something else or the view ends. Files are put on the pasteboard only in the answers below that are the person's.
+It may also be given a table, `{ text =, files =, id =, cut = }` (`pencere.has("copy.files")`): `files` are what the page copies, by name and never by path (`{ { name =, size =, type =, folder = } }`, as `carry` says them, at most 64), `id` is what it calls them (the `carry` of the `delivering` and `lending` that ask for a file of them) and `cut` says they are cut: pasted where the application moves them, they are moved. The host keeps what the page said, as it keeps a drag's, until the person copies something else or the view ends. Files are put on the pasteboard only in the answers below that are the person's.
 
 A host that keeps programs from its pasteboard (a terminal's `osc52 = "off"`) is told whether the person asked for it. It writes it only if they did.
 
-The person asked for it in a reply to:
+The person asked for it where it is asked in answer to:
 
 - a press or its release;
 - a pick in a menu;
 - a command the host's list asked for;
 - of the keys, only the system's copy and cut, ⌘C and ⌘X. So also a command a key did: a page's command bound to ⌘C is the person's, one bound to any other key is not.
 
-A reply to another key, to a message of the program, to a wake or to the room is not one, whatever the page made the key do.
+An answer to another key, to a message of the program, to a wake or to the room is not one, whatever the page made the key do.
 
 ### Cursor
 
-`cursor`: `"arrow"`, `"pointer"`, `"text"`, `"resize_horizontal"`, `"resize_vertical"`, `"not_allowed"`, `"grab"`, `"grabbing"` or `"crosshair"`.
+`pencere.cursor(shape)` is the pointer's shape: `"arrow"`, `"pointer"`, `"text"`, `"resize_horizontal"`, `"resize_vertical"`, `"not_allowed"`, `"grab"`, `"grabbing"` or `"crosshair"`.
 
-Every reply to an input of the pointer says it. One that says none, `nil` too, is the arrow. No shape is kept from an earlier reply. So a page that asks for one says it again at each move, press, release and turn of the wheel over what it is for.
+It is asked in answer to every input of the pointer. Where a page asks for none, the pointer is the arrow: no shape is kept from an earlier answer. So a page that wants one asks for it again at each move, press, release and turn of the wheel over what it is for.
 
 ### Keyboard
 
-`keyboard`: `"page"` or `{ field = name }`.
+`pencere.focus(name)` sends the keyboard to the field, the editor or the browser of that name, and `pencere.focus()` back to the page. The page is drawn again, since what has the keyboard is shown to have it.
 
 ### Fill
 
-`fill`: `{ [name] = text }`, or `{ [name] = { text =, select = } }`. It says what fields are to hold from now on, and what is selected in them.
+`pencere.fill(field, text)`, or `pencere.fill(field, { text =, select = })`, says what a field is to hold from now on, and what is selected in it.
 
 - `select` is `{ from =, to = }`, bytes from 1 ([Counting](counting.md)), in either order.
   - Past the end is the end.
@@ -286,48 +314,36 @@ Every reply to an input of the pointer says it. One that says none, `nil` too, i
   - `true` is all of it.
 - A field given no `text` keeps what it holds.
 - A field given no `select` has its caret where its system puts it after a text, at the end.
-- A name that is not a field of the page is passed over ([Replies](replies.md)).
+- A name that is not a field of the page is passed over ([What a page asks](asks.md#fill-and-keyboard)).
 
-[^mistake]: A reply cannot be told of a mistake.
+[^mistake]: The field is filled once the handler is over, when no line of the script is there to be told of a mistake.
 
 ### Menu
 
-`menu = { at = { x =, y = }, entries = { { title =, keys =, enabled = }, "-", { enabled =, paste = editor } } }`.
+`pencere.menu({ at = { x =, y = }, entries = { { title =, keys =, enabled = }, "-", { enabled =, paste = editor } } })` shows a menu of the host's at a place of the page.
 
 - An entry's `keys` are written as a command's, `"ctrl+w"` or `"f2"`, and shown at the end of its line.
 - The line of a `paste` has no keys, and what is written there is not read: no key picks it.
 - An entry has a `title` (a string, whatever else the page puts in its table: a `key` of its own is the page's and is not read as keys).
 - The one string an entry may be is `"-"`, a line between entries.
 - A menu without `entries` is an error.
-- An entry with `paste` is one the host performs itself when it is picked ([Replies](replies.md)).
-- The table of an entry is told back with its pick, so a function or a field the page put in it is there when it is picked (`menu`, [Replies](replies.md)).
+- An entry with `paste` is one the host performs itself when it is picked ([What a page asks](asks.md#a-paste-line-is-on-only-in-the-menu-a-context-press-opened)).
+- The table of an entry is told back with its pick, so a function or a field the page put in it is there when it is picked (the event `menu`, above).
 
-### Link, wake and text size
-
-- `link`: an address to open in the person's browser ([Replies](replies.md)).
-- `wake`: in how many seconds to wake the page ([Replies](replies.md)).
-- `text_size`: how many points larger than the host's own text the view is drawn ([Replies](replies.md)).
-
-### Haptic
-
-`haptic`: `"tick"`, `{ name =, intensity = }`, `{ events = { … } }` or `false`: the trackpad's vibration, or the end of the one playing ([Haptics](haptics.md)).
-
-### Sound
-
-`sound`: `"success"`, `{ name =, volume =, pitch = }`, `{ file =, volume =, pitch = }`, a list of these or `false`: the sounds to play, or the end of every sound the view plays ([Sounds](sounds.md)).
+A menu is shown only in answer to something the person did ([What a page asks](asks.md#a-menu-is-shown-by-the-same-rule)).
 
 ### What the page asks of its browsers
 
-`browser = { [name] = ask, or { ask, ... } }` is what the page asks of its browsers.
+`pencere.tell_browser(name, ask)` asks something of the browser of that name. `ask` is one ask, or a list of them that are done in order.
 
 - An ask is `{ go = address }`, `{ zoom = size }`, or `{ command = "back" | "forward" | "reload" | "stop" | "find" | "find_next" | "find_previous" | "stop_finding" | "devtools" | "clear_cache" | "clear_site_data" | "proceed", ... }` ([Browser](browser.md)).
-- There are at most 64 asks in a reply, and a page that asks more fails.
+- There are at most 64 asks in an answer, and a page that asks more fails.
 - The address is held to its rule, a zoom to its range, a pattern to a search's.
 - An ask the kit does not know is refused, and a browser the host has not made is passed over.
 
 ### What the page asks of its editors
 
-`editor = { [name] = ask, or { ask, ... } }` is what the page asks of its editors. Each ask is one of:
+`pencere.tell_editor(name, ask)` asks something of the editor of that name. `ask` is one ask, or a list of them that are done in order. Each is one of:
 
 - `{ load = text, more = true }`: a piece of the document.
   - The first is in place of the whole text. Each after it (`more` said before) is on its end.
@@ -348,11 +364,11 @@ Every reply to an input of the pointer says it. One that says none, `nil` too, i
 
 ### A pick is of the menu that was shown
 
-A host shows one menu at a time. A menu a reply asks for while another is up is not shown, and the page is not told.
+A host shows one menu at a time. A menu asked for while another is up is not shown, and the page is not told.
 
 So that a pick is never read against a menu the person did not see:
 
-- the kit gives each menu a reply asks for a number (`serial`, not the page's to choose), and keeps the tables of its entries for the last sixteen;
+- the kit gives each menu a page asks for a number (`serial`, not the page's to choose), and keeps the tables of its entries for the last sixteen;
 - the host hands the number of the menu it showed back with the pick (`pencere:view` `menu-pick`: the `serial` and the `index`);
 - the page is told the pick with that menu's `entry`, the table the page wrote for the line, with its fields and functions.
 
@@ -371,7 +387,7 @@ A page does not map `index` to its entries itself: `entry` is the entry.
 
 The press is then told the page as any (`press` with its `button`), with the `place` it has: `{ editor, at, inside, version }`. `inside` says the place was in a selection or at a caret before the press moved the caret, and `version` is the editor's after.
 
-The page opens its menu from that `press` (`menu` in its reply, at the press's `x` and `y`). It asks `copy`, `cut` and its other commands of the editor when the entry is picked. Those carry no version. An ask that does takes the editor's current one (`pencere.layout.editor_version`), not the press's.
+The page opens its menu from that `press` (`pencere.menu`, at the press's `x` and `y`). It asks `copy`, `cut` and its other commands of the editor when the entry is picked. Those carry no version. An ask that does takes the editor's current one (`pencere.layout.editor_version`), not the press's.
 
 A second press of the quick run opens the menu as the first does. No `events` word is needed: the gesture is the page's asking.
 

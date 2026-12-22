@@ -99,6 +99,7 @@ mod here;
 mod host;
 mod link;
 mod log;
+mod opening;
 mod payload;
 #[allow(unsafe_code)]
 mod pipes;

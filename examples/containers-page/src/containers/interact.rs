@@ -409,7 +409,7 @@ impl Containers {
         if id == SEARCH {
             return Reply {
                 keyboard: Some(Keyboard::Field(FIELD)),
-                ..self.reply(false)
+                ..self.reply(true)
             };
         }
         let Some(row) = self.row_of(id) else {
@@ -525,7 +525,7 @@ impl Containers {
             },
             Key::Tab | Key::Character('/') => Reply {
                 keyboard: Some(Keyboard::Field(FIELD)),
-                ..self.reply(false)
+                ..self.reply(true)
             },
             Key::Enter => self.fold_key(&rows, at, None),
             Key::Right => self.fold_key(&rows, at, Some(false)),

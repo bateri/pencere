@@ -51,7 +51,7 @@ These builders say a thing is so or not:
 
 Called with nothing, one turns it on. Otherwise it is what it is given: `false` and `nil` are off, so that `:selected(row.chosen)` with nothing in the field is not selected.
 
-`focused` says where the keyboard is for the commands ([Commands](commands.md)); unlike `autofocus`, it does not give a field the keyboard when the page comes: a reply with `keyboard = { field = name }` does ([Replies](replies.md#fill-and-keyboard)).
+`focused` says where the keyboard is for the commands ([Commands](commands.md)); unlike `autofocus`, it does not give a field the keyboard when the page comes: `pencere.focus(name)` does ([What a page asks](asks.md#fill-and-keyboard)).
 
 `italic(false)`, `underline(false)` and `strike(false)` take back what the element would inherit.
 
@@ -99,13 +99,13 @@ The padding of the element is the field's: the text stands in the room less the 
 
 The page is told what a field holds when the person changes it (`text`).
 
-The page sends the keyboard to one (`keyboard = { field = name }`), and puts a text in one, selects in one, or both (`fill`, [Replies](replies.md)).[^fill]
+The page sends the keyboard to one (`pencere.focus(name)`), and puts a text in one, selects in one, or both (`pencere.fill`, [What a page asks](asks.md#fill-and-keyboard)).[^fill]
 
 [^fill]: A dialog that renames a file comes up with the name in its field and the stem selected, and a palette opened again with its query selected, so that what is typed takes its place.
 
 ### Keys
 
-While a field has the keyboard, the keys it has no use for are the page's, as `key` events (a command's keys first). The field keeps the keyboard unless the reply sends it elsewhere.
+While a field has the keyboard, the keys it has no use for are the page's, as `key` events (a command's keys first). The field keeps the keyboard unless the page sends it elsewhere.
 
 A field has a use for a key that changes its text or what is selected in it, and for no other:
 
@@ -177,7 +177,7 @@ A **picture** (`pencere.image(name)`) is a file the host reads and draws in the 
 
 - a path of the view's own bundle, as its manifest has it: `pencere.image("icons/stop.svg")`;
 - the name the program's attaching of a file gave it, which the program hands the page: `pencere.image(name)` where a call answered `{ name = files.attach("plan.pdf") }` (in Lua, [Files with the view](../../cli/README.md#files-with-the-view); TypeScript's `attach` is in [Files](../../sdk/typescript/README.md#files), Rust's in [Files with the view](../../program/README.md#files-with-the-view));
-- `file:` and the handle of a file the person gave the page: `pencere.image("file:" .. handle)` ([The files the person gives](replies.md#the-files-the-person-gives)).
+- `file:` and the handle of a file the person gave the page: `pencere.image("file:" .. handle)` ([The files the person gives](asks.md#the-files-the-person-gives)).
 
 A name that is none of these, or a file that cannot be read or is past a limit, leaves the box empty and gives the page's author a diagnostic that says why. The formats (PNG, JPEG, SVG and PDF), the limits, and how a picture is sized, fitted (`fit("contain" | "cover")`) and tinted (`tint(color)`) are the protocol's ([Section 9.8](../../spec/draft/pencere.md#98-kit-views), Images).
 

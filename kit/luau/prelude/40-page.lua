@@ -13,7 +13,7 @@
 --       The page was laid out: bring what depends on the layout back within it. True when
 --       something changed and the page should be rendered again. (A timer set here is asked for
 --       by the kit, which has the page rendered again for it.)
---   handle(event) -> reply         (optional)
+--   handle(event) -> frame         (optional)
 --       The person did something. `event` is { type = "move" | "leave" | "press" | "release" |
 --       "extra_press" | "extra_release" | "wheel" | "magnify" | "smart_magnify" | "rotate" |
 --       "swipe" | "pressure" | "scrolled" | "key" | "key_up" | "mods" | "text" | "focus" | "menu" |
@@ -131,45 +131,52 @@
 --       from 1 as a string's are (the end of the text is one past its last byte); lines are
 --       counted from 1.
 --       "wake" has the `now` it was woken at (seconds on `render`'s clock): the time the page asked
---       to be woken at, with a reply's `wake`, has come. Told only to a page that asked, after the
---       timers that were due ran (`pencere.time`).
---   message(message) -> reply      (optional)
+--       to be woken at (`pencere.time.wake`) has come. Told only to a page that asked, after the
+--       timers that were due ran.
+--   message(message) -> frame      (optional)
 --       The program said something that is not an answer to a call the page made or a push of a
 --       subscription it made (those go to the functions given to `pencere.call` and
 --       `pencere.subscribe`): a response or a push to a number the page did not ask with, or
 --       anything else. `message` is the decoded JSON.
---   room() -> reply                (optional)
+--   room() -> frame                (optional)
 --       The program has read enough: what `pencere.send` answered false to may be sent again.
 --
--- A reply is nil (nothing changed), true or false (a frame is worth drawing or not) or a table:
---   { redraw =, close =, copy = "text for the pasteboard", cursor = "arrow" | "pointer" | "text" |
---     "resize_horizontal" | "resize_vertical" | "not_allowed" | "grab" | "grabbing" | "crosshair",
---     keyboard = "page" | { field = name }, fill = { [name] = "text for that field", or
---     { text =, select = { from =, to = } (bytes from 1) or true (all of it) }, ... },
---     menu = { at = { x =, y = }, entries = { { title =, keys = "ctrl+w", enabled = }, "-" (a line),
+-- What `handle`, `message` and `room` return, as the functions given to a call, a subscription and a
+-- timer do, is only whether a frame is worth drawing: `true`, or `false` or nothing. What the page wants
+-- of the application it asks for by calling a function, there or in what they call (`24-ask.lua` has the
+-- list, and when what is asked goes out):
+--   pencere.open(target, options)   an address, a file or a folder to open
+--   pencere.copy(what)       words, or { text =, files = { { name =, size =, type =, folder = }, ... }, id = "name",
+--     cut = true } (files for the pasteboard by name, `pencere.has("copy.files")`)
+--   pencere.close()          the page is done
+--   pencere.cursor(shape)    "arrow" | "pointer" | "text" | "resize_horizontal" | "resize_vertical" |
+--     "not_allowed" | "grab" | "grabbing" | "crosshair": the pointer's shape until its next input
+--   pencere.focus(name)      the keyboard into that field or editor; nil: the page's
+--   pencere.fill(field, what)   the text for that field, or { text =, select = { from =, to = } (bytes from
+--     1) or true (all of it) }
+--   pencere.menu(menu)       { at = { x =, y = }, entries = { { title =, keys = "ctrl+w", enabled = }, "-" (a line),
 --     { enabled =, paste = editor } (a line the application performs itself: the
 --     pasteboard's text pasted in that editor as its paste key would, honouring a read-only editor
 --     and several carets; the page is told the pick as any and never reads the pasteboard, nor can
---     it ask an editor to paste; it has no keys: no key picks it), ... } (a line's table is told back with its pick, as `entry`, with
---     whatever else the page put in it) }, editor = { [name] = ask, or { ask, ... } },
---     browser = { [name] = ask, or a list of them (at most 64 in a reply) }, each ask
+--     it ask an editor to paste; it has no keys: no key picks it), ... } } (a line's table is told back
+--     with its pick, as `entry`, with whatever else the page put in it)
+--   pencere.pick_files(options), pencere.save_file(what), pencere.paste_files(options)   the Open panel (nothing,
+--     or { multiple = true }), the Save panel (a name, or { name =, type = }) and the files last copied, which
+--     come as `files` (nothing, or { move = true }); one panel an answer
+--   pencere.tell_browser(name, ask)   an ask, or a list of them (at most 64 an answer), each
 --     { go = "https://..." }, { zoom = size } (0.25 to 5), { command = "back" | "forward" | "stop" |
 --     "find_next" | "find_previous" | "stop_finding" | "devtools" | "clear_cache" |
 --     "clear_site_data" | "proceed" }, { command = "reload", cache =
 --     false (load it again from where it is) }, or { command = "find", pattern = "text", case =
---     false (either case) } (an empty pattern ends the search), link = "https://...", wake = seconds,
---     text_size = points,
---     copy = { text =, files = { { name =, size =, type =, folder = }, ... }, id = "name", cut = true } (files
---     for the pasteboard by name, `pencere.has("reply.copy_files")`), paste = true or { move = true } (ask
---     for the files last copied, which come as `files`; one panel of the three a reply),
---     pick = true or { multiple = true } (the Open panel), save = "name" or { name =, type = } (the
---     Save panel) }
--- A panel and a menu are shown only for a reply to something the person did (a press or its
--- release, a key, a pick in a menu, a command): asked for in a reply to anything else (a message of
--- the program, a wake, the pointer moving), they are passed over; a reply asks for one panel.
--- The pasteboard (`copy`) is the person's to write on a press, a pick, a command and the keys of a
+--     false (either case) } (an empty pattern ends the search)
+--   pencere.tell_editor(name, ask)    an ask, or a list of them
+--   pencere.text_size(points), pencere.haptic(what), pencere.sound(what)   below
+-- A panel and a menu are shown only in answer to something the person did (a press or its
+-- release, a key, a pick in a menu, a command): asked for in answer to anything else (a message of
+-- the program, a wake, the pointer moving), they are passed over.
+-- The pasteboard (`pencere.copy`) is the person's to write on a press, a pick, a command and the keys of a
 -- copy and a cut (cmd+c, cmd+x): a host that keeps programs from it writes only then.
--- where an ask of an editor is one of:
+-- An ask of an editor is one of:
 --   { load = "text", more = true }             a piece of the document (the first in place of all)
 --   { change = { { from =, to =, insert = }, ... }, base = version, history = false, tag = "disk" }
 --     (`history` false: not undone, and what can be undone is carried over it; `tag` is told back
@@ -213,21 +220,23 @@
 --     starts on, for the page's element that is `:zone("name")` of the editor; `rows` is its height in the editor's rows
 --     (1 to 200), whatever their height comes to, in the place of `height`), { from =, to =,
 --     fold = true }
--- `link` asks the host to open an address in the person's browser, as a web page's `link` asks:
--- only an `http` or `https` address of printable ASCII without spaces, at most 8192 bytes; the
--- host should ask the person first, drops any other address, and never tells the page what came of
--- it. (It is not the `link` of a span, which only names a part of a text the pointer answers by:
--- a page whose span says `:link("docs")` replies `{ link = url }` when that part is pressed.)
--- `wake` asks the host to wake the page that many seconds from now (0 or more; 0: at the next
--- frame): its `handle` is told { type = "wake", now = } then. The earliest of the times asked
--- stands, and one that came is gone (`pencere.time` has the timers made on it).
+-- `pencere.open` opens in the application what the person chose for it: "https://...", { file = path, line =,
+-- column = } or { folder = path } (absolute paths of the program's machine; `pencere.has("open.file")` says
+-- whether this host opens them). Asked for in answer to what the person did (as a menu is), it is opened at
+-- once; an address asked for in answer to anything else is asked about first, and a file or a folder is
+-- passed over. Only an `http` or `https` address of printable ASCII without spaces, at most 8192 bytes, is
+-- opened: the host drops any other, and never tells the page what came of it. With { outside = true } an address
+-- goes to the person's own browser, and a file or a folder to the application the program's system has
+-- for it, which the program's library starts (`pencere.open`, a reserved method), and does not where the
+-- person is on another machine. (It is not the `link` of a span, which only names a part of a text the
+-- pointer answers by: a page whose span says `:link("docs")` calls `pencere.open(url)` when that part is pressed.)
 -- `text_size` asks the host to draw this view that many points larger than its own text (0: as
 -- large; below 0: smaller; a whole number): the host holds it within what it can draw, leaves its
--- own text as it was, and does not tell the page what came of it. Any reply may carry it, the
+-- own text as it was, and does not tell the page what came of it. It may be asked in any answer, the
 -- person's act or not (a page says it when it opens, from what it kept). It is not the
 -- `text_size` of an element (a size in points of that element's text).
 -- `haptic` asks the trackpad to vibrate, for a view has one vibration at a time and a new one takes the
--- place of the one playing: a ready pattern by its name (`haptic = "tick"`; `pencere.has("haptic.tick")`
+-- place of the one playing: a ready pattern by its name (`pencere.haptic("tick")`; `pencere.has("haptic.tick")`
 -- says whether a host's kit has it), `{ name =, intensity = }` (0 to 1: how strong its strongest moment is,
 -- as a share of the strongest the device gives, the rest of it keeping its proportion; as the kit made it
 -- where not said), a pattern of the page's own, `{ events = { { at =, seconds =, intensity =,
@@ -237,20 +246,20 @@
 -- `_end` of each the one it begins at; an `intensity` is a share of the strongest the device gives, 1
 -- being all of it), or `false` for the end of what is playing. The host plays it only while a finger is on
 -- the glass of a device that vibrates and the view is the one the person is working in, and the page is
--- not told what came of it. Any reply may carry it, the person's act or not; a name the kit has no
--- pattern for is told to the page's author, and the rest of the reply goes through.
+-- not told what came of it. It may be asked in any answer, the person's act or not; a name the kit has no
+-- pattern for is told to the page's author, and the rest of what was asked goes through.
 -- `sound` plays a sound, over what is playing (a view plays up to eight at once, and the ninth
--- silences the one that has played longest): one of the kit's own by its name (`sound = "success"`;
+-- silences the one that has played longest): one of the kit's own by its name (`pencere.sound("success")`;
 -- `pencere.has("sound.success")` says whether a host's kit has it), `{ name =, volume =, pitch = }`
 -- (`volume` 0 to 1, 1 where not said; `pitch` 0.5 to 2, how much faster it plays, so an octave higher at 2:
 -- 1 where not said), `{ file = "sounds/ding.wav", volume =, pitch = }` (a WAV or an Ogg Vorbis file of the
 -- bundle, or `sha256:` and a digest, or `file:` and a handle: `pencere.has("sound.wav")`,
 -- `pencere.has("sound.ogg")`), a list of these in the order they are to start (at most 64), or `false` for the end of every
--- sound the view plays. A reply's `false` among a list ends what was said before it. A file that is
+-- sound the view plays. A `false` among a list ends what was said before it. A file that is
 -- not decoded yet plays when it is, and is dropped, with the author told, if it is not within a
 -- second. The host plays them as the system's volume and silence say, and the page is not told what
--- came of it. Any reply may carry them, the person's act or not; a name the kit has no sound for, a file
--- that is not there or is no sound is told to the page's author, and the rest of the reply goes through.
+-- came of it. They may be asked in any answer, the person's act or not; a name the kit has no sound for, a file
+-- that is not there or is no sound is told to the page's author, and the rest of what was asked goes through.
 --
 -- What the page says to its program is JSON objects, messages of a view and its program:
 -- `pencere.call` asks the program to do something and answers once, `pencere.subscribe` asks to hear
@@ -274,7 +283,8 @@ local internal = ...
 local host = internal.host
 local json = pencere.json
 local time = internal.time
-local merge = pencere.merge
+local merge = internal.merge
+local asks = internal.asks
 local lists = internal.lists
 local refuse = internal.refuse
 
@@ -439,6 +449,8 @@ local function tell(method, params)
 	}
 	enqueue({ call = { id = id, method = method, params = params } })
 end
+
+internal.tell = tell
 
 -- Names what the view shows, for the terminal to title its pane with beside the program's name
 -- (`pencere.title`); nil asks the program's name back.
@@ -674,13 +686,14 @@ function entry.settle()
 end
 
 function entry.handle(event)
+	asks.begin()
 	local reply = nil
 	local long = false
 	if event.type == "menu" and not picked(event) then
 		return finish(nil)
 	end
 	if event.type == "wake" then
-		-- The timers that are due, then the page where it asked a wake itself.
+		-- The timers that are due, then the page where it asked to be told.
 		reply = time.woken(event.now, page.handle)
 	else
 		if event.type == "scrolled" then
@@ -690,7 +703,7 @@ function entry.handle(event)
 			long = internal.carried()
 		end
 		if page.handle then
-			reply = time.taken(page.handle(event))
+			reply = asks.frame(page.handle(event))
 		end
 	end
 	-- A long list scrolled near the end of the rows made is built again, whatever the page says.
@@ -703,6 +716,7 @@ end
 -- A message of the program: the answer to what the page asked is for the one who asked, the rest
 -- for the page.
 function entry.message(text)
+	asks.begin()
 	heard = true
 	local message = json.decode(text)
 	if type(message) ~= "table" then
@@ -719,7 +733,7 @@ function entry.message(text)
 		if request and request.kind == "subscribe" then
 			taken = true
 			if request.on_value then
-				reply = time.taken(request.on_value(body.value))
+				reply = asks.frame(request.on_value(body.value))
 			end
 		end
 	elseif message.response then
@@ -727,21 +741,21 @@ function entry.message(text)
 			taken = true
 			asked[number] = nil
 			if request.done then
-				reply = time.taken(request.done(body.result, body.error))
+				reply = asks.frame(request.done(body.result, body.error))
 			end
 		elseif request and request.kind == "subscribe" and body.error ~= nil then
 			-- The program ended the subscription with an error: it is over, and told once.
 			taken = true
 			asked[number] = nil
 			if request.on_error then
-				reply = time.taken(request.on_error(body.error))
+				reply = asks.frame(request.on_error(body.error))
 			end
 		end
 	elseif message.progress then
 		if request and request.kind == "call" then
 			taken = true
 			if request.progress then
-				reply = time.taken(request.progress(body))
+				reply = asks.frame(request.progress(body))
 			end
 		end
 	end
@@ -753,7 +767,7 @@ function entry.message(text)
 		taken = true
 	end
 	if not taken and page.message then
-		reply = time.taken(page.message(message))
+		reply = asks.frame(page.message(message))
 	end
 	if flush() then
 		reply = with_frame(reply)
@@ -784,11 +798,12 @@ function entry.last_words()
 end
 
 function entry.room()
+	asks.begin()
 	full = false
 	flush()
 	local reply = nil
 	if page.room then
-		reply = time.taken(page.room())
+		reply = asks.frame(page.room())
 	end
 	if flush() then
 		reply = with_frame(reply)

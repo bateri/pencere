@@ -326,17 +326,17 @@ return {
 		return u:settle()
 	end,
 	handle = function(event)
-		local reply, actions = u:handle(event)
+		local frame, actions = u:handle(event)
 		if event.type == "editor_ready" and event.editor == "doc" then
-			reply = pencere.merge(reply, { editor = { doc = { load = DOC } } })
+			pencere.tell_editor("doc", { load = DOC })
 		elseif event.type == "press" and event.button == "right" and event.place and event.place.editor == "doc" then
-			reply = pencere.merge(reply, u:editor_menu("doc-menu", {
+			frame = u:editor_menu("doc-menu", {
 				editor = "doc", at = { x = event.x, y = event.y }, read_only = true, after = DOC_MENU_AFTER,
-			}))
+			}) or frame
 		end
 		for _, action in actions do
-			reply = pencere.merge(reply, act(action))
+			frame = act(action) or frame
 		end
-		return reply
+		return frame
 	end,
 }

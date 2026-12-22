@@ -60,8 +60,8 @@ end
 --   gap        the room between blocks, points: 12
 --   size       the size of its text, points, for what it works out before the layout (a list's
 --              markers, a long document's heights); it does not set the size: 13
---   link       function(href) -> reply: what a press on a link answers (`markdown.handle`); by
---              default `{ link = href }` for an address of the web (http, https), nothing else
+--   link       function(href) -> frame: what a press on a link does (`markdown.handle`), and whether
+--              to draw; by default `pencere.open(href)` for an address of the web, nothing else
 --   code       function(language, text) -> element: a block of code (`language` the first word
 --              of its fence's info, or nil); by default a box of the terminal's font coloured by
 --              `@pencere/languages` where it knows the language

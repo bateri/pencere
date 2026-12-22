@@ -186,7 +186,8 @@ return {
 						else
 							choose(entry)
 						end
-						return { fill = { [RENAME] = name } }
+						pencere.fill(RENAME, name)
+						return false
 					end
 				end
 			end

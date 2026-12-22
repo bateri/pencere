@@ -100,7 +100,7 @@ fn a_click_on_a_link_opens_its_address_or_answers_as_the_page_says() -> Result<(
                     :child(pencere.div():id("mail"):child(markdown.render(mail, { id = "mail" })))
                     :child(pencere.div():id("copied"):child(markdown.render(copied, {
                         id = "copied",
-                        link = function(href) return { copy = href } end,
+                        link = function(href) pencere.copy(href); return false end,
                     })))
             end,
             handle = function(event) return markdown.handle(event) end,

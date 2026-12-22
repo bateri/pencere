@@ -13,7 +13,7 @@ use pencere_sandbox::{Answer, Fault};
 use pencere_view::haptic::Haptic;
 use pencere_view::sound::Ask as SoundAsk;
 use pencere_view::{
-    BrowserAsk, Carry, CopyFiles, Cursor, Fill, Id, Keyboard, Menu, Panel, Point, Rect,
+    BrowserAsk, Carry, CopyFiles, Cursor, Fill, Id, Keyboard, Menu, Open, Panel, Point, Rect,
 };
 
 /// What a page had besides its replies, since the host last looked ([`crate::Page::drain`]).
@@ -195,9 +195,13 @@ pub trait Host {
     fn paste(&mut self) -> Option<String> {
         None
     }
-    /// A link to open in the person's browser, held to the rule a web view's `link` is held to (an
-    /// `http` or `https` address, the person asked first).
-    fn link(&mut self, _url: String) {}
+    /// Something to open: an address, a file or a folder of the program's machine
+    /// ([`pencere_view::Reply::open`]), in what the person chose for it in the host, or an address in
+    /// their own browser. `by_person`: the page asked in answer to something the person did
+    /// ([`Panel::follows`](pencere_view::Panel::follows): any key, unlike a copy's), and it is
+    /// opened as it is; an address asked for in answer to anything else is asked about first. (A file
+    /// or a folder is handed on only where the person asked for it.)
+    fn open(&mut self, _open: Open, _by_person: bool) {}
     /// A menu to show, at its place in the host's points; the entry the person picks is told the
     /// page with [`crate::Page::pick`], with the menu's `serial` ([`Menu::serial`]) that the host
     /// keeps from showing it. Told last of a reply: a menu may hold the host until it is picked
@@ -241,6 +245,7 @@ impl Drained {
             reply,
             pointer,
             person,
+            acted,
         } in self.replies
         {
             if reply.close {
@@ -277,8 +282,8 @@ impl Drained {
             if let Some(files) = reply.copy_files {
                 host.copy_files(files);
             }
-            if let Some(url) = reply.link {
-                host.link(url);
+            if let Some(open) = reply.open {
+                host.open(open, acted);
             }
             if let Some(panel) = reply.panel {
                 host.panel(panel);
@@ -366,8 +371,8 @@ mod tests {
         fn copy(&mut self, text: String, by_person: bool) {
             self.0.push(format!("copy {text} {by_person}"));
         }
-        fn link(&mut self, url: String) {
-            self.0.push(format!("link {url}"));
+        fn open(&mut self, open: Open, by_person: bool) {
+            self.0.push(format!("open {open:?} {by_person}"));
         }
         fn menu(&mut self, menu: Menu) {
             self.0.push(format!("menu {}", menu.entries.len()));
@@ -418,7 +423,10 @@ mod tests {
                 SoundAsk::Stop,
             ],
             cursor: Cursor::Text,
-            link: Some("https://example.com".into()),
+            open: Some(Open {
+                target: pencere_view::OpenTarget::Url("https://example.com".into()),
+                outside: true,
+            }),
             panel: Some(Panel::Pick { multiple: true }),
             ..Reply::none()
         }
@@ -435,11 +443,13 @@ mod tests {
                     reply: everything(),
                     pointer: false,
                     person: true,
+                    acted: true,
                 },
                 Answer {
                     reply: Reply::none().with_cursor(Cursor::Pointer),
                     pointer: true,
                     person: true,
+                    acted: true,
                 },
             ],
             redraw: true,
@@ -475,7 +485,7 @@ mod tests {
                 "sound Kit(\"tap\") 0.5 4",
                 "sound stop",
                 "copy copied true",
-                "link https://example.com",
+                "open Open { target: Url(\"https://example.com\"), outside: true } true",
                 "panel Pick { multiple: true }",
                 "menu 1",
                 "cursor Pointer",

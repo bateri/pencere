@@ -322,8 +322,8 @@ local STEP = 16
 -- `drawer_width` points (nor than the page less forty): a pane sized wide for a page that has the room is
 -- not the sheet that comes over a narrow one. The drawer is a modal dialog named by `label`: the keyboard
 -- goes into it and stays there, the page behind it is not read, and the keyboard goes back where it was
--- when it closes. As the pointer takes the edge to `min` or `max` the reply
--- carries a vibration, once as it gets there (not while it stays, nor from the keys): `haptic` is a
+-- when it closes. As the pointer takes the edge to `min` or `max` the hand
+-- feels a vibration, once as it gets there (not while it stays, nor from the keys): `haptic` is a
 -- ready pattern's name or a pattern of the page's own ("tick" where it says nothing), `false` for none.
 local Split = core.component("split", {
 	state = function(props)
@@ -448,14 +448,13 @@ local Split = core.component("split", {
 		local min, max = props.min or 120, props.max or 640
 		local wanted = state.origin + (props.side == "end" and -at.dx or at.dx)
 		local size = math.min(math.max(wanted, min), max)
-		local touch
-		state.limited, touch = core.limit_touch(state.limited, wanted <= min or wanted >= max, props.haptic)
+		state.limited = core.limit_touch(state.limited, wanted <= min or wanted >= max, props.haptic)
 		if size == state.size then
-			return touch or false
+			return false
 		end
 		state.size = size
 		state.moved = true
-		return touch and pencere.merge(touch, true) or true, { kind = "resize", size = size, final = false }
+		return true, { kind = "resize", size = size, final = false }
 	end,
 	release = function(u, id, props, state, part)
 		if (part ~= "handle" and part ~= "grip") or state.origin == nil then

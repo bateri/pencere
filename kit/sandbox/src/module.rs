@@ -155,6 +155,11 @@ pub struct Answer {
     /// [`Reply::copy`]): the page and its program are untrusted, the person's act is not theirs to
     /// claim.
     pub person: bool,
+    /// Whether the event it answers was something the person did ([`Panel::follows`]: a press or its
+    /// release, any key, a pick in a menu, a command), which is wider than their word for the
+    /// pasteboard: what the reply asks to open ([`Reply::open`]) is opened then, and asked about or
+    /// passed over in any other.
+    pub acted: bool,
 }
 
 /// What came out of the module and has not been taken.
@@ -1003,6 +1008,7 @@ fn run<R: Runner>(
                         menu.for_event(&event);
                     }
                     let person = by_person(&event, *by_key);
+                    let acted = Panel::follows(&event);
                     let reply = wakes.reply(reply, clock(last, program), post);
                     post.say(runner.take_sent(), runner.take_asks());
                     // Of what the editors said of themselves in one act, the page is made once, for
@@ -1058,6 +1064,7 @@ fn run<R: Runner>(
                         reply,
                         pointer,
                         person,
+                        acted,
                     });
                     // The answers of a party go out with its page: a reply may ask for what only
                     // that page has (a field, an editor), and the application reads them with it.
@@ -1244,7 +1251,7 @@ fn by_person(event: &Event, by_key: Option<bool>) -> bool {
 
 /// What the page said back to something the program did, or to a wake: whether it wants to be
 /// drawn again (the page that follows the batch), and the rest of the reply (a menu, the keyboard,
-/// the pasteboard, a link, the size of its text, a vibration of the trackpad, sounds, the end), which is told now.
+/// the pasteboard, something to open, the size of its text, a vibration of the trackpad, sounds, the end), which is told now.
 fn answered(mut reply: Reply, post: &Post<'_>) -> bool {
     let redraw = reply.redraw;
     // Nothing the person did: a panel or a menu asked for here is passed over. A menu is the
@@ -1259,7 +1266,7 @@ fn answered(mut reply: Reply, post: &Post<'_>) -> bool {
     let asks = reply.close
         || reply.keyboard.is_some()
         || reply.copy.is_some()
-        || reply.link.is_some()
+        || reply.open.is_some()
         || reply.text_size.is_some()
         || reply.haptic.is_some()
         || !reply.sound.is_empty()
@@ -1274,6 +1281,7 @@ fn answered(mut reply: Reply, post: &Post<'_>) -> bool {
                 reply,
                 pointer: false,
                 person: false,
+                acted: false,
             }),
         );
     }
@@ -1861,7 +1869,8 @@ mod tests {
             vec![Answer {
                 reply: Reply::redraw(),
                 pointer: false,
-                person: false
+                person: false,
+                acted: false,
             }]
         );
         assert!(update.frame.is_some());

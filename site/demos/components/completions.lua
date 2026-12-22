@@ -19,7 +19,8 @@ end, {
 	end,
 	on_event = function(event)
 		if event.type == "editor_ready" and event.editor == "code" then
-			return { editor = { code = { load = DOC } } }
+			pencere.tell_editor("code", { load = DOC })
+			return false
 		end
 	end,
 })

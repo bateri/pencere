@@ -20,6 +20,7 @@ use pencere_host::session::{
     Action, AttachedFiles, Config, FileError, FileGrant, FolderPage, MAX_VIEW_MESSAGE, ReadError,
     State, ViewKind, ViewStart,
 };
+use pencere_host::take::Take;
 use serde_json::{Value, json};
 
 /// What ends a view, played against the rig.
@@ -1344,11 +1345,11 @@ fn the_words_of_a_failure_told_when_no_view_is_up_are_not_left_for_another_close
     assert_eq!(body, json!({ "reason": "error", "code": "bundle" }));
 }
 
-/// The view asks to open `url` (the `link` of its reply): what the host wrote and did, and the
+/// The view asks to open `url` of itself, not for what the person did: what the host wrote and did, and the
 /// diagnostics' counts of what was read and what was ignored, before and after.
 fn module_link(rig: &mut Rig, url: &str) -> (Vec<Message>, Vec<Action>, (u64, u64)) {
     let before = *rig.host.diagnostics();
-    rig.host.module_link(url);
+    rig.host.module_open(Take::Url(url.into()), false, false);
     let (wrote, acted) = rig.take();
     let after = *rig.host.diagnostics();
     (
@@ -1462,6 +1463,63 @@ fn a_link_with_no_kit_view_open_or_from_a_host_that_opens_none_is_dropped() {
     let (wrote, acted, counts) = module_link(&mut ended, "https://example.com");
     assert!(wrote.is_empty() && acted.is_empty());
     assert_eq!(counts, (0, 1));
+}
+
+/// What the person asked for in a kit view is opened with no question; what the host may not open is
+/// dropped, and a file is opened for nobody but them.
+#[test]
+fn what_the_person_asked_a_kit_view_to_open_is_opened_with_no_question() {
+    let url = || Take::Url("https://example.com/docs".into());
+    let file = |path: &str| Take::File {
+        path: path.into(),
+        line: Some(12),
+        column: Some(3),
+    };
+    let folder = || Take::Folder("/home/me".into());
+    let mut rig = rig(&[ViewKind::Lua]);
+    up(&mut rig, &json!({}));
+    rig.take();
+    for (target, outside) in [
+        (url(), false),
+        (url(), true),
+        (file("/home/me/a b.txt"), false),
+        (folder(), false),
+    ] {
+        rig.host.module_open(target.clone(), outside, true);
+        let (wrote, acted) = rig.take();
+        assert!(wrote.is_empty(), "the program was written to");
+        let [
+            Action::Open {
+                target: opened,
+                outside: out,
+            },
+        ] = acted.as_slice()
+        else {
+            panic!("{acted:?}");
+        };
+        assert_eq!((opened, *out), (&target, outside));
+    }
+    for (target, outside, by_person) in [
+        (file("/home/me/a.txt"), false, false),
+        (folder(), false, false),
+        (file("/home/me/a.txt"), true, true),
+        (file("a.txt"), false, true),
+        (Take::Url("file:///etc/passwd".into()), false, true),
+        (Take::Url("ssh://host".into()), true, true),
+    ] {
+        rig.host.module_open(target.clone(), outside, by_person);
+        let (wrote, acted) = rig.take();
+        assert!(
+            wrote.is_empty() && acted.is_empty(),
+            "{target:?}: {acted:?}"
+        );
+    }
+    // What the view asks of itself is a question, which says where the address would be opened.
+    rig.host.module_open(url(), true, false);
+    let (_, acted) = rig.take();
+    let [Action::OpenLink { outside: true, .. }] = acted.as_slice() else {
+        panic!("{acted:?}");
+    };
 }
 
 // ---- a folder the person let a drag go on (§8.12) ---------------------------------------------

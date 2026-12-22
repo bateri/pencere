@@ -18,17 +18,19 @@ end
 -- A menu of what an editor's menu has, its keys written for a Mac (F1) or as a terminal sends them
 -- (F3): the one a host shows for a Mac's keys is the other, but for the key the page took itself.
 local function editor_menu(keys)
-	return { menu = { at = { x = 80, y = 54 }, entries = {
+	pencere.menu({ at = { x = 80, y = 54 }, entries = {
 		{ title = "Cut", keys = keys.cut },
 		{ title = "Copy", keys = keys.copy },
 		{ title = "Toggle Line Comment", keys = keys.comment },
 		{ title = "Taken", keys = keys.taken },
 		{ title = "Home", keys = keys.home },
-	} } }
+	} })
+	return false
 end
 
 local function line(title)
-	return { menu = { at = { x = 80, y = 54 }, entries = { { title = title, tag = title } } } }
+	pencere.menu({ at = { x = 80, y = 54 }, entries = { { title = title, tag = title } } })
+	return false
 end
 
 return {
@@ -53,7 +55,8 @@ return {
 		elseif event.type == "key" and event.key == "f2" then
 			return line(pencere.layout.zoom_of("list") > 1.001 and "zoomed" or "scrolled")
 		elseif event.type == "menu" then
-			return { copy = event.entry.tag, redraw = true }
+			pencere.copy(event.entry.tag)
+			return true
 		end
 	end,
 }

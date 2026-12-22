@@ -1025,21 +1025,20 @@ local function go_on(self)
 		if self.bad ~= nil then
 			error("fuzzy.search: " .. self.bad, 0)
 		end
-		local reply = nil
+		local frame = nil
 		if self.on_progress ~= nil then
-			reply = self.on_progress(self)
+			frame = self.on_progress(self)
 		end
 		go_on(self)
-		return reply
+		return frame
 	end)
 end
 
 -- Goes through the items by itself, a step at once and a step a frame after it until it is done:
 -- a timer of the kit's (`pencere.time.after(0, ...)`) wakes the page for each.
 -- `on_progress(search)` is told after each step (`search:results()` is what it found so far), and
--- what it returns is a reply: the wake's, put together with the page's own and those of its other
--- timers. What it returns for the step done at once is what `run` returns, for the page to answer
--- with:
+-- what it returns is whether to draw a frame, as a timer's function does. What it returns for the step
+-- done at once is what `run` returns, for the page to return:
 --
 --   handle = function(event)
 --       if event.type == "text" then
@@ -1062,12 +1061,12 @@ function Search:run(on_progress)
 			error(self.bad, 2)
 		end
 	end
-	local reply = nil
+	local frame = nil
 	if on_progress ~= nil then
-		reply = on_progress(self)
+		frame = on_progress(self)
 	end
 	go_on(self)
-	return reply
+	return frame
 end
 
 -- Stops it: it goes through no more items, and its timer is stopped. What it found stays.

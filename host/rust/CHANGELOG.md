@@ -9,6 +9,7 @@ under this name) are recorded here. The format follows
 
 ### Changed
 
+- **Breaking: what a kit view asks to open is one call.** `Session::module_open(target, outside, by_person)` takes the place of `module_link`, for an address, a file or a folder. What the person asked for is an `Action::Open`, opened with no question; an address the page asked for of itself is an `Action::OpenLink`, which now has `outside`.
 - **Source-breaking for an embedder that matches these field by field**: `Action::FinishFolder` has the field `left`, and `Action::ReadFile` and `Action::StageFile` the field `carried`. Add the field or `..`.
 - **A terminal is told when it refuses an `open`.** An `open` that carries the token the terminal gave and is refused before a view runs (`screen`, `manifest`, `limit`, `unsupported`, `policy`) is an `Action::Ended` too: `Ended::Failed` with the refusal's code and `ran` false, as an open that ends for its files already was. A terminal that offered a restart learns from it that the program will not open its view again. An `open` with another token, and one that finds a view under way, tell the terminal nothing, as before.
 

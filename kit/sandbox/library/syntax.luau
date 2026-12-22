@@ -31,7 +31,7 @@
 --   }
 --   local syntax = Syntax.new(sql, "editor")
 --
---   handle = function(event) syntax:handle(event); return syntax:reply(respond(event)) end
+--   handle = function(event) syntax:handle(event); return respond(event) end
 --
 -- A place the stream says (`pos`, `start`) is a byte of the line's text from 1, as `string.find`
 -- counts, and so is a place of the editor's text (`kit/spec/counting.md`): the
@@ -39,10 +39,9 @@
 -- counts from 0 itself; the editor's are from 1: `start_of` and `line_at` are where they meet.)
 --
 -- It is written on the page API alone: `pencere.layout` to read the editor's text,
--- `pencere.time` to go on by itself and `pencere.merge` to put its asks in the page's reply.
+-- `pencere.time` to go on by itself and `pencere.tell_editor` to ask for the colours.
 
 local layout = pencere.layout
-local merge = pencere.merge
 
 -- The place where line `line` (from 0) of the editor's text starts, from 1; nil past the last.
 local function start_of(id, line)
@@ -74,7 +73,7 @@ local LINE_CHARACTERS = 10000
 -- How much text is read from the editor at a time, bytes (more than a line is read to).
 local CHUNK_BYTES = 32768
 -- The most decorations a syntax holds for the page before they are handed out: half of what one
--- reply may hand the editors (20 000), so that two syntaxes fit in one reply. A line whose
+-- answer may hand the editors (20 000), so that two syntaxes fit in one. A line whose
 -- decorations would take it past this waits for those it holds to be handed out; a line has at
 -- most LINE_CHARACTERS of them, no more than this, so it always fits where none are held.
 local PENDING_DECORATIONS = 10000
@@ -781,14 +780,14 @@ end
 -- that does); a `viewport` says what to colour, and a line in it whose state is not kept is read
 -- from the checkpoint before it, a line a step. What it
 -- asks of the editor (`decorate`, the lines in view and the margin, in place of what the layer had
--- there; and nothing for the lines out of it) goes out in the page's reply (`reply`, `asks()`).
+-- there; and nothing for the lines out of it) it asks itself (`pencere.tell_editor`).
 --
 -- One call reads at most `step` bytes, the lines to colour first. A document far longer than that
 -- above the lines in view is coloured from a guess (the language's `start()` at the first line to
 -- colour, as CodeMirror does) and read from where it knows in the calls after, which colour again
 -- what the guess got wrong. While there is more to do (`busy()`) it goes on by itself, a call a
 -- frame: a timer of its own (`pencere.time.after(0, ...)`) wakes the page, does the next call and
--- hands the editor what it found with the wake's reply. The page does nothing for it but give it
+-- asks the editor for what it found. The page does nothing for it but give it
 -- its events.
 function Syntax.new(language, editor, options)
 	if getmetatable(language) ~= Language then
@@ -968,7 +967,7 @@ local function read(self, line, before, paint)
 	return after, text, #text + 1
 end
 
--- What is asked, handed out with the next reply: an ask in place of one it covers of the same
+-- What is asked, handed out at the end of the call: an ask in place of one it covers of the same
 -- version.
 local function ask(self, request)
 	local kept = {}
@@ -1275,8 +1274,7 @@ end
 -- Does what one call may: colours the lines in view that want it (from what it knows, else from
 -- a guess), then reads on from what it knows toward them, holding at most PENDING_DECORATIONS
 -- decorations for the page. `handle` calls it for an edit or a view, and the timer it goes on with
--- while it is `busy()`: a page need not, and what it asks of the editor goes out with the page's
--- next reply (`reply`) or the timer's, whichever comes first.
+-- while it is `busy()`: a page need not. What it found is asked of the editor as it ends.
 function Syntax:work()
 	if not ready(self) then
 		return
@@ -1325,6 +1323,12 @@ function Syntax:work()
 		end
 	end
 	flush(self)
+	local asks = self.pending
+	if #asks > 0 then
+		self.pending = {}
+		self.pending_count = 0
+		pencere.tell_editor(self.editor, asks)
+	end
 end
 
 -- Whether there is more to do that a call to `work()` would do. It goes on with it by itself,
@@ -1340,37 +1344,17 @@ function Syntax:busy()
 	return self.valid <= last and self.valid < self.lines
 end
 
--- What it asks of the editor and has not handed out, handed out now: a list for the reply's
--- `editor[name]` (empty where there is nothing).
-function Syntax:asks()
-	local asks = self.pending
-	self.pending = {}
-	self.pending_count = 0
-	return asks
-end
-
--- The page's `reply` (nil, true, false or a table) with what it asks of the editor handed out in
--- it, before the page's own asks of the editor: what `handle`, `message` and `room` return. The
--- page's reply itself is not changed.
-function Syntax:reply(reply)
-	if self.closed or #self.pending == 0 then
-		return reply
-	end
-	return merge({ editor = { [self.editor] = self:asks() } }, reply)
-end
-
 -- Goes on with what is left by itself while there is any: a timer that wakes the page at the next
--- frame, does a call's work and hands what it found out with the wake's reply. Held up by as many
--- decorations as it may hold, it goes on to hand them out.
+-- frame and does a call's work.
 local function go_on(self)
-	if self.timer ~= nil or not (self:busy() or self.pending_count >= PENDING_DECORATIONS) then
+	if self.timer ~= nil or not self:busy() then
 		return
 	end
 	self.timer = pencere.time.after(0, function()
 		self.timer = nil
 		self:work()
 		go_on(self)
-		return self:reply(nil)
+		return nil
 	end)
 end
 
@@ -1479,14 +1463,13 @@ end
 
 -- Takes the page's event (give it each of them): its editor's `edit` and `viewport` say what
 -- changed and what is in view, and a call's work is done for them at once, so that the lines an
--- edit makes wrong are coloured again with the page's reply to it. Any other event (the pointer
+-- edit makes wrong are coloured again with the page's answer to it. Any other event (the pointer
 -- moving, a key, a wheel's turn) it leaves alone: what is left is its timer's, a call a frame,
--- however many events come. What it asks of the editor is handed out in the page's reply (`reply`,
--- or `asks()`).
+-- however many events come.
 --
 --   handle = function(event)
 --       syntax:handle(event)
---       return syntax:reply(respond(event))
+--       return respond(event)
 --   end
 function Syntax:handle(event)
 	if self.closed or type(event) ~= "table" or event.editor ~= self.editor then
@@ -1514,24 +1497,18 @@ function Syntax:handle(event)
 end
 
 -- Ends it, for a page that colours the editor another way from now on (the language of the file
--- changed): its timer is cut and, from here, `handle`, `work`, `reply` and `asks` do nothing, so
--- that it never colours the layer again, whatever it still held to hand out. What it returns is
--- what takes away what it coloured: a list for the reply's `editor[name]` with the one ask that
--- empties the layer (empty where it had coloured nothing, or where the editor is not there). A
--- second `close` returns an empty list.
+-- changed): its timer is cut and, from here, `handle` and `work` do nothing, so that it never colours
+-- the layer again, and the layer is emptied of what it coloured.
 --
 -- A syntax that takes its place has not been told the viewport (the editor tells it when the lines
--- in view change): give it the last `viewport` event the page had, and hand out `cleared` in a
--- reply of its own, before the new syntax's asks, which go out with the replies after it (not through
--- the new syntax's `reply`, which puts its asks first and would take what it coloured away).
+-- in view change): give it the last `viewport` event the page had.
 --
---   local cleared = syntax:close()
+--   syntax:close()
 --   syntax = Syntax.new(other.syntax, "editor")
 --   syntax:handle(last_viewport)
---   return { editor = { editor = cleared } }
 function Syntax:close()
 	if self.closed then
-		return {}
+		return
 	end
 	self.closed = true
 	local timer = self.timer
@@ -1549,17 +1526,15 @@ function Syntax:close()
 	local id = self.editor
 	local version = layout.editor_version(id)
 	if not coloured or version == nil then
-		return {}
+		return
 	end
-	return {
-		{
-			decorate = self.layer,
-			version = version,
-			from = 1,
-			to = layout.editor_length(id) + 1,
-			decorations = {},
-		},
-	}
+	pencere.tell_editor(id, {
+		decorate = self.layer,
+		version = version,
+		from = 1,
+		to = layout.editor_length(id) + 1,
+		decorations = {},
+	})
 end
 
 return Syntax

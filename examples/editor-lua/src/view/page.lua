@@ -156,7 +156,8 @@ local function accept()
 	local chosen = popup.words[popup.chosen]
 	local ask = { change = { { from = popup.from, to = caret, insert = chosen .. " " } }, base = version }
 	popup = nil
-	return { redraw = true, editor = { [SQL] = ask } }
+	pencere.tell_editor(SQL, ask)
+	return true
 end
 
 -- --- The program ---------------------------------------------------------------------------------
@@ -183,8 +184,7 @@ local function run()
 		else
 			note = result.note or "Done."
 		end
-		-- An answer is a reply as well: what the language has for the editor goes out with it.
-		return syntax:reply(true)
+		return true
 	end)
 	note = "Running…"
 	return true
@@ -221,16 +221,19 @@ local function respond(event)
 	local kind = event.type
 	if kind == "editor_ready" and event.editor == SQL then
 		pending = sample()
-		return { editor = { [SQL] = { next_piece() } } }
+		pencere.tell_editor(SQL, { next_piece() })
+		return false
 	elseif kind == "edit" and event.editor == SQL then
 		version = event.version
 		if event.origin == "load" then
 			local piece = next_piece()
 			if piece then
-				return { editor = { [SQL] = { piece } } }
+				pencere.tell_editor(SQL, { piece })
+				return false
 			end
 		end
-		return { editor = { [SQL] = { folds() } } }
+		pencere.tell_editor(SQL, { folds() })
+		return false
 	elseif kind == "selection" and event.editor == SQL then
 		local main = event.ranges[event.main]
 		caret = main.head
@@ -267,10 +270,10 @@ local function respond(event)
 end
 
 -- The language is given every event (an edit and what is in view are its, any other a call to go
--- on in), and what it asks of the editor goes first in the reply.
+-- on in), and asks the editor for the colours itself.
 local function handle(event)
 	syntax:handle(event)
-	return syntax:reply(respond(event))
+	return respond(event)
 end
 
 return { render = render, handle = handle }

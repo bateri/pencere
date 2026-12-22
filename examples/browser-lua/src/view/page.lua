@@ -97,7 +97,8 @@ local function title()
 end
 
 local function ask(command)
-	return { browser = { [WEB] = { command = command } } }
+	pencere.tell_browser(WEB, { command = command })
+	return false
 end
 
 -- What the search has found, in words.
@@ -123,10 +124,9 @@ end
 local function close_find()
 	finding = false
 	focused = nil
-	local reply = ask("stop_finding")
-	reply.keyboard = "page"
-	reply.redraw = true
-	return reply
+	ask("stop_finding")
+	pencere.focus(nil)
+	return true
 end
 
 return {
@@ -160,21 +160,20 @@ return {
 			end
 		elseif event.type == "browser" and event.browser == WEB then
 			state = event
-			local reply = { redraw = true }
 			-- A browser that is made asks nothing of the page and shows nothing: where to go first is
 			-- the page's.
 			if not asked and event.status == "ready" then
 				asked = true
-				reply.browser = { [WEB] = { go = HOME } }
+				pencere.tell_browser(WEB, { go = HOME })
 			end
 			-- The address line follows the browser, unless the person is writing in it.
 			if event.url ~= "" and event.url ~= filled and not writing then
 				filled = event.url
 				typed = event.url
-				reply.fill = { [ADDRESS] = event.url }
+				pencere.fill(ADDRESS, event.url)
 			end
 			note = ""
-			return reply
+			return true
 		elseif event.type == "browser_refused" then
 			note = event.reason == "scheme" and "A browser goes to http, https, about:blank and data: addresses only."
 				or "That is not an address a browser is given."
@@ -184,7 +183,8 @@ return {
 				note = "A link to open behind this page: " .. event.url
 				return true
 			end
-			return { browser = { [WEB] = { go = event.url } } }
+			pencere.tell_browser(WEB, { go = event.url })
+			return false
 		elseif event.type == "focus" then
 			focused = event.field
 			writing = event.field == ADDRESS
@@ -192,7 +192,8 @@ return {
 			typed = event.text
 		elseif event.type == "text" and event.field == FIND then
 			-- An empty search ends it.
-			return { browser = { [WEB] = { command = "find", pattern = event.text, case = false } } }
+			pencere.tell_browser(WEB, { command = "find", pattern = event.text, case = false })
+			return false
 		elseif event.type == "key" and focused == FIND and event.key == "enter" then
 			return ask(event.mods.shift and "find_previous" or "find_next")
 		elseif event.type == "key" and finding and event.key == "escape" then
@@ -202,19 +203,25 @@ return {
 			-- where the page sent it, which the page is not told.
 			finding = true
 			focused = FIND
-			return { keyboard = { field = FIND }, fill = { [FIND] = { select = true } }, redraw = true }
+			pencere.focus(FIND)
+			pencere.fill(FIND, { select = true })
+			return true
 		elseif event.type == "key" and event.mods.command and (event.key == "=" or event.key == "-" or event.key == "0") then
 			local zoom = event.key == "0" and 1 or stepped(state and state.zoom or 1, event.key == "=" and 1 or -1)
-			return { browser = { [WEB] = { zoom = zoom } } }
+			pencere.tell_browser(WEB, { zoom = zoom })
+			return false
 		elseif event.type == "key" and event.key == "left" and event.mods.command then
 			-- Not a key of the page's list: the browser was given it and had no use for it.
 			return ask("back")
 		elseif event.type == "key" and event.key == "enter" and typed ~= "" then
-			return { browser = { [WEB] = { go = address_of(typed) } } }
+			pencere.tell_browser(WEB, { go = address_of(typed) })
+			return false
 		elseif event.type == "key" and event.key == "l" and event.mods.command then
 			-- The browser had the keyboard and kept this key for the page.
 			writing = true
-			return { keyboard = { field = ADDRESS }, fill = { [ADDRESS] = { select = true } } }
+			pencere.focus(ADDRESS)
+			pencere.fill(ADDRESS, { select = true })
+			return true
 		end
 	end,
 }

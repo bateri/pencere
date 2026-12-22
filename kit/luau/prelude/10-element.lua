@@ -608,7 +608,7 @@ end
 -- when `id` is nil). The host keeps its document, edits it, lays out and draws its lines and
 -- scrolls them (as a box that scrolls: `pencere.layout.scroll_to(id, …)`); the page is told what
 -- changed (`editor_ready` once it has made it, `edit`, `selection`, `viewport`, `editor_refused`,
--- and `found` while it searches) and asks for what it wants in a reply (`editor = { [id] = … }`). Its document lives as long as an editor of its name is on the page,
+-- and `found` while it searches) and asks for what it wants of it (`pencere.tell_editor(id, …)`). Its document lives as long as an editor of its name is on the page,
 -- hidden or not. `options` (all optional): `wrap`, `tab_width` (4), `hard_tabs`, `gutter` (true),
 -- `read_only`, `input` ("editor", or "page": every key the page's), `hint` (what it says while
 -- empty), `pairs` (the brackets and quotes that close themselves: "()[]{}" or { "()", "[]" }); what
@@ -779,7 +779,7 @@ end
 -- The box is the room of a browser the host puts there, named `id` (the element's own name when
 -- `id` is nil): the host's engine loads the pages and draws them in the room. It lives as long as
 -- an element of that name is on the page, hidden or not, and its history goes with it; the same
--- `id` is the same browser. Where it goes is not an option but an ask, in the `browser` of a reply:
+-- `id` is the same browser. Where it goes is not an option but an ask (`pencere.tell_browser`):
 -- `{ go = "https://..." }`, `{ zoom = 1.25 }` (from 0.25 to 5), or `{ command = name }`: "back", "forward",
 -- "reload" (`cache = false` loads the page again from where it is), "stop", "find" (`pattern`, `case`),
 -- "find_next", "find_previous", "stop_finding", "devtools", "clear_cache" (the files the browser
@@ -1254,7 +1254,7 @@ local HAS = {
 	["element.carry_lends"] = true,
 	-- The pasteboard takes files by name (`copy = { id =, files =, cut = }`) and a page asks for the paste
 	-- (`paste = true`, `{ move = true }`), which comes back as `files` (`source` "paste" or "pane").
-	["reply.copy_files"] = true,
+	["copy.files"] = true,
 	-- What an editor took after the first kit, as `editor.<option>`: a zone that is as tall as `rows`
 	-- of the editor's rows (`{ zone = name, rows = 3 }`), and the row's height in `scroll_extent`.
 	["editor.zone_rows"] = true,
@@ -1343,7 +1343,7 @@ local HAS = {
 	["motion.text_size"] = true, ["motion.transform"] = true, ["motion.loop"] = true,
 	["motion.auto_size"] = true, ["motion.set"] = true,
 	["motion.shift.rotate"] = true, ["motion.shift.scale"] = true,
-	-- The vibration of the trackpad: the reply's `haptic`, and each ready pattern as `haptic.<name>`
+	-- The vibration of the trackpad: `pencere.haptic`, and each ready pattern as `haptic.<name>`
 	-- (below).
 	["haptic"] = true,
 	-- `pencere.title` and `pencere.status`: what the page says for its terminal.
@@ -1354,7 +1354,7 @@ local HAS = {
 for name in string.gmatch("tick tap thud snap bump double success warning error rise fall rumble heartbeat", "%S+") do
 	HAS["haptic." .. name] = true
 end
--- The sounds: the reply's `sound`, the formats of a file a page names (`sound.wav`, `sound.ogg`), and each
+-- The sounds: `pencere.sound`, the formats of a file a page names (`sound.wav`, `sound.ogg`), and each
 -- of the kit's own as `sound.<name>`. The names are the kit's in `pencere_view::sound::NAMES` (a test
 -- holds the two lists to each other).
 HAS["sound"] = true
@@ -1372,6 +1372,10 @@ pencere.roles = roles
 function pencere.has(name)
 	if type(name) ~= "string" then
 		refuse("pencere.has takes the name of a thing, not " .. type(name))
+	end
+	-- A terminal of plain cells opens an address and no file: the page's program opens it there.
+	if name == "open.file" then
+		return host.opens_files()
 	end
 	return HAS[name] == true
 end

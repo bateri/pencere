@@ -357,7 +357,7 @@ fn a_page_asks_to_open_a_link_and_is_never_answered() {
     rig.page(r#"{"link":{"url":"https://example.com/docs"}}"#);
     let (wrote, acted) = rig.take();
     assert!(wrote.is_empty());
-    let [Action::OpenLink { link, url }] = acted.as_slice() else {
+    let [Action::OpenLink { link, url, .. }] = acted.as_slice() else {
         panic!("{acted:?}");
     };
     assert_eq!(url, "https://example.com/docs");

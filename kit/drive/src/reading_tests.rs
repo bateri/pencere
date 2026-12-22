@@ -669,7 +669,8 @@ return {
     handle = function(event)
         if event.type == "viewport" and not loaded then
             loaded = true
-            return { editor = { sql = { load = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20" } } }
+            pencere.tell_editor("sql", { load = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20" })
+            return false
         elseif event.type == "release" then
             pencere.call("save", nil, function(result, error)
                 saved = "saved"

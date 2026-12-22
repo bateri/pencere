@@ -2212,7 +2212,7 @@ fn a_terminal_that_draws_pictures_but_does_not_say_how_large_its_cells_are_takes
 const F8: &[u8] = b"\x1b[19~";
 const F9: &[u8] = b"\x1b[20~";
 
-/// The address `overlays.lua` asks the host to open on F2.
+/// The address `overlays.lua` opens: on F6 for the key, on F2 by itself, a moment later.
 const LINK: &str = "https://example.org/pencere?x=1";
 
 /// The page of `overlays.lua` in a terminal that draws pictures, with the variables of the
@@ -2278,6 +2278,21 @@ fn a_link_the_person_presses_is_opened_where_the_person_is_and_not_for_the_page_
     terminal.quiet();
     assert_eq!(terminal.opened(), [LINK, LINK]);
     assert_eq!(count(&terminal.raw, b"\x1b]52;"), 0, "nothing was copied");
+    assert_eq!(terminal.pixels(100, 30), resting);
+    end(&mut terminal);
+}
+
+/// What a key of the page opens is the person's own word: the opener has it at once, and nothing is
+/// drawn over the page to ask.
+#[test]
+#[ignore = "heavy: starts a page, which compiles the interpreter"]
+fn a_link_a_key_opens_is_opened_at_once_and_not_asked_about() {
+    let mut terminal = start_overlays(&[]);
+    let resting = terminal.pixels(100, 30);
+    terminal.type_bytes(b"\x1b[17~");
+    terminal.until_opened(1);
+    terminal.quiet();
+    assert_eq!(terminal.opened(), [LINK]);
     assert_eq!(terminal.pixels(100, 30), resting);
     end(&mut terminal);
 }

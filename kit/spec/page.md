@@ -2,7 +2,7 @@
 
 This topic says what a script of a page can use, and which of its functions the host calls.
 
-Version `0.1` of the kind `lua` ([the protocol](../../spec/draft/pencere.md), Sections 5.5 and 9.8).
+Version `0.2` of the kind `lua` ([the protocol](../../spec/draft/pencere.md), Sections 5.5 and 9.8).
 
 The kit's document is normative for what the protocol leaves to the kit, with the prelude [`luau/prelude`](../luau/prelude) for the page API of `lua` views.[^topic] The key words are those of Section 2 of the protocol. A statement in it that the prelude contradicts is a mistake in the document.
 
@@ -58,7 +58,7 @@ What the page API finds wrong in what a function of the page returned has no lin
 
 A mistake that is found only once the tree is made says its words alone. It is in a style value or a colour that is not one. No line of the script is there to name by then.
 
-[^returned]: A `render` that gives no element is one, and so is a reply's `wake`.
+[^returned]: A `render` that gives no element is one, and so is a `handle` that returns a table.
 
 ## What a script returns
 
@@ -69,6 +69,8 @@ A script **returns the page**, a table of the functions the host calls.
   - `animating` asks for the next frame at once. A page at rest costs no frames.
   - `wake_at` is a time on the clock of `now`. It asks a page at rest to be rendered once more then.
 - `settle() -> boolean` (optional) is called when the page was laid out. It brings back what depends on the layout. `true` when something changed. A timer set here is asked for: the kit has the page rendered again. What is asked of the program here (`pencere.call`) is sent then.
-- `handle(event) -> reply` (optional) is called when the person did something, or the time the page asked to be woken at came. See [Events](events.md#what-a-page-is-told).
-- `message(message) -> reply` (optional) is called when the program said something that no `pencere.call` or `pencere.subscribe` of the page was waiting for, and that is not an answer to a request the kit numbered ([The page and its program](program.md)). `message` is the decoded JSON.
-- `room() -> reply` (optional) is called when the program has read enough that a message `pencere.send` answered `false` to may be sent again.
+- `handle(event) -> frame` (optional) is called when the person did something, or the time the page asked to be woken at came. See [Events](events.md#what-a-page-is-told).
+- `message(message) -> frame` (optional) is called when the program said something that no `pencere.call` or `pencere.subscribe` of the page was waiting for, and that is not an answer to a request the kit numbered ([The page and its program](program.md)). `message` is the decoded JSON.
+- `room() -> frame` (optional) is called when the program has read enough that a message `pencere.send` answered `false` to may be sent again.
+
+The `frame` that `handle`, `message` and `room` return is `true` where a frame is worth drawing, `false` or nothing where none is. What the page wants of the host (the pasteboard, a menu, something to open) it asks for by calling a function ([Answering an event](events.md#answering-an-event)).

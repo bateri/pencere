@@ -27,7 +27,7 @@ let route = page.key(key, mods);   // a key: the page's command, an editor's, th
 page.wheel(at, dx, dy, phase);     // the box under the pointer scrolls, at once
 
 // When woken, or after telling it something: what it said, done in the order every host does it.
-page.drain().deliver(&mut my_host); // impl Host: pasteboard, pointer, fields, link, menu, program…
+page.drain().deliver(&mut my_host); // impl Host: pasteboard, pointer, fields, what to open, menu, program…
 
 // A frame, when the host draws one: the draw list in pixels, with the editors drawn in.
 let mut painted = page.frame(FrameAt { size, scale, now, reduce_motion });
@@ -137,7 +137,7 @@ its own.
   (the feature `program`, below).
 - **What a person sees:** `words` (drawn, in order), `says`, `words_in(id)`, `tree_words`, `bounds`,
   `editor` (the document: text, selections, version, decorations), `editor_text`, `focus`,
-  `field`, `outline` (fields, screen reader, tooltips, commands), `cursor`, `pasteboard`, `links`,
+  `field`, `outline` (fields, screen reader, tooltips, commands), `cursor`, `pasteboard`, `opened`, `links`,
   `menu`, `closed`, `diagnostics`, `ended`; and what went on: `sent`, `received`, `replies`,
   `told`, `list`,
   `laid`, `root`, `now`, `asks_at`.

@@ -13,14 +13,14 @@
 --   end,
 --   settle = function() return u:settle() end,
 --   handle = function(event)
---       local reply, actions, taken = u:handle(event)
+--       local frame, actions, taken = u:handle(event)
 --       for _, act in actions do            -- { from = "save", kind = "press" }
---           reply = pencere.merge(reply, on_action(act))
+--           frame = on_action(act) or frame
 --       end
 --       if not taken then
---           reply = pencere.merge(reply, on_event(event))
+--           frame = on_event(event) or frame
 --       end
---       return reply
+--       return frame
 --   end,
 --
 -- A component is a method of the context, called in `render` with a name and its props; what the

@@ -27,7 +27,7 @@ pub const DEVICE_ATTRIBUTES: &[u8] = b"\x1b[?62;4c";
 
 /// The version of the interface of a Lua script the terminal draws itself that the stand-in speaks:
 /// `0.1`, the one version the kit has (specification §5.5).
-pub const KIT_VERSION: &str = "0.1";
+pub const KIT_VERSION: &str = "0.2";
 
 /// A pixel is not a cell, but the view's container is told in pixels.
 pub const CELL_WIDTH: u32 = 8;
@@ -367,7 +367,7 @@ mod tests {
             .collect();
         assert_eq!(lua.len(), 1);
         assert_eq!(lua[0].versions, [KIT_VERSION]);
-        assert_eq!(KIT_VERSION, "0.1");
+        assert_eq!(KIT_VERSION, "0.2");
     }
 
     /// The stand-in names itself as the stand-in, and a test that plays another terminal gives its

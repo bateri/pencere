@@ -4061,6 +4061,9 @@ void sound_of(lua_State* L, int index, pencere_view_types_reply_t& out) {
     }
 }
 
+// A line or a column as the interface has it: the most it can say, for a number past that.
+uint32_t place_number(double value) { return value >= 4294967295.0 ? 4294967295u : (uint32_t)value; }
+
 }  // namespace
 
 int reply_call(lua_State* L) {
@@ -4245,16 +4248,43 @@ int reply_call(lua_State* L) {
         luaL_error(L, "copy is words, or { text =, files =, id =, cut = }");
     }
     lua_pop(L, 1);
-    // A link to open in the person's browser: the host holds it to the rule of a web page's
-    // `link` and drops one it may not open, so only what is not an address at all is an error.
-    get(L, 1, "link");
-    if (lua_type(L, -1) == LUA_TSTRING) {
-        size_t length = 0;
-        const char* bytes = lua_tolstring(L, -1, &length);
-        out.link.is_some = true;
-        out.link.val = host_string(bytes, length);
-    } else if (!lua_isnil(L, -1)) {
-        luaL_error(L, "link is a string: the http or https address to open");
+    // Something to open: { url = } or { file =, line =, column = } or { folder = }, and `outside`. The
+    // prelude made the table (`pencere.open`) and checked its members; the host drops what it may not open.
+    get(L, 1, "open");
+    if (lua_type(L, -1) == LUA_TTABLE) {
+        int open = lua_gettop(L);
+        out.open.is_some = true;
+        out.open.val.outside = flag(L, open, "outside");
+        auto& target = out.open.val.target;
+        static const char* const kinds[] = {"url", "file", "folder"};
+        static const uint8_t tags[] = {PENCERE_VIEW_TYPES_OPEN_TARGET_URL, PENCERE_VIEW_TYPES_OPEN_TARGET_FILE,
+                                       PENCERE_VIEW_TYPES_OPEN_TARGET_FOLDER};
+        bool named = false;
+        for (int kind = 0; kind < 3 && !named; kind++) {
+            get(L, open, kinds[kind]);
+            if (lua_type(L, -1) == LUA_TSTRING) {
+                size_t length = 0;
+                const char* bytes = lua_tolstring(L, -1, &length);
+                named = true;
+                target.tag = tags[kind];
+                if (kind == 0) target.val.url = host_string(bytes, length);
+                if (kind == 2) target.val.folder = host_string(bytes, length);
+                if (kind == 1) {
+                    target.val.file.path = host_string(bytes, length);
+                    target.val.file.line = {false, 0};
+                    target.val.file.column = {false, 0};
+                    get(L, open, "line");
+                    if (lua_type(L, -1) == LUA_TNUMBER) target.val.file.line = {true, place_number(lua_tonumber(L, -1))};
+                    lua_pop(L, 1);
+                    get(L, open, "column");
+                    if (lua_type(L, -1) == LUA_TNUMBER)
+                        target.val.file.column = {true, place_number(lua_tonumber(L, -1))};
+                    lua_pop(L, 1);
+                }
+            }
+            lua_pop(L, 1);
+        }
+        if (!named) luaL_error(L, "pencere.open takes an address, or { file = path }, { folder = path }");
     }
     lua_pop(L, 1);
     // A panel for the person: the Open panel (`pick = true`, or `{ multiple = true }`) or the Save

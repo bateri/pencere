@@ -62,7 +62,7 @@ use crate::message::{
     SUPPORTED_VERSIONS, TokenProbe, ViewOffer,
 };
 use crate::sandbox::{self, Access, AccessError, Consent, Grant};
-use crate::take::Kind;
+use crate::take::{Kind, Take};
 use crate::text;
 use crate::theme::Theme;
 use crate::token::{Entropy, Token};
@@ -200,7 +200,7 @@ pub struct Config {
     /// What a page is told.
     pub view: ViewContext,
     /// Whether the host opens the links a view asks for: a page's `link` messages (specification
-    /// §9.7) and the link of a kit view's reply ([`Session::module_link`], §9.8).
+    /// §9.7) and the addresses a kit view asks for ([`Session::module_open`], §9.8).
     pub open_links: bool,
     /// The kinds of view the host will open, each with the versions of its interface it speaks
     /// (specification §5.2): what its `welcome` offers of what the program's `hello` listed.
@@ -414,14 +414,26 @@ pub enum Action {
     /// read, or a `context` for a page.
     ToView(String),
     /// A view asks to open this `http` or `https` link in the person's browser: a page with its
-    /// `link` message (specification §9.7), a kit view with the link of its reply (§9.8,
-    /// [`Session::module_link`]). The terminal asks the person if it wants and answers with
+    /// `link` message (specification §9.7), a kit view of itself and not for what the person did (§9.8,
+    /// [`Session::module_open`]). The terminal asks the person if it wants and answers with
     /// [`Session::link_decision`]; the view is never answered.
     OpenLink {
         /// Identifies the request in the answer.
         link: u32,
         /// The URL.
         url: String,
+        /// In the person's own browser, and not in what they chose for addresses in the terminal.
+        outside: bool,
+    },
+    /// Open this for the person, who asked for it by what they did in a kit view (§9.8,
+    /// [`Session::module_open`]): an address, a file or a folder of the program's machine, in what the
+    /// person chose for it in the terminal, or an address in their own browser (`outside`). There is
+    /// no question and no answer.
+    Open {
+        /// What to open.
+        target: Take,
+        /// In the person's own browser; only ever an address.
+        outside: bool,
     },
     /// Tear the view down and stop serving its bundle. Nothing is waited for and the view is not
     /// told (specification §10.2): the questions about links that are still open are void, and so

@@ -14,7 +14,7 @@ use pencere_drive::keyboards::Layout;
 use pencere_drive::reading::{full, keys_of};
 use pencere_drive::shot::{Fonts, Palette};
 use pencere_view::edit::EditCommand;
-use pencere_view::{AccessibleRole, FieldKind, Id, Measure, Payload, Point, Rect};
+use pencere_view::{AccessibleRole, FieldKind, Id, Measure, OpenTarget, Payload, Point, Rect};
 use serde_json::Value as Json;
 
 mod browsing;
@@ -1573,8 +1573,25 @@ impl UserData for Handle {
         methods.add_method("pasteboard", |_, this, ()| {
             this.look(|page| page.pasteboard().map(str::to_owned))
         });
-        methods.add_method("links", |_, this, ()| {
-            this.look(|page| page.links().to_vec())
+        methods.add_method("opened", |lua, this, ()| {
+            let asked = this.look(|page| page.opened().to_vec())?;
+            let list = lua.create_table()?;
+            for (open, by_person) in asked {
+                let entry = lua.create_table()?;
+                match open.target {
+                    OpenTarget::Url(url) => entry.set("url", url)?,
+                    OpenTarget::File { path, line, column } => {
+                        entry.set("file", path)?;
+                        entry.set("line", line)?;
+                        entry.set("column", column)?;
+                    }
+                    OpenTarget::Folder(path) => entry.set("folder", path)?,
+                }
+                entry.set("outside", open.outside)?;
+                entry.set("person", by_person)?;
+                list.push(entry)?;
+            }
+            Ok(list)
         });
         // What the page asked the trackpad to do, in order: a list of the events of each pattern
         // (`at`, `seconds`, `intensity`, `intensity_end`, `sharpness`, `sharpness_end`), or `false`

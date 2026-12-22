@@ -143,14 +143,13 @@ local Bar = core.component("find_bar", {
 			state.editor = props.editor
 			state.count, state.current, state.invalid = nil, nil, false
 			pencere.time.after(0, function()
-				local asks = {}
 				if old ~= nil then
-					asks[old] = { command = "stop_finding" }
+					pencere.tell_editor(old, { command = "stop_finding" })
 				end
 				if state.query ~= "" then
-					asks[props.editor] = search_of(state, props)
+					pencere.tell_editor(props.editor, search_of(state, props))
 				end
-				return next(asks) ~= nil and { editor = asks } or nil
+				return nil
 			end)
 		end
 		local found, invalid = state, state.invalid
@@ -253,7 +252,8 @@ local Bar = core.component("find_bar", {
 				action.kind = kind
 				return true, action
 			end
-			return { editor = { [editor] = command } }
+			pencere.tell_editor(editor, command)
+			return false
 		end
 		local function again()
 			state.invalid, state.count, state.current = false, nil, nil
@@ -271,7 +271,8 @@ local Bar = core.component("find_bar", {
 			if of_page then
 				return true, { kind = "close" }
 			end
-			return pencere.merge(ask({ command = "stop_finding" }), true), { kind = "close" }
+			ask({ command = "stop_finding" })
+			return true, { kind = "close" }
 		end
 		local name = part.part
 		if name == "query" or name == "replace" then

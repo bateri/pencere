@@ -714,6 +714,36 @@ impl Panel {
     }
 }
 
+/// What a page asks to be opened ([`Open`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OpenTarget {
+    /// An address, by the rule of a web page's `link` (specification §9.7, §9.8): `http` or
+    /// `https`, every byte of it printable ASCII without the space, at most 8192 bytes.
+    Url(String),
+    /// A file of the program's machine, by its absolute path, and the line and the column (from 1,
+    /// a column only with a line) to show.
+    File {
+        /// The path, as the program's machine writes it.
+        path: String,
+        /// The line to show.
+        line: Option<u32>,
+        /// The column to show.
+        column: Option<u32>,
+    },
+    /// A folder of the program's machine, by its absolute path.
+    Folder(String),
+}
+
+/// Something a page asks its host to open ([`Reply::open`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Open {
+    /// What to open.
+    pub target: OpenTarget,
+    /// In the person's own browser and not in what they chose for addresses in the host. Only an
+    /// address is asked for so: a file is opened outside by the program, on its own machine.
+    pub outside: bool,
+}
+
 /// What a page says back after an [`Input`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reply {
@@ -744,12 +774,11 @@ pub struct Reply {
     /// What the page asks of its browsers, in order, each with the browser's name
     /// ([`BrowserAsk`]). The drive holds an address in them to the rule of `link`, below.
     pub browser: Vec<(Id, BrowserAsk)>,
-    /// A link the page asks the host to open in the person's browser, as a web page's `link`
-    /// message asks (specification §9.7, §9.8): an `http` or `https` address, every byte of it
-    /// printable ASCII without the space, at most 8192 bytes. The host should ask the person first,
-    /// drops any other link, and never tells the page what came of it. It is the host's, not a
+    /// Something the page asks the host to open ([`Open`]). In the reply to something the person did
+    /// the host opens it as it is; in any other an address is asked about first, and a file or a
+    /// folder is passed over. The page is never told what came of it. It is the host's, not a
     /// message to the program.
-    pub link: Option<String>,
+    pub open: Option<Open>,
     /// The page asks to be woken this many seconds from now (0: at the next frame): once the time
     /// has come it is told [`Event::Wake`], and answers as it answers any event — the work a page
     /// does over time (a long document read a piece at a time, a save after the person stops
@@ -802,13 +831,6 @@ impl Reply {
     #[must_use]
     pub fn with_cursor(mut self, cursor: Cursor) -> Self {
         self.cursor = cursor;
-        self
-    }
-
-    /// The same reply, asking the host to open `url` in the person's browser ([`Reply::link`]).
-    #[must_use]
-    pub fn with_link(mut self, url: impl Into<String>) -> Self {
-        self.link = Some(url.into());
         self
     }
 

@@ -36,7 +36,7 @@ A message the program cannot take yet waits its turn (`pencere.send`, the raw wo
 
 Anything else is a mistake of the script, at its line ([The Lua page API](page.md)).
 
-`done(result, err)` is called once when the program answers a call, with its `result`, or with `nil` and `err`, `{ code =, message = }`. `progress(report)`, `on_value(value)` and `on_error(err)` are called as the program says. What each of them returns is the page's reply to it, as `handle`'s is ([What a reply may ask](events.md#what-a-reply-may-ask)): `nil`, `true`, `false` or a table. A function that has nothing to ask returns nothing, and one that returns a number or a string is a mistake of the script ([What a reply may ask](events.md#what-a-reply-may-ask)).
+`done(result, err)` is called once when the program answers a call, with its `result`, or with `nil` and `err`, `{ code =, message = }`. `progress(report)`, `on_value(value)` and `on_error(err)` are called as the program says. What each of them returns is what `handle` does ([Answering an event](events.md#answering-an-event)): `true` where a frame is worth drawing, `false` or nothing where none is. What it wants of the host it asks as `handle` does, by calling a function.
 
 `pencere.call` and `pencere.subscribe` give back the number of the request, which the kit chooses, from 1 and up.
 

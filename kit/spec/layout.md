@@ -134,14 +134,15 @@ A page that wants its editors to look as the person's terminal does gives them a
 
 ## Timers
 
-Timers run when the host wakes the page (a reply's `wake`, [Replies](replies.md)), and are named as the program runner's.
+Timers run when the host wakes the page ([What a page asks](asks.md#being-woken)), and are named as the program runner's.
 
 ### Setting a timer
 
 - `pencere.time.after(seconds, fn)` runs `fn` once, `seconds` (0 or more) from now.
 - `pencere.time.every(seconds, fn)` runs it every `seconds` (more than 0) from then on, once, and not once for each run it fell behind on.
+- `pencere.time.wake(seconds)` has `handle` told `{ type = "wake", now = }` once, `seconds` from now, for a page that does what is to come of the time in `handle`.
 
-Both return a timer: `:cancel()` stops it (`true` where it was still waiting) and `:active()` says whether it waits. A timer has nothing else a script can read.
+Each returns a timer: `:cancel()` stops it (`true` where it was still waiting) and `:active()` says whether it waits. A timer has nothing else a script can read.
 
 ### The time
 
@@ -152,34 +153,27 @@ Both return a timer: `:cancel()` stops it (`true` where it was still waiting) an
 
 ### When a timer runs
 
-The kit asks for the wakes its timers want with the page's replies and frames. When the page is woken the kit runs the timers that are due, in the order of their times (and of their making). The kit does so before `handle` is told of the wake, which it is only where the page asked a `wake` itself.
+The kit asks for the wakes its timers want with the page's answers and frames. When the page is woken the kit runs the timers that are due, in the order of their times (and of their making). The kit does so before `handle` is told of the wake, which it is only where the page asked to be (`pencere.time.wake`).
 
-What `fn` returns is a reply, put together with the other timers' and the page's:
-
-- every ask of an editor, in order;
-- a frame where any wants one;
-- of what says one thing (the keyboard, the pasteboard, a link), the last;
-- the earliest wake.
+What `fn` returns is what `handle` does, `true` where a frame is worth drawing. What it asks goes out with what the other timers and the page ask, in the order it was asked ([What a page asks](asks.md#when-what-is-asked-goes-out)).
 
 A timer set while the page is woken counts from the wake's time, and one it sets runs at a later wake, not at that one.
 
 A timer set anywhere else (an event, a message, `render`, the script's start) counts from the next wake, which the kit asks for at once. The time the page last had may be that of a frame long gone, so a timer is late by at most a frame and never early.
 
-One set in `settle`, which has no reply, has the page rendered again, and its frame asks.
+One set in `settle`, which has no answer, has the page rendered again, and its frame asks.
 
-An error in `fn` is the page's, with its line. A page that sets none and asks no `wake` is asked and told nothing new.
+An error in `fn` is the page's, with its line. A page that sets none is never woken.
 
 ## What the kit puts together
 
-What the kit puts together, it holds to what a reply may hand the editors ([What a host does for a kit view](host.md): 1 MiB of text, 20 000 decorations).
+What the kit puts together, it holds to what one answer may hand the editors ([What a host does for a kit view](host.md): 1 MiB of text, 20 000 decorations).
 
-What the page's parts return (`syntax:reply`, the timers, the page's own reply) is one reply. The decorations that would take it past that wait for the page's next reply, which the kit asks a wake for at once.
+What the page's parts ask (a syntax, the timers, the page's own `handle`) goes out in one answer. The decorations that would take it past that wait for the page's next answer, which the kit asks a wake for at once.
 
 They wait in their order, and with each of them every decoration after it for the same editor, so that what a layer is given last is what it has. They are made against a version, which the editor carries over what is done in between.
 
-Nothing else waits. A load, a change, a selection or a command goes when the page asks it. An ask too large for a reply by itself goes as it is, for the host to refuse ([What a host does for a kit view](host.md): the page fails, as a module's would).
-
-How replies are put together is `pencere.merge`'s ([Replies](replies.md)).
+Nothing else waits. A load, a change, a selection or a command goes when the page asks it. An ask too large for an answer by itself goes as it is, for the host to refuse ([What a host does for a kit view](host.md): the page fails, as a module's would).
 
 ## A long list
 
@@ -318,7 +312,7 @@ It changes them through the methods:
 - `focus_on(id)`: puts the keyboard on `id`. It gives `true` where the keyboard moved;
 - `focus_step(layout, back)`: to the next element that takes the keyboard, or the one before. It gives the element the keyboard is on now.
 
-What `point` and `focus_on` give, `true` or `false`, is a reply a handler may return (a frame is worth drawing or not). An element's id is not: what `press`, `release` and `focus_step` give is a mistake of the script if `handle` returns it ([What a reply may ask](events.md#what-a-reply-may-ask)). A page says what it asks of the host itself, `return { redraw = true }`.
+What `point` and `focus_on` give, `true` or `false`, is what a handler may return (a frame is worth drawing or not). An element's id is not: what `press`, `release` and `focus_step` give is a mistake of the script if `handle` returns it ([Answering an event](events.md#answering-an-event)). A page says itself whether a frame is worth drawing, `return true`.
 
 `key_path(layout)` is where a key goes, the focused element and the named ones around it.
 

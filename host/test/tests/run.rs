@@ -1561,13 +1561,17 @@ fn a_test_reads_what_the_page_asked_the_trackpad_to_do() {
 	end,
 	handle = function(e)
 		if e.type == "key" and e.key == "a" then
-			return { haptic = "snap" }
+			pencere.haptic("snap")
+			return false
 		elseif e.type == "key" and e.key == "b" then
-			return { haptic = { events = { { at = 0.1, seconds = 0.2, intensity = 0.3, intensity_end = 0.9 } } } }
+			pencere.haptic({ events = { { at = 0.1, seconds = 0.2, intensity = 0.3, intensity_end = 0.9 } } })
+			return false
 		elseif e.type == "key" and e.key == "c" then
-			return { haptic = false }
+			pencere.haptic(false)
+			return false
 		elseif e.type == "key" and e.key == "d" then
-			return { haptic = { name = "thud", intensity = 0.5 } }
+			pencere.haptic({ name = "thud", intensity = 0.5 })
+			return false
 		end
 	end,
 }
@@ -1623,11 +1627,14 @@ fn a_test_reads_what_the_page_asked_of_its_sounds() {
 	end,
 	handle = function(e)
 		if e.type == "key" and e.key == "a" then
-			return { sound = "success" }
+			pencere.sound("success")
+			return false
 		elseif e.type == "key" and e.key == "b" then
-			return { sound = { { name = "tap", volume = 0.5, pitch = 2 }, false, "snap" } }
+			pencere.sound({ { name = "tap", volume = 0.5, pitch = 2 }, false, "snap" })
+			return false
 		elseif e.type == "key" and e.key == "c" then
-			return { redraw = true, sound = "nope" }
+			pencere.sound("nope")
+			return true
 		end
 	end,
 }
@@ -1925,7 +1932,8 @@ return {
 			local file = e.files[1]
 			say("files " .. e.source .. " " .. tostring(e.move) .. " " .. file.name .. " " .. tostring(file.path) .. " " .. tostring(file.mark))
 		elseif e.type == "key" and e.mods.command and e.key == "v" then
-			return { paste = { move = true } }
+			pencere.paste_files({ move = true })
+			return false
 		end
 		return true
 	end,
@@ -1980,7 +1988,8 @@ return {
 		if e.type == "lending" then
 			say("lending " .. e.carry .. " " .. e.index .. " " .. e.handle .. " " .. tostring(e.entry and e.entry.name))
 		elseif e.type == "key" and e.mods.command and (e.key == "c" or e.key == "x") then
-			return { copy = { files = { { name = "a.txt", size = 5, type = "text/plain" }, { name = "d", size = 0, folder = true } }, id = "clip", cut = e.key == "x" } }
+			pencere.copy({ files = { { name = "a.txt", size = 5, type = "text/plain" }, { name = "d", size = 0, folder = true } }, id = "clip", cut = e.key == "x" })
+			return false
 		end
 		return true
 	end,
@@ -2872,14 +2881,15 @@ fn the_keys_of_a_menu_entry_are_written_as_the_page_presses_them() {
 	end,
 	handle = function(e)
 		if e.type == "press" then
-			return { menu = { at = { x = 10, y = 10 }, entries = {
+			pencere.menu({ at = { x = 10, y = 10 }, entries = {
 				{ title = "Close", keys = "ctrl+w" },
 				{ title = "Rename", keys = "f2" },
 				{ title = "Find", keys = "ctrl+shift+k" },
 				{ title = "Open", keys = "cmd+shift+o" },
 				{ title = "Plain" },
 				"-",
-			} } }
+			} })
+			return false
 		end
 	end,
 }
@@ -3112,7 +3122,7 @@ return {
 		for _, act in actions do
 			if act.kind == "move" then
 				said = "moved " .. table.concat(act.keys, ",") .. " to " .. act.target .. (act.copy and " copy" or " plain")
-				reply = pencere.merge(reply, true)
+				reply = true
 			end
 		end
 		return reply

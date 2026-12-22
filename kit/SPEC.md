@@ -14,8 +14,8 @@ The kit of the kind `lua` has one file for each topic, listed here. [The Lua pag
 
 ## Behaviour
 
-- [Events](spec/events.md): What the host tells a page, event by event, and the replies that answer them.
-- [Replies](spec/replies.md): What a reply asks of the host: fill a field, open a link, take files, pick a file, wake the page, draw larger, vibrate the trackpad.
+- [Events](spec/events.md): What the host tells a page, event by event, and how a page answers it.
+- [What a page asks](spec/asks.md): What a page asks of the host and when it goes out: fill a field, open an address or a file, pick a file, show a menu, be woken, be drawn larger.
 - [Haptics](spec/haptics.md): What a page asks of the trackpad: a ready pattern by its name or its own, and what a host does with it.
 - [Sounds](spec/sounds.md): What a page asks of the speakers: a sound of the kit's by its name or a file of its own, and what a host does with it.
 - [Commands and dragging](spec/commands.md): Commands, what can be dragged, and what can be carried out of the view.

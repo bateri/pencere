@@ -171,10 +171,10 @@ return {
 		return u:settle()
 	end,
 	handle = function(event)
-		local reply, actions = u:handle(event)
+		local frame, actions = u:handle(event)
 		for _, action in actions do
-			reply = pencere.merge(reply, act(action))
+			frame = act(action) or frame
 		end
-		return reply
+		return frame
 	end,
 }

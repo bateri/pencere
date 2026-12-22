@@ -96,6 +96,7 @@ fn name_of(action: &Action) -> Option<&'static str> {
         Action::StartView(_) => Some("start-view"),
         Action::ToView(_) => Some("to-view"),
         Action::OpenLink { .. } => Some("open-link"),
+        Action::Open { .. } => Some("open"),
         Action::DestroyView => Some("destroy-view"),
         Action::ReadFile { .. } => Some("read-file"),
         Action::WriteFile { .. } => Some("write-file"),

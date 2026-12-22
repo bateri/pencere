@@ -115,25 +115,30 @@ end
 local function handle(event)
 	local kind = event.type
 	if kind == "editor_ready" and event.editor == CODE then
-		return { editor = { [CODE] = { { load = text } } } }
+		pencere.tell_editor(CODE, { { load = text } })
+		return false
 	elseif kind == "edit" and event.editor == CODE then
 		version = event.version
-		return { editor = { [CODE] = { changes_layer(), breakpoints_layer() } } }
+		pencere.tell_editor(CODE, { changes_layer(), breakpoints_layer() })
+		return false
 	elseif kind == "gutter" and event.kind == "press" and event.button == "left" then
 		if event.column == "breakpoints" then
 			breakpoints[event.line] = not breakpoints[event.line] or nil
-			return { redraw = true, editor = { [CODE] = { breakpoints_layer() } } }
+			pencere.tell_editor(CODE, { breakpoints_layer() })
+			return true
 		elseif event.column == "changes" then
 			for _, change in CHANGES do
 				if event.line >= change.first and event.line <= change.last then
 					peek = { line = change.last, was = change.was or "(the lines as they were)" }
-					return { redraw = true, editor = { [CODE] = { peek_layer() } } }
+					pencere.tell_editor(CODE, { peek_layer() })
+					return true
 				end
 			end
 		end
 	elseif kind == "command" and event.id == "peek-close" then
 		peek = nil
-		return { redraw = true, editor = { [CODE] = { peek_layer() } } }
+		pencere.tell_editor(CODE, { peek_layer() })
+		return true
 	end
 	return nil
 end

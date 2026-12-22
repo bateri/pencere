@@ -53,8 +53,8 @@ use pencere_view::edit::{EditCommand, EditorAsk, Range};
 use pencere_view::{
     BrowserState, Button, CarryFile, Carrying, Cursor, DRAG_START, DrawList, EditorMetrics,
     Element, Event, FileEntry, FileSource, Font, GesturePhase, Id, Input, Key, KeyConvention,
-    Keyboard, Laid, Measure, MenuEntry, Metrics, Mods, Motions, Phase, Place, Point, Press, Rect,
-    Reply, Role, Saving, ScrollTo, Size, div, text,
+    Keyboard, Laid, Measure, MenuEntry, Metrics, Mods, Motions, OpenTarget, Phase, Place, Point,
+    Press, Rect, Reply, Role, Saving, ScrollTo, Size, div, text,
 };
 
 use crate::browsers::{self, Browser, Browsers};
@@ -1999,6 +1999,14 @@ impl State {
             }
             if !answer.person {
                 answer.reply.copy_files = None;
+            }
+            if !answer.acted {
+                // An address may be asked about; a file or a folder opens a program, and that is only
+                // the person's to ask.
+                answer
+                    .reply
+                    .open
+                    .take_if(|open| !matches!(open.target, OpenTarget::Url(_)));
             }
             // What the kit has to say to the page's author about a reply goes with the image's.
             self.diagnostics.append(&mut answer.reply.diagnostics);

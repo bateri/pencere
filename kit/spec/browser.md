@@ -39,7 +39,7 @@ The same `id` is the same browser:
 
 ## What a page asks of a browser
 
-Where a browser goes is not an option, since a page gives its options again at every frame and the person's links take the browser away from any address the page wrote: it is asked, in a reply (`browser = { [name] = ask, or { ask, ... } }`, [Events](events.md#what-a-reply-may-ask)).
+Where a browser goes is not an option, since a page gives its options again at every frame and the person's links take the browser away from any address the page wrote: it is asked, with `pencere.tell_browser(name, ask)`, or a list of asks ([Events](events.md#what-the-page-asks-of-its-browsers)).
 
 A page asks for the first address when the browser says it is ready. The browser tells the page what it is and does in `browser` events.
 
@@ -108,6 +108,6 @@ While a browser has the keyboard its keys are the browser's first, but two kinds
 - the ones the page listed in `keys`, which are always the page's;
 - and the ones the browser has no use for, which become the page's (above).
 
-The browser keeps the keyboard unless the reply sends it elsewhere (`keyboard = "page"`, or a field's, editor's or browser's name). A person's press in the room gives it to the browser, and a press elsewhere takes it back (`focus`, [Events](events.md#what-a-page-is-told)), as for a field.
+The browser keeps the keyboard unless the page sends it elsewhere (`pencere.focus()` for the page, or a field's, editor's or browser's name). A person's press in the room gives it to the browser, and a press elsewhere takes it back (`focus`, [Events](events.md#what-a-page-is-told)), as for a field.
 
-A reply sends the keyboard to a browser, as to a field or an editor, with `keyboard = { field = name }`: the name is the element's.
+A page sends the keyboard to a browser, as to a field or an editor, with `pencere.focus(name)`: the name is the element's.

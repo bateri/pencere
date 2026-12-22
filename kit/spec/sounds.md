@@ -2,21 +2,21 @@
 
 ## What a page asks of its sounds
 
-A reply's `sound` plays a sound: a short click when a toggle flips, a chime when a result lands. It is one of:
+`pencere.sound(what)` plays a sound: a short click when a toggle flips, a chime when a result lands. `what` is one of:
 
-- the name of a sound of the kit's: `sound = "success"`;
-- a sound of the kit's as loud and as fast as the page says: `sound = { name = "tap", volume = 0.5, pitch = 1.2 }`;
-- a sound of the page's own, a file: `sound = { file = "sounds/ding.wav", volume = 0.8 }`;
-- a list of these, started in the order written: `sound = { "tap", { name = "snap", pitch = 0.8 } }`;
-- `false`, which ends every sound the view is playing.
+- the name of a sound of the kit's: `pencere.sound("success")`;
+- a sound of the kit's as loud and as fast as the page says: `pencere.sound({ name = "tap", volume = 0.5, pitch = 1.2 })`;
+- a sound of the page's own, a file: `pencere.sound({ file = "sounds/ding.wav", volume = 0.8 })`;
+- a list of these, started in the order written: `pencere.sound({ "tap", { name = "snap", pitch = 0.8 } })`;
+- `false`, which ends every sound the view is playing: `pencere.sound(false)`.
 
 `volume` is from 0 to 1 and is 1 where it is not said. `pitch` is how much faster the sound plays, from 0.5 to 2, and is 1 where it is not said: a sound at 2 is twice as fast and an octave higher, and half as long.
 
 It is no person's permission to give and none to ask: a page that plays a sound reads nothing and takes nothing, and the worst it does is annoy. The person's remedy is the system's volume and silence, the host's own switch for sounds where it has one, or closing the view. The page is not told what came of it, or whether a speaker was there at all, or whether a switch is off.
 
-Any reply may carry it, a press's, a wake's or a program's message's.
+It may be asked in any answer: to a press, a wake or a message of the program.
 
-Sounds play over each other, as a bell and a click do. A view plays up to eight at once: the ninth silences the one that has played longest. Replies put together (`pencere.merge`, [Replies](replies.md)) keep every sound, in the order of the replies, and a `false` among them stays where it was said: what is said after it plays.
+Sounds play over each other, as a bell and a click do. A view plays up to eight at once: the ninth silences the one that has played longest. Every sound asked for in one answer plays, in the order they were asked, and a `false` among them stays where it was said: what is asked after it plays ([What a page asks](asks.md#when-what-is-asked-goes-out)).
 
 ## The sounds of the kit's
 
@@ -63,7 +63,7 @@ Do not use a sound alone to say something the person must know: a person may hav
 
 The kit reads the file and decodes it on a thread of its own, and a host is given samples, never the file. A file is at most 8 MiB, like every file of a bundle; the samples a view keeps of its files are at most 64 MiB (the ones read longest ago are let go of first), and a view names at most 1024 different sound files, counted apart from its images' paths.
 
-A page does not wait for a sound: a file that is not decoded yet plays as soon as it is. One that is not decoded a second after it was asked for is dropped and the page's author is told; it stays decoded for the next ask. A `false` in a reply that comes after the ask ends the waiting sound as it ends the playing ones.
+A page does not wait for a sound: a file that is not decoded yet plays as soon as it is. One that is not decoded a second after it was asked for is dropped and the page's author is told; it stays decoded for the next ask. A `false` asked after it ends the waiting sound as it ends the playing ones.
 
 ## What is a mistake in a sound
 
@@ -72,9 +72,9 @@ The script's mistake, which closes the page with a line of the script:
 - a value that is none of the ways above (`true`, a number, a table with both `name` and `file`, a sound that also has entries, a list that has anything but its entries in it such as `{ volume = 1 }`);
 - a list that has another list in it;
 - a `volume` or a `pitch` out of its range, or one that is not a number;
-- more than 64 sounds in one reply (replies put together are one reply: 40 and 30 are 70).
+- more than 64 sounds in one answer (all that were asked in it count: 40 and 30 are 70).
 
-What is only told to the page's author (a diagnostic, which `pencere test` reads with `page:diagnostics()`), with the rest of the reply going through:
+What is only told to the page's author (a diagnostic, which `pencere test` reads with `page:diagnostics()`), with the rest of what was asked going through:
 
 - a name the kit has no sound for;
 - a file that is not in the bundle, is not a WAV or an Ogg Vorbis file, is too large or too long to hold, or was not decoded in time.

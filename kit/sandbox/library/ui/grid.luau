@@ -215,7 +215,7 @@ end
 -- where the page has better than its cells' (nil leaves it to them); the words in its cells that no
 -- control holds and the label does not say are then read apart, after it. A column's edge is a slider
 -- of the column's width, said "<title> column width", in points. As the pointer takes an edge to the
--- narrowest or the widest a column goes the reply carries a vibration, once as it gets there (not while it
+-- narrowest or the widest a column goes the pointer's hand feels a vibration, once as it gets there (not while it
 -- stays): `haptic` is a ready pattern's name or a pattern of the page's own ("tick" where it says nothing),
 -- `false` for none.
 -- `scrollbar` is `"auto"` (the system's) or `"none"`: a grid with no bar.
@@ -496,14 +496,13 @@ local Grid = core.component("grid", {
 		end
 		local wanted = state.origin.width + at.dx
 		local width = math.min(math.max(wanted, MIN_WIDTH), MAX_WIDTH * 2)
-		local touch
-		state.origin.limited, touch = core.limit_touch(state.origin.limited, wanted <= MIN_WIDTH or wanted >= MAX_WIDTH * 2, props.haptic)
+		state.origin.limited = core.limit_touch(state.origin.limited, wanted <= MIN_WIDTH or wanted >= MAX_WIDTH * 2, props.haptic)
 		if state.widths[key] == width then
-			return touch or false
+			return false
 		end
 		state.widths[key] = width
 		state.origin.moved = true
-		return touch and pencere.merge(touch, true) or true, { kind = "resize", column = key, width = width, final = false }
+		return true, { kind = "resize", column = key, width = width, final = false }
 	end,
 	release = function(_, _, _, state, part, key)
 		if part ~= "edge" or state.origin == nil then

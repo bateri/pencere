@@ -148,7 +148,7 @@ A widget (or a part) with an `id`:
 
 `anchor` names its box, as a range's.
 
-At most 8 parts, 200 characters and 32 widgets to a line. A widget over them is a reply the host refuses. Its measure is kept with the line's, and is made again only when what it says or how wide it is changes.
+At most 8 parts, 200 characters and 32 widgets to a line. A widget over them is an ask the host refuses. Its measure is kept with the line's, and is made again only when what it says or how wide it is changes.
 
 ## Keys, commands and searches
 
@@ -276,6 +276,6 @@ The page is told the pick (`menu`, the `index` and the `entry`) as any, and neve
 
 The line's words are the kit's ("Paste"), whatever the page wrote. It pastes only into the editor that had the keyboard when the page asked for the menu, and only a line that is on. A page cannot send what is on the pasteboard to an editor the person is not in, nor give the pick another name.
 
-The line is on only in the menu a right press asked for ([Replies](replies.md#a-paste-line-is-on-only-in-the-menu-a-context-press-opened)).
+The line is on only in the menu a right press asked for ([What a page asks](asks.md#a-paste-line-is-on-only-in-the-menu-a-context-press-opened)).
 
 A page that asks for a paste by a command, `{ command = "paste" }`, or binds a key to one, `keymap = { enter = "paste" }`, is failed where it writes it, as for any word that is no command. The person's own key, `["cmd+v"] = "paste"`, as `layout.keymap` lists it, is no error and changes nothing.

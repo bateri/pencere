@@ -506,7 +506,9 @@ return {
     handle = function(event)
         if event.type == "key" and event.key == "l" then
             note("load")
-            return { redraw = true, keyboard = { field = "e" }, editor = { e = { load = "hello\nworld" } } }
+            pencere.focus("e")
+            pencere.tell_editor("e", { load = "hello\nworld" })
+            return true
         elseif event.type == "edit" then
             note("edit " .. event.origin .. " " .. pencere.layout.editor_text("e", 1, pencere.layout.editor_length("e") + 1))
         elseif event.type == "focus" then
@@ -1409,14 +1411,15 @@ return {
     end,
     handle = function(event)
         if event.type == "key" then
-            if event.key == "w" then return { wake = 2 } end
-            if event.key == "f" then return { wake = 20 } end
-            if event.key == "a" then again = 0; return { wake = 0 } end
+            if event.key == "w" then pencere.time.wake(2); return false end
+            if event.key == "f" then pencere.time.wake(20); return false end
+            if event.key == "a" then again = 0; pencere.time.wake(0); return false end
             if event.key == "d" then draw_at = 500; return true end
             if event.key == "e" then draw_at = 250; return true end
         elseif event.type == "wake" then
             said[#said + 1] = "woke " .. event.now
-            return { redraw = true, wake = again }
+            if again then pencere.time.wake(again) end
+            return true
         end
         return false
     end,
@@ -2363,6 +2366,7 @@ fn what_replies_ask_of_fields_not_yet_laid_is_held_in_order() {
         reply,
         pointer: false,
         person: false,
+        acted: false,
     };
     let mut replies = [
         answer(Reply {
@@ -2424,6 +2428,7 @@ fn what_replies_ask_of_browsers_not_yet_laid_is_held_in_order() {
         reply,
         pointer: false,
         person: false,
+        acted: false,
     };
     let mut replies = [
         answer(Reply {
@@ -2484,6 +2489,7 @@ fn the_keyboard_given_to_a_browser_a_host_does_not_show_is_dropped_and_holds_not
         },
         pointer: false,
         person: false,
+        acted: false,
     }];
     let mut held: Vec<Held> = Vec::new();
     hold(&mut replies, &[], &browsers, false, &mut held);
@@ -2506,7 +2512,8 @@ fn a_keyboard_held_for_an_editor_by_a_frame_before_the_drain_asks_for_the_frame_
             end,
             handle = function(event)
                 if event.type == "key" and event.key == "k" then
-                    return { keyboard = { field = "e" } }
+                    pencere.focus("e")
+                    return true
                 end
                 return true
             end,
@@ -2542,7 +2549,8 @@ return {
 	end,
 	handle = function(event)
 		if event.type == "editor_ready" then
-			return { editor = { code = { { load = "alpha beta" } } } }
+			pencere.tell_editor("code", { { load = "alpha beta" } })
+			return false
 		end
 		return nil
 	end,

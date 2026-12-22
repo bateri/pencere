@@ -16,9 +16,11 @@ return {
 				.. (mods.shift and "shift-" or "")
 				.. (mods.command and "cmd-" or "")
 				.. "slash"
-			return { menu = { at = { x = 80, y = 54 }, entries = { { title = name, tag = name } } } }
+			pencere.menu({ at = { x = 80, y = 54 }, entries = { { title = name, tag = name } } })
+			return false
 		elseif event.type == "menu" then
-			return { copy = event.entry.tag, redraw = true }
+			pencere.copy(event.entry.tag)
+			return true
 		end
 	end,
 }

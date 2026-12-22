@@ -241,13 +241,13 @@ impl<S: Store, E: Entropy> Session<S, E> {
         let url = serde_json::from_str::<Object<Link>>(text)
             .ok()
             .map(|message| message.0.link.0.url);
-        self.ask_link(url);
+        self.ask_link(url, false);
     }
 
     /// A view asks to open `url` (`None`: what it sent is not a link): the rule of a page's
     /// `link` (specification §9.7), which a view the terminal draws itself is held to as well
     /// (§9.8). The view is never answered.
-    pub(super) fn ask_link(&mut self, url: Option<String>) {
+    pub(super) fn ask_link(&mut self, url: Option<String>, outside: bool) {
         let Phase::Live(live) = &mut self.phase else {
             return;
         };
@@ -263,6 +263,7 @@ impl<S: Store, E: Entropy> Session<S, E> {
                 self.actions.push(Action::OpenLink {
                     link: self.links,
                     url,
+                    outside,
                 });
             }
             _ => self.ignored(),

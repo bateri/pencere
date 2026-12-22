@@ -889,13 +889,13 @@ fn a_name_the_library_has_nothing_at_and_a_path_out_of_it_are_errors_that_say_so
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives it for seconds; make check-heavy"]
 fn an_error_at_a_line_of_the_library_says_the_module_and_its_line() {
-    // `reply` of what is no syntax reads what it does not have, at a line of the module's own.
+    // `work` of nothing at all reads what it does not have, at a line of the module's own.
     let why = failed(&first_of(
         "page.lua",
         &[(
             "page.lua",
             LUA,
-            "local Syntax = require('@pencere/syntax')\nSyntax.reply({}, nil)\nreturn {}",
+            "local Syntax = require('@pencere/syntax')\nSyntax.work(nil)\nreturn {}",
         )],
         ModuleLimits::default(),
     ));

@@ -15,7 +15,7 @@ usage: pencere-fake-host [options] -- <program> [args...]
 Runs <program> on a pty and plays the host of its views: it answers the
 program's capability query, hands out the token, takes the bundle and starts a
 view that is a script, not a web view. It opens the two kinds of view: a page
-(`web` 0.1), and a Lua script the terminal draws itself (`lua` 0.1); the script plays both
+(`web` 0.1), and a Lua script the terminal draws itself (`lua` 0.2); the script plays both
 the same way, and nothing is drawn. The script is a page: it is told the
 context first, then it sends the messages it was given, and logs what the program
 says back. What happens is written to stderr, one line each, in the order it
@@ -100,7 +100,7 @@ options:
   --probe-late         connect only after the listener's time is up: it is gone
   --probe-reconnect    connect a second time once the token is read: the program
                        has closed the listener
-  --kit-version V      open the Lua script (`lua`) at version V instead of 0.1, as a
+  --kit-version V      open the Lua script (`lua`) at version V instead of 0.2, as a
                        terminal of another release of the kit does
   --allow-network      grant the origins and permissions a page asks for
                        (default: refuse them)

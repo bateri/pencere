@@ -8,6 +8,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Added
 
+- **`pencere.open`** opens an address, a file at a line or a folder in what the person chose for it in the terminal, or in the system's own application with `{ outside = true }`.
 - **An app comes back after a restart** in a terminal that brings programs back (`OSC 7577`): the terminal is told the command line that started the app while its view is up. An app has no call of its own to name another or to decline.
 - **`pencere.title` and `pencere.status`**: the app names what its view shows and says what it is doing, and the terminal shows both while the person looks elsewhere. A test reads them with `page:title()` and `page:status(id)`.
 - **A test reads how far a cut text fades**: `locator:fade()` is how far in from the end of its room the words of a thing are whole before they thin out, in points (the 22 of `truncate("fade", 22)`), and 0 for words that do not.
@@ -30,6 +31,8 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Changed
 
+- **Breaking: a page asks by calling a function, not by what it returns.** `return { copy = text }` is `pencere.copy(text)`, `return { link = url }` is `pencere.open(url)`, and a handler returns `true` to draw a frame. A page that still returns a table fails with the name of the function to call.
+- **Breaking: a test reads what a page opened with `page:opened()` and `expect(page):to_have_opened(what)`**, in place of `page:links()` and `to_have_link`: an address, a file or a folder.
 - **A test presses on a US keyboard**: `page:press("cmd+shift+c")` tells the page `C` (a host does, as ⇧ is held with ⌘) and `page:press("?")` holds ⇧, as the keys do there. A page that read `event.key` with ⌘ and ⇧ held reads it upper case now.
 
 ## [0.5.0] - 2026-12-08

@@ -10,7 +10,7 @@
 --           after = { { key = "palette", title = "Command Palette", keys = "cmd+shift+p" } } })
 --   end
 --   -- and on what the context says of the pick:
---   act.from == "code-menu" and act.kind == "menu" → reply = merge(reply, u:editor_menu_pick(act))
+--   act.from == "code-menu" and act.kind == "menu" → u:editor_menu_pick(act)
 --                                                    -- the page's own lines (act.entry) are the page's
 --
 -- The lines are Cut, Copy, Paste, Select All, Toggle Line Comment and Select All Occurrences, each
@@ -96,7 +96,7 @@ local function at_caret(editor)
 	return { x = box.x, y = box.y + box.h }
 end
 
--- The reply that asks the host for the menu of the editor `props.editor`, to be returned from `handle`.
+-- Asks the host for the menu of the editor `props.editor` (in `handle`). True, or nil where there is no place for it.
 function editor_menu.editor_menu(u, id, props)
 	check(props)
 	local entries = {}
@@ -135,8 +135,8 @@ function editor_menu.editor_menu(u, id, props)
 	return u:menu(id, entries, { at = props.at or at_caret(props.editor), editor = props.editor })
 end
 
--- The reply to the pick of one of the menu's own lines (`act`: `{ from = id, kind = "menu", entry = key, editor = editor }`):
--- the ask of the editor; nil for the page's lines, for Paste (the host did it) and for what is no pick
+-- Does the pick of one of the menu's own lines (`act`: `{ from = id, kind = "menu", entry = key, editor = editor }`):
+-- asks it of the editor. True; nil for the page's lines, for Paste (the host did it) and for what is no pick
 -- of an editor's menu.
 function editor_menu.editor_menu_pick(_, act)
 	-- The editor is the one the menu shown was of, told with the pick (the page may have asked for the menu of
@@ -149,7 +149,8 @@ function editor_menu.editor_menu_pick(_, act)
 	if ask == nil then
 		return nil
 	end
-	return { redraw = true, editor = { [editor] = { ask } } }
+	pencere.tell_editor(editor, ask)
+	return true
 end
 
 return editor_menu

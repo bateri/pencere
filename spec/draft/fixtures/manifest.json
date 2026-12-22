@@ -953,6 +953,22 @@
       "errors": []
     },
     {
+      "file": "to-program/msg-call-open.frame",
+      "direction": "to-program",
+      "note": "msg carrying a call of the reserved method pencere.open, which asks the program to open a file in its own machine's application",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "msg",
+          "id": 3,
+          "control": {},
+          "payload": "{\"call\":{\"id\":6,\"method\":\"pencere.open\",\"params\":{\"file\":\"/home/alice/report.pdf\"}}}"
+        }
+      ],
+      "errors": []
+    },
+    {
       "file": "to-program/msg-subscribe.frame",
       "direction": "to-program",
       "note": "msg carrying a subscription of the view",

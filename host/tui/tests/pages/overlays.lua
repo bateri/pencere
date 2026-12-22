@@ -1,6 +1,7 @@
 -- A page for the tests of what a screen shows over a page: a menu, the panels, a link, and an
--- editor. Every one is asked for by a key (F1 a menu, F2 a link, F4 the Open panel, F5 the Save
--- panel, F8 and F9 links that are not for a browser) and what the person did with it is written on the page.
+-- editor. Every one is asked for by a key (F1 a menu, F2 a link the page opens by itself a moment
+-- later, F4 the Open panel, F5 the Save panel, F6 a link the key opens, F8 and F9 links that are not for
+-- a browser) and what the person did with it is written on the page.
 
 local b = pencere
 
@@ -29,28 +30,41 @@ return {
 	handle = function(event)
 		if event.type == "key" then
 			if event.key == "f1" then
-				return { menu = { at = { x = 80, y = 54 }, entries = entries() } }
+				pencere.menu({ at = { x = 80, y = 54 }, entries = entries() })
+				return false
 			elseif event.key == "f2" then
-				return { link = "https://example.org/pencere?x=1" }
+				-- From a timer: nobody pressed anything for it.
+				pencere.time.after(0, function() pencere.open("https://example.org/pencere?x=1") end)
+				return false
+			elseif event.key == "f6" then
+				pencere.open("https://example.org/pencere?x=1")
+				return false
 			elseif event.key == "f3" then
 				-- A page's own word on a key: not the person's, so not for the pasteboard.
-				return { copy = "the page's own word" }
+				pencere.copy("the page's own word")
+				return false
 			elseif event.key == "f4" then
-				return { pick = { multiple = false } }
+				pencere.pick_files({ multiple = false })
+				return false
 			elseif event.key == "f5" then
-				return { save = { name = "out.txt" } }
+				pencere.save_file({ name = "out.txt" })
+				return false
 			elseif event.key == "f8" then
 				-- Addresses the host does not open: not `http` or `https`.
-				return { link = "javascript:alert(1)" }
+				pencere.open("javascript:alert(1)")
+				return false
 			elseif event.key == "f9" then
-				return { link = "file:///etc/passwd" }
+				pencere.open("file:///etc/passwd")
+				return false
 			end
 		elseif event.type == "menu" then
 			note = "picked " .. event.entry.title
 			if event.entry.tag == "copy" then
-				return { copy = "from the menu", redraw = true }
+				pencere.copy("from the menu")
+				return true
 			elseif event.entry.tag == "open" then
-				return { pick = true, redraw = true }
+				pencere.pick_files()
+				return true
 			end
 			return true
 		elseif event.type == "files" then

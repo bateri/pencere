@@ -24,13 +24,11 @@ return {{
         return pencere.div():size_full():child(pencere.editor("e", language.config):grow(1))
     end,
     handle = function(event)
-        local ask = nil
         if event.type == "viewport" and not loaded then
             loaded = true
-            ask = {{ editor = {{ e = {{ load = {document:?} }} }} }}
+            pencere.tell_editor("e", {{ load = {document:?} }})
         end
         syntax:handle(event)
-        return syntax:reply(ask)
     end,
 }}
 "#

@@ -32,6 +32,7 @@ import {
   responsePayload,
 } from "./messages.js";
 import type { ViewRequest } from "./messages.js";
+import { openOutside } from "./opening.js";
 import { readStatus, readTitle } from "./status.js";
 import type { Status } from "./status.js";
 import { TAKE_TOPIC, takeKind } from "./take.js";
@@ -125,6 +126,9 @@ export const TITLE_METHOD = "pencere.title";
 
 /** The method with which a page says what is being done, for the program to tell its terminal (§9.2). */
 export const STATUS_METHOD = "pencere.status";
+
+/** The method with which a page asks for a file to be opened in this machine's own application for it (§9.2). */
+export const OPEN_METHOD = "pencere.open";
 
 /** The greatest `id` a view can give a request (§9.2). */
 const WIDEST_ID = Number.MAX_SAFE_INTEGER;
@@ -395,6 +399,13 @@ export function createRouter(handlers: RouterHandlers, send: Send): Router {
       const said = readStatus(request.params);
       if (said !== undefined) handlers.onStatus(said.status);
       answer(id, {});
+      return;
+    }
+    if (request.method === OPEN_METHOD) {
+      void openOutside(request.params).then((refused) => {
+        if (refused === undefined) answer(id, {});
+        else tell(failurePayload(id, refused.code, refused.message));
+      });
       return;
     }
     if (request.method === KEPT_METHOD) {

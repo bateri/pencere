@@ -29,14 +29,14 @@ return {{
 		if event.type == "browser" or event.type == "browser_refused" or event.type == "browser_window" then
 			told[#told + 1] = event.type
 			if event.type == "browser" and event.status == "ready" and #told == 1 then
-				return {{ browser = {{ web = {{ go = "https://example.com/" }} }} }}
+				pencere.tell_browser("web", {{ go = "https://example.com/" }})
 			end
 			if event.type == "browser_window" then
-				return {{ browser = {{ web = {{ go = event.url }} }} }}
+				pencere.tell_browser("web", {{ go = event.url }})
 			end
 		end
 		if event.type == "key" then
-			return {{ browser = {{ web = {{ go = "file:///etc/passwd" }} }} }}
+			pencere.tell_browser("web", {{ go = "file:///etc/passwd" }})
 		end
 	end,
 }}
@@ -287,7 +287,7 @@ return {{
 			line = "window " .. event.url .. " " .. tostring(event.background)
 			return true
 		elseif event.type == "key" then
-			return {{ browser = {{ web = {asks} }} }}
+			pencere.tell_browser("web", {asks})
 		end
 	end,
 }}
@@ -598,15 +598,18 @@ return {
 		if event.type == "key" and event.key == "y" then
 			pencere.time.after(0.1, function()
 				fired = true
-				return { redraw = true, browser = { web = { go = "https://timer.example/" } } }
+				pencere.tell_browser("web", { go = "https://timer.example/" })
+				return true
 			end)
 		elseif event.type == "key" and event.key == "z" then
 			pencere.call("probe", {}, function()
 				answered = true
-				return { redraw = true, browser = { web = { go = "https://call.example/" } } }
+				pencere.tell_browser("web", { go = "https://call.example/" })
+				return true
 			end)
 		elseif event.type == "key" then
-			return { browser = { web = { go = "https://key.example/" } } }
+			pencere.tell_browser("web", { go = "https://key.example/" })
+			return false
 		end
 	end,
 }
@@ -652,7 +655,8 @@ return {
 			for i = 1, (event.key == "a" and 64 or 65) do
 				asks[i] = { command = "stop" }
 			end
-			return { browser = { web = asks } }
+			pencere.tell_browser("web", asks)
+			return false
 		end
 	end,
 }
@@ -681,9 +685,9 @@ return {
 	end,
 	handle = function(event)
 		if event.type == "key" then
-			pencere.time.after(0.1, function() return { browser = { web = { go = "https://one.example/" } } } end)
-			pencere.time.after(0.1, function() return { browser = { side = { command = "stop" } } } end)
-			pencere.time.after(0.1, function() return { browser = { web = { { command = "reload" } } } } end)
+			pencere.time.after(0.1, function() pencere.tell_browser("web", { go = "https://one.example/" }); return false end)
+			pencere.time.after(0.1, function() pencere.tell_browser("side", { command = "stop" }); return false end)
+			pencere.time.after(0.1, function() pencere.tell_browser("web", { { command = "reload" } }); return false end)
 		end
 	end,
 }

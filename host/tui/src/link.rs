@@ -1,7 +1,8 @@
 //! What the person's press on a link does (specification §9.7).
 //!
-//! A link the page asks for is shown on the bottom row first: that is the question put to the person.
-//! A press or an Enter on the row is their yes, and what it does depends on where the program is:
+//! A link the person asked for by what they did in the page is opened; one the page asks for of itself is
+//! shown on the bottom row first: that is the question put to the person, and a press or an Enter on the
+//! row is their yes. What it does depends on where the program is:
 //! on the person's own machine the address is opened in the browser the system opens it in, and
 //! where the program runs on another machine (an ssh session) it is put on the terminal's
 //! pasteboard, from where the person has it on their own. The same is done where the system's opener

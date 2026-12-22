@@ -62,12 +62,12 @@ return {
         for _, act in actions do
             table.insert(log, describe(act))
             if on_action then
-                reply = pencere.merge(reply, on_action(act, u))
+                reply = on_action(act, u) or reply
             end
-            reply = pencere.merge(reply, true)
+            reply = true
         end
         if on_event then
-            reply = pencere.merge(reply, on_event(event, u, taken))
+            reply = on_event(event, u, taken) or reply
         end
         return reply
     end,
@@ -1639,18 +1639,21 @@ end
 local function handle(event)
 	local reply, actions = u:handle(event)
 	if event.type == "editor_ready" then
-		return pencere.merge(reply, { editor = { code = { { load = text } } } })
+		pencere.tell_editor("code", { load = text })
+		return reply
 	elseif event.type == "edit" then
 		version = event.version
 	elseif event.type == "hover" and event.kind == "dwell" then
 		card = { from = event.from, to = event.to, dismiss = DISMISS,
 			word = pencere.layout.editor_text("code", event.from, event.to) }
-		return pencere.merge(reply, { redraw = true, editor = { code = { layer() } } })
+		pencere.tell_editor("code", layer())
+		return true
 	end
 	for _, act in actions do
 		if act.from == "card" and act.kind == "dismiss" then
 			card = nil
-			reply = pencere.merge(reply, { redraw = true, editor = { code = { layer() } } })
+			pencere.tell_editor("code", layer())
+			reply = true
 		end
 	end
 	return reply
@@ -3451,7 +3454,8 @@ finish = function(u, root)
 end
 on_event = function(event, u)
     if event.type == "editor_ready" then
-        return { editor = { code = { { load = S.text } } } }
+        pencere.tell_editor("code", { { load = S.text } })
+        return false
     elseif event.type == "press" and event.button == "right" and event.place then
         return u:editor_menu("code-menu", { editor = event.place.editor, at = { x = event.x, y = event.y }, %MENU% })
     end
@@ -3659,7 +3663,8 @@ view = function(u)
 end
 on_event = function(event, u)
     if event.type == "editor_ready" then
-        return { editor = { [event.editor] = { { load = event.editor == "one" and "alpha" or "beta" } } } }
+        pencere.tell_editor(event.editor, { { load = event.editor == "one" and "alpha" or "beta" } })
+        return false
     elseif event.type == "press" and event.button == "right" and event.place then
         pencere.time.after(1, function()
             return u:editor_menu("shared", { editor = "two", at = { x = 5, y = 5 } })
@@ -5441,7 +5446,7 @@ return {
         local reply, _, taken = u:handle(event)
         if event.type == "wheel" then
             said = "taken " .. tostring(taken)
-            reply = pencere.merge(reply, true)
+            reply = true
         end
         return reply
     end,
@@ -7048,7 +7053,8 @@ view = function(u)
 end
 on_action = function(act, u)
     if act.from == "ask" then
-        return { editor = { two = { command = "find", pattern = "foo" } } }
+        pencere.tell_editor("two", { command = "find", pattern = "foo" })
+        return false
     end
 end
 "#;

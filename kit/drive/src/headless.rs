@@ -55,8 +55,8 @@ use pencere_view::wire::Kind;
 use pencere_view::{
     BrowserAsk, Button, Cursor, DrawList, Drawing, Element, Event, FieldKind, FileEntry,
     FileSource, Fill, Font, GesturePhase, Id, Input, Key, KeyConvention, Keyboard, Laid, Measure,
-    Menu, MenuEntry, Metrics, Mods, Paint, Panel, Phase, Point, Press, Rect, Saving, Shortcut,
-    Size, TerminalLook, WallTime,
+    Menu, MenuEntry, Metrics, Mods, Open, OpenTarget, Paint, Panel, Phase, Point, Press, Rect,
+    Saving, Shortcut, Size, TerminalLook, WallTime,
 };
 
 use field::{Done, Held};
@@ -436,7 +436,7 @@ struct Seen {
     copies: Vec<Copied>,
     /// Files the page put on the pasteboard ([`Host::copy_files`]), oldest first.
     copied_files: Vec<pencere_view::CopyFiles>,
-    links: Vec<String>,
+    opened: Vec<(Open, bool)>,
     /// Every vibration the page asked for, in order, whatever a device would have done with it.
     haptics: Vec<Haptic>,
     /// Every sound the page asked for and the end of every sound, in order, whatever a device would
@@ -630,8 +630,8 @@ impl<P: Peer> Host for Deliver<'_, P> {
         self.seen.copied_files.push(files);
     }
 
-    fn link(&mut self, url: String) {
-        self.seen.links.push(url);
+    fn open(&mut self, open: Open, by_person: bool) {
+        self.seen.opened.push((open, by_person));
     }
 
     fn menu(&mut self, menu: Menu) {
@@ -3125,9 +3125,22 @@ impl<P: Peer> Headless<P> {
         &self.seen.sounds
     }
 
-    /// The links the page asked to open, in order (each one the sandbox let through).
-    pub fn links(&self) -> &[String] {
-        &self.seen.links
+    /// What the page asked to open, in order (each one the sandbox let through), and whether it was
+    /// in answer to something the person did.
+    pub fn opened(&self) -> &[(Open, bool)] {
+        &self.seen.opened
+    }
+
+    /// The addresses among what the page asked to open, in order.
+    pub fn links(&self) -> Vec<&str> {
+        self.seen
+            .opened
+            .iter()
+            .filter_map(|(open, _)| match &open.target {
+                OpenTarget::Url(url) => Some(url.as_str()),
+                OpenTarget::File { .. } | OpenTarget::Folder(_) => None,
+            })
+            .collect()
     }
 
     /// The menu the page asked for, while it is open (its place in the host's points).

@@ -26,6 +26,7 @@ use crate::handlers::{
     run_topic,
 };
 use crate::log;
+use crate::opening;
 use crate::status::{self, Speaker, Spoken};
 use crate::{TAKE_TOPIC, Take};
 
@@ -179,7 +180,8 @@ impl Exchange {
     /// and is answered `{}` whether the program has a place for it or not (a view that was told
     /// `not-found` stops saying them); `pencere.kept` and `pencere.keep` are what the page left
     /// for when it starts again; `pencere.title` and `pencere.status` are what the page says to the
-    /// program's terminal; any other is a name the library has nothing at.
+    /// program's terminal; `pencere.open` is a file or a folder to open in this machine's own application
+    /// for it; any other is a name the library has nothing at.
     fn on_reserved_call(
         &mut self,
         options: &Options,
@@ -210,6 +212,14 @@ impl Exchange {
                 }
                 Self::tell(toward, &payload_of(&Message::answer(id, json!({}))));
             }
+            opening::METHOD => match opening::open(params) {
+                Ok(()) => {
+                    Self::tell(toward, &payload_of(&Message::answer(id, json!({}))));
+                }
+                Err(why) => {
+                    Self::tell_failure(toward, id, &ViewError::with_message(why.code, why.message))
+                }
+            },
             kept::KEPT => {
                 let answer = self.kept.ask();
                 Self::answer(toward, id, answer);

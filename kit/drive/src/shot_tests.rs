@@ -606,14 +606,12 @@ local function render()
 end
 local function handle(event)
 	if event.type == "editor_ready" then
-		return {{ editor = {{ code = {{ {{ load = joined }} }} }} }}
+		pencere.tell_editor("code", {{ load = joined }})
 	elseif event.type == "edit" then
-		return {{ editor = {{ code = {{
-			{{ decorate = "peek", version = event.version, from = 1, to = #joined + 1, decorations = {{
-				{{ from = start_of(2), to = start_of(2), zone = "peek", height = 33 }},
-				{{ from = start_of(2), to = start_of(2), ruler = "blue", lane = "full" }},
-			}} }},
-		}} }} }}
+		pencere.tell_editor("code", {{ decorate = "peek", version = event.version, from = 1, to = #joined + 1, decorations = {{
+			{{ from = start_of(2), to = start_of(2), zone = "peek", height = 33 }},
+			{{ from = start_of(2), to = start_of(2), ruler = "blue", lane = "full" }},
+		}} }})
 	end
 	return nil
 end
@@ -882,7 +880,8 @@ fn a_selection_over_lines_is_pictured_square_and_with_round_corners() -> Result<
             end,
             handle = function(event)
                 if event.type == "editor_ready" then
-                    return { editor = { [event.editor] = { { load = text } } } }
+                    pencere.tell_editor(event.editor, { { load = text } })
+                    return false
                 end
             end,
         }
@@ -936,7 +935,8 @@ fn a_caret_is_pictured_as_a_bar_as_a_round_block_with_a_glow_and_as_a_hollow_one
             end,
             handle = function(event)
                 if event.type == "editor_ready" then
-                    return {{ keyboard = {{ field = "e" }}, editor = {{ e = {{ {{ load = text }} }} }} }}
+                    pencere.focus("e")
+                    pencere.tell_editor("e", {{ load = text }})
                 end
             end,
         }}

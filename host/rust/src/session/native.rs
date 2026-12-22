@@ -12,12 +12,13 @@
 //!
 //! What the view asks of the host itself is not among those messages: it is in what the view
 //! replies to the terminal (to be closed, text for the pasteboard, a link to open, a panel). The
-//! ones of these that are the session's to rule on are a link ([`Session::module_link`]), which is
+//! ones of these that are the session's to rule on are what it asks to open ([`Session::module_open`]), which is
 //! held to the rule of a page's `link` and put to the person the same way, and the Open and Save
 //! panels ([`Session::module_pick`], [`Session::module_save`]), one at a time.
 
-use super::{MAX_VIEW_MESSAGE, Phase, Session, page};
+use super::{Action, MAX_VIEW_MESSAGE, Phase, Session, page};
 use crate::bundle::Store;
+use crate::take::Take;
 use crate::token::Entropy;
 
 impl<S: Store, E: Entropy> Session<S, E> {
@@ -47,20 +48,33 @@ impl<S: Store, E: Entropy> Session<S, E> {
         self.send_json(text)
     }
 
-    /// A link a view the terminal draws itself asks to open: the `link` of its reply
-    /// (specification §9.8), which is not one of the six messages and does not reach the program.
-    /// It is what a page's `link` message is (§9.7): the person is asked
-    /// ([`Action::OpenLink`](super::Action::OpenLink), answered with
-    /// [`link_decision`](Self::link_decision)) when the host opens links, the address is one the
-    /// host may open (`http` or `https`, printable ASCII, at most 8192 bytes) and not too many
-    /// questions are open already; otherwise, and when no such view is open, it is dropped and
-    /// counted as ignored. The view is never answered.
-    pub fn module_link(&mut self, url: &str) {
-        let open = matches!(&self.phase, Phase::Live(live) if live.kind.is_native());
-        if !open {
+    /// What a view the terminal draws itself asks to open (specification §9.8): the `open` of its
+    /// reply, which is not one of the six messages and does not reach the program. Where the person
+    /// asked for it (`by_person`: the reply answers something they did), it is opened with no question
+    /// ([`Action::Open`](super::Action::Open)). Where they did not, an address is what a page's `link`
+    /// message is (§9.7): the person is asked ([`Action::OpenLink`](super::Action::OpenLink), answered
+    /// with [`link_decision`](Self::link_decision)), as long as not too many questions are open; a
+    /// file and a folder are dropped. So is what the wire could not carry ([`Take::is_valid`]), a file
+    /// asked for `outside` (the program's to open), and an address where the host opens no links; it is
+    /// counted as ignored, as what comes when no such view is open is. The view is never answered.
+    pub fn module_open(&mut self, target: Take, outside: bool, by_person: bool) {
+        let live = matches!(&self.phase, Phase::Live(live) if live.kind.is_native());
+        let address = matches!(target, Take::Url(_));
+        let opens = if address {
+            self.config.open_links
+        } else {
+            by_person && !outside
+        };
+        if !live || !opens || !target.is_valid() {
             self.ignored();
             return;
         }
-        self.ask_link(Some(url.to_owned()));
+        match target {
+            Take::Url(url) if !by_person => self.ask_link(Some(url), outside),
+            target => {
+                self.diagnostics.read = self.diagnostics.read.saturating_add(1);
+                self.actions.push(Action::Open { target, outside });
+            }
+        }
     }
 }

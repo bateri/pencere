@@ -10,7 +10,7 @@
 --   local syntax = Syntax.new(rust.syntax, "editor")    -- colours the editor
 --
 --   render = function() return pencere.editor("editor", rust.config) end
---   handle = function(event) syntax:handle(event); return syntax:reply(nil) end
+--   handle = function(event) syntax:handle(event) end
 --
 -- A description is { name =, aliases =, extensions =, filenames =, patterns =, interpreters =,
 -- first_line = }. A language is { name =, description =, syntax =, config = }: `syntax` is
