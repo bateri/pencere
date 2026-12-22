@@ -2285,6 +2285,46 @@ mod talk {
 use talk::Talk;
 
 #[test]
+fn what_the_app_says_of_itself_is_held_for_the_view_and_a_mistake_is_the_apps() {
+    let mut app = Talk::start(
+        r#"
+        local pencere = require("pencere")
+        pencere.title("job")
+        pencere.status { state = "working", percent = 41.6, text = "Copying" }
+        for _, wrong in ipairs {
+            { state = "busy" },
+            { state = "working", percent = "4" },
+            { state = "working", text = 1 },
+            { state = "working", note = "x" },
+        } do
+            print((pcall(pencere.status, wrong)))
+        end
+        print((pcall(pencere.title, 1)))
+        pencere.serve {
+            page = "page.lua",
+            program = "app",
+            calls = {
+                done = function()
+                    pencere.status { state = "done", id = "copy" }
+                    pencere.title(nil)
+                    return {}
+                end,
+            },
+        }
+        "#,
+    );
+    assert_eq!(app.conversation.title().as_deref(), Some("app · job"));
+    let status = app.conversation.status("").expect("what the app said");
+    assert_eq!(status.percent, Some(42));
+    app.say(&serde_json::json!({ "call": { "id": 1, "method": "done" } }));
+    app.response(1);
+    assert_eq!(app.conversation.title().as_deref(), Some("app"));
+    assert!(app.conversation.status("copy").is_some());
+    let (_, printed) = app.finish();
+    assert_eq!(printed.matches("false").count(), 5, "{printed}");
+}
+
+#[test]
 fn a_call_the_view_gives_up_runs_to_its_end_unless_it_is_cancel_and_then_stops_at_its_next_wait() {
     // Nothing here is timed against the machine: each handler waits for what the test is about. One
     // call answers when both handlers have begun (a call given up before the loop took it is not run

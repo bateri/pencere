@@ -166,6 +166,16 @@ function beside(): boolean {
 `onHost` runs before the view is opened, and the terminal is the view's from then on: keep it short, and write what you say to a log, not to the terminal. The page is not told: it asks your program with a
 `call` of its own.
 
+## What the terminal shows of the program
+
+A person who looks at another tab reads two things of a program: the title of its pane and what it is
+doing. `control.title("photos")` titles the pane `{program} · photos` and
+`control.status({ state: "working", percent: 40, text: "Copying" })` says the work; `undefined`
+takes back what was said. A page says the same with `title` and `status` of `@pencere/sdk/page`, and
+the last to speak stands. Both are written while a view is shown, between the frames of the view and
+only when they change, and what is not a result (`done`, `error`) is taken back on every way out of
+the terminal.
+
 ## Files
 
 For a `lua` view, `ViewControl` moves files between the person's
@@ -280,6 +290,8 @@ stop(); // or stop.cancel()
   time zone, `reduceMotion` and what the person allowed (§9.5). `context()` is the last one.
 - `close()` asks the host to close the view; the program is told, and decides. `openLink(url)`
   asks it to open an `http:` or `https:` link in the person's browser.
+- `title(title?)` names what the view shows and `status(status?)` says what the page is doing, for
+  the terminal to show; no argument takes it back.
 - `createBridge(channel)` is the same on a channel of your own, for a host that embeds the page in
   some other way, or for a test.
 

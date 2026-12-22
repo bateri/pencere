@@ -12,7 +12,7 @@ use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
 use pencere_fake_host::log;
-use pencere_fake_host::pane::{self, DEVICE_ATTRIBUTES, Entropy, Pane, Piece, Typing};
+use pencere_fake_host::pane::{self, DEVICE_ATTRIBUTES, Entropy, Pane, Piece, Told, Typing};
 use pencere_fake_host::pty::{self, Modes};
 use pencere_fake_host::store::{DirStore, Keep};
 use pencere_host::bundle::MemoryStore;
@@ -217,6 +217,15 @@ impl Host {
                     self.typed.type_in(DEVICE_ATTRIBUTES);
                 }
             }
+            Piece::Told(told) => log::line(
+                "screen",
+                match told {
+                    Told::TitleSaved => "title saved".to_owned(),
+                    Told::TitleGivenBack => "title given back".to_owned(),
+                    Told::Title(title) => format!("title {title}"),
+                    Told::Status(report) => format!("status {report}"),
+                },
+            ),
             Piece::Alternate(on) => {
                 switched = true;
                 self.on_alternate_screen = on;

@@ -35,7 +35,7 @@ use pencere_host::sandbox::Grant;
 use pencere_host::session::{Action, Session, ViewKind};
 use pencere_sandbox::Assets;
 
-use crate::pane::{self, DEVICE_ATTRIBUTES, Entropy, Pane, Piece, Typing};
+use crate::pane::{self, DEVICE_ATTRIBUTES, Entropy, Pane, Piece, Said, Typing};
 use crate::pty::{self, Modes, Output, Pty};
 
 /// The most reads of the pane in one turn.
@@ -105,6 +105,8 @@ pub struct Program {
     typed: Typing,
     /// What the program said to its view that the page has not been told.
     said: Vec<String>,
+    /// What it said of itself to the terminal (§7.3).
+    words: Said,
     started: Option<Started>,
     /// Why the view is over, once it is.
     closed: Option<String>,
@@ -219,6 +221,7 @@ impl Program {
             modes: None,
             typed: Typing::default(),
             said: Vec::new(),
+            words: Said::default(),
             started: None,
             closed: None,
             ended: false,
@@ -289,6 +292,7 @@ impl Program {
         self.modes = modes;
         let mut pane = std::mem::take(&mut self.pane);
         pane.read(bytes, |piece| match piece {
+            Piece::Told(told) => self.words.hear(&told),
             Piece::Frame(Event::Message(message)) => {
                 self.session
                     .observe(pane::observed(self.alternate, self.modes));
@@ -402,6 +406,11 @@ impl Program {
         self.session.view_failed(why);
         self.settle();
         self.turn(Duration::ZERO);
+    }
+
+    /// What the program says of itself to the terminal: the title of the pane and its status.
+    pub fn words(&self) -> &Said {
+        &self.words
     }
 
     /// How many of the page's calls the program has not answered yet.

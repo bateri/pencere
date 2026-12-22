@@ -175,6 +175,8 @@ pub(crate) enum Work {
     Control(crate::control::Request),
     /// The command the terminal was lent to has ended: how, or why it could not be waited for.
     Returned(std::io::Result<std::process::ExitStatus>),
+    /// The program or its page said something new about itself ([`crate::status::Spoken`]).
+    Said,
 }
 
 /// The way from a handler's thread to the event loop: a channel with room for a few messages, so

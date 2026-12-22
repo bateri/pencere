@@ -203,6 +203,7 @@ program's own modules (`require("api.x")`) are not found by an editor, and the p
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `serve{ … }`                             | shows the view and waits until it is over; says how it ended. What the view is: see below                                    |
 | `host()`, `close_view()`, `handoff{ … }` | the terminal the app runs in; ends the view from the app's side; gives the terminal to a program (see below)                 |
+| `title(text)`, `status{ … }`             | the title of the app's pane and what the app is doing, for the terminal to show (see below)                                  |
 | `process`                                | `spawn` starts a program, `run` waits for it and gives what it said                                                          |
 | `fs`, `path`, `app`                      | the machine's files and paths, and the files the app came with; `fs` waits (a disk that does not answer holds one task)      |
 | `json`, `hash`, `text`, `regex`          | small things made of values in hand                                                                                          |
@@ -491,6 +492,22 @@ end
 pane, and where there is no pencere host in the terminal, a sentence on the standard error and the
 status 1 (2 where the question itself failed, 130 for ⌃C). It asks the terminal of the person, so `$(pencere host)` works too.
 
+## What the terminal shows of the app
+
+A person who looks at another tab reads two things of an app, and the app says both:
+
+```lua
+pencere.title("photos") -- the pane is titled "{program} · photos"
+pencere.status { state = "working", percent = 40, text = "Copying" }
+pencere.status { state = "done", text = "Copied" }
+```
+
+`state` is `"idle"`, `"working"`, `"blocked"` (the app waits for the person), `"done"` or `"error"`,
+and `id` names one of several works (`"copy"`, `"build/test"`). Nil takes back what was said. A
+page says the same with its own `pencere.title` and `pencere.status`; the last to speak stands. Both
+are written while a view is shown, and what is not a result is taken back when the app ends. Where
+the runner draws the view itself ([in other terminals](#in-other-terminals)) nothing is written.
+
 ## Giving the terminal to a program
 
 `pencere.handoff { "zsh", "-l" }` closes the view, gives the terminal to the program as a shell
@@ -583,6 +600,9 @@ function(argv, input) return { stdout = "…", code = 0 } end }` answers for the
 - **What the page prints** (`print`, `warn`) is `page:logged()`: the lines in order, each `{ level =, text = }`, as
   the page said them to its program, whichever program that is; they are not among `page:calls()`. A
   program of the app's own writes them to its log behind `view: `, which `page:log()` reads.
+- **What is said for the terminal** is `page:title()` and `page:status(id)` (none for the app
+  itself): `{ state =, percent =, text = }`, as the app's program writes them to its terminal, or as
+  the page said them to a stand-in.
 - **The terminal starting again**: `page:restart()` plays a terminal that starts the page again while
   its program runs on (it was updated, or the pane moved to another computer). The page is opened
   anew with the same options and the same program, and what the page left with its program

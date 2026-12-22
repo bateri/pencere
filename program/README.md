@@ -225,6 +225,16 @@ as `\xNN` (`\x1b` for `ESC`), so that a page cannot act on a terminal that shows
 `Options::log` the lines are left out, and the page is answered all the same. The names that begin with
 `pencere.` are the protocol's: `serve` refuses a method or a topic of yours that has one.
 
+## What the terminal shows of the program
+
+A person who looks at another tab reads two things of a program: the title of its pane and what it is
+doing. `control.title(Some("photos"))` titles the pane `{program} · photos` and
+`control.status(Some(Status::new(StatusState::Working).percent(40).text("Copying")))` says the work;
+`None` takes back what was said. A page says the same with `pencere.title` and `pencere.status`, and
+the last to speak stands. Both are written while a view is shown, between the frames of the view and
+only when they change, and what is not a result (`Done`, `Error`) is taken back on every way out of
+the terminal.
+
 ## Closing the view and showing another
 
 A program that goes on after its view, or whose author reloads the view as the files change, makes

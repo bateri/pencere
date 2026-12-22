@@ -39,6 +39,36 @@ impl Any {
         matches!(self, Self::Program(_))
     }
 
+    /// The title the pane has: what the program on a pty set, what a program in this process was
+    /// told to set, or what the page said to stand-in handlers.
+    pub fn title(&self) -> Option<String> {
+        match self {
+            Self::Calls(calls) => calls.title().map(str::to_owned),
+            Self::InProcess(program) => program.program.title(),
+            Self::Program(program) => program.words().title().map(str::to_owned),
+        }
+    }
+
+    /// What is said to be done for `id`: `{ state, percent, text }`.
+    pub fn status(&self, id: &str) -> Option<serde_json::Value> {
+        match self {
+            Self::Calls(calls) => calls.status(id).cloned(),
+            Self::InProcess(program) => program.program.status(id),
+            Self::Program(program) => {
+                let report = program.words().status(id)?;
+                let mut said = serde_json::Map::new();
+                said.insert("state".to_owned(), report.state.as_str().into());
+                if let Some(percent) = report.percent {
+                    said.insert("percent".to_owned(), percent.into());
+                }
+                if let Some(text) = &report.text {
+                    said.insert("text".to_owned(), text.as_str().into());
+                }
+                Some(said.into())
+            }
+        }
+    }
+
     pub fn in_process(&mut self) -> Option<&mut InProcess> {
         match self {
             Self::InProcess(program) => Some(&mut program.program),

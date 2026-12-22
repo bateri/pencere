@@ -52,6 +52,7 @@ const RUN: &[&str] = &[
     "unset",
 ];
 const HANDOFF: &[&str] = &["argv", "cwd", "env"];
+const STATUS: &[&str] = &["id", "percent", "state", "text"];
 const WATCH: &[&str] = &["recursive"];
 const REGEX: &[&str] = &["dot_all", "ignore_case", "multi_line", "whole_word"];
 const DECODE: &[&str] = &["comments", "null", "ordered"];
@@ -75,6 +76,7 @@ pub const FUNCTIONS: &[(&str, &[&str])] = &[
     ("process.spawn", SPAWN),
     ("process.run", RUN),
     ("handoff", HANDOFF),
+    ("status", STATUS),
     ("fs.watch", WATCH),
     ("fs.remove", REMOVE),
     ("fs.read", &["length", "offset"]),

@@ -39,7 +39,8 @@ use crate::exchange::{Exchange, Toward, WORK_ROOM, WRITE_ROOM};
 use crate::files::{FileError, name_of};
 use crate::handlers::{Outbox, Work};
 use crate::host::{self, Host};
-use crate::{CloseResult, HandOffResult, Options, ReopenResult, Take, View};
+use crate::status::Spoken;
+use crate::{CloseResult, HandOffResult, Options, ReopenResult, Status, Take, View};
 
 /// What the program says to the view in a [`Conversation`], in the order it says it.
 #[derive(Debug)]
@@ -597,6 +598,8 @@ pub struct Conversation {
     bound: Option<Bound>,
     /// The host the terminal's `welcome` named last (§5.2).
     host: Option<Host>,
+    /// What the program and its page say of themselves (§7.3).
+    spoken: Spoken,
 }
 
 impl fmt::Debug for Conversation {
@@ -657,13 +660,19 @@ impl Conversation {
     fn with_pipe(options: Options, pipe: Option<Arc<crate::terminal::Pipe>>) -> Self {
         let (sender, work) = sync_channel(WORK_ROOM);
         let outbox = Outbox::new(sender, pipe);
+        let spoken = options
+            .control
+            .as_ref()
+            .map(|control| control.spoken.clone())
+            .unwrap_or_default();
         let bound = options
             .control
             .as_ref()
             .map(|control| control.bind(outbox.clone()));
         Self {
+            exchange: Exchange::new(outbox, spoken.clone()),
+            spoken,
             options,
-            exchange: Exchange::new(outbox),
             work,
             said: VecDeque::new(),
             waiting: 0,
@@ -672,6 +681,22 @@ impl Conversation {
             bound,
             host: None,
         }
+    }
+
+    /// The title the program's terminal would have been told (`OSC 2`, specification §7.3), by
+    /// [`crate::ViewControl::title`] or the page's `pencere.title`; none where neither said one.
+    /// A conversation has no terminal: whoever stands for one reads what it would be told.
+    #[must_use]
+    pub fn title(&self) -> Option<String> {
+        self.spoken
+            .read(|words| words.title(self.options.program.as_deref()))
+    }
+
+    /// What the program's terminal would hold for the work `id` (empty: the program's own), as
+    /// [`crate::ViewControl::status`] or the page's `pencere.status` said it last.
+    #[must_use]
+    pub fn status(&self, id: &str) -> Option<Status> {
+        self.spoken.read(|words| words.status(id))
     }
 
     /// The terminal's `welcome` names `host` (specification §5.2, §10.7; `None`: it names none):
@@ -854,6 +879,8 @@ impl Conversation {
             Work::Control(request) => self.on_control(request),
             // No command runs in a conversation.
             Work::Returned(_) => {}
+            // Nothing is written to a terminal: what stands is read ([`Conversation::title`]).
+            Work::Said => self.spoken.listen(),
             work => {
                 let up = self.up();
                 let mut queue = Queue {

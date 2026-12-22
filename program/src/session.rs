@@ -37,6 +37,7 @@ use crate::payload::{
     FEATURE_LEND, Offer, OpenFields, Welcome,
 };
 use crate::probe::Probe;
+use crate::status::{Spoken, Told};
 use crate::terminal::{
     self, DEVICE_ATTRIBUTES, ENTER_ALTERNATE, FAREWELL, Pipe, Read, TakeError, Taken, Terminal,
 };
@@ -311,6 +312,9 @@ struct Session<'a> {
     live: bool,
     /// What the view asks of the handlers, and what they answer.
     exchange: Exchange,
+    /// What the program and its page say of themselves, and what the terminal has been told of it.
+    spoken: Spoken,
+    told: Told,
     /// What the view has attached, and the reads and writes of files that are out.
     files: Files,
     /// The listener a `probe` of the terminal asked for, if one is up (§4.10).
@@ -369,6 +373,11 @@ pub(crate) fn run(
     }
     let (sender, work) = sync_channel(WORK_ROOM);
     let outbox = Outbox::new(sender, Some(Arc::clone(&pipe)));
+    let spoken = options
+        .control
+        .as_ref()
+        .map(|control| control.spoken.clone())
+        .unwrap_or_default();
     let _bound = options
         .control
         .as_ref()
@@ -397,7 +406,9 @@ pub(crate) fn run(
         change: None,
         closed_reply: None,
         live: false,
-        exchange: Exchange::new(outbox),
+        exchange: Exchange::new(outbox, spoken.clone()),
+        spoken,
+        told: Told::default(),
         files: Files::default(),
         probe: Probe::default(),
         here: None,
@@ -542,7 +553,12 @@ impl Session<'_> {
             // Whatever is half written is finished first: the terminal's modes and screen are
             // given back between two frames, never inside one.
             let _ = self.writer.flush_within(FAREWELL);
+            // A word that did not get out is not written after the terminal has been given back.
+            self.writer.drop_words();
             self.taken.suspend();
+            // The terminal gave up what was said of the program; it is said again.
+            self.told.taken_back();
+            self.tell_status();
         }
     }
 
@@ -583,6 +599,7 @@ impl Session<'_> {
     /// open, then the input is read, and thrown away, until the answer to it (§10.3).
     fn leave(&mut self, then: Then, reason: ByeReason) {
         self.end_view();
+        self.say_last();
         let Some(token) = self.token.clone() else {
             self.settle(then);
             return;
@@ -649,12 +666,46 @@ impl Session<'_> {
     /// The terminal's view is gone, or the program no longer believes in it: nothing of it is
     /// served.
     fn forget_view(&mut self) {
+        let shown = self.live;
         self.live = false;
         self.token = None;
         self.bundle = None;
         self.accepted = false;
         self.heard = false;
         self.end_view();
+        // The page is gone, and with it what it had under way (§9.2).
+        if shown {
+            self.write_status();
+        }
+    }
+
+    /// Tells the terminal what changed of what the program says of itself (§7.3), while a view is
+    /// up: without one the terminal is the program's own, and says nothing for it.
+    fn tell_status(&mut self) {
+        if self.live && matches!(self.phase, Phase::Showing) {
+            self.write_status();
+        }
+    }
+
+    /// The last words of the program before it gives the terminal back: what was said the moment
+    /// before, and what stands again now that the page is gone.
+    fn say_last(&mut self) {
+        if !matches!(self.phase, Phase::Lent) && (self.live || !self.told.is_empty()) {
+            self.write_status();
+        }
+    }
+
+    /// Queues the words that changed, and keeps ready what takes them back.
+    fn write_status(&mut self) {
+        let program = self.options.program.as_deref();
+        let words = self.spoken.read(|words| self.told.changes(words, program));
+        if words.is_empty() {
+            return;
+        }
+        for word in words {
+            self.writer.say(word);
+        }
+        terminal::set_unsaid(&self.told.unsaid());
     }
 
     fn over(&mut self, result: Result<Outcome, Error>) {
@@ -772,12 +823,14 @@ impl Session<'_> {
     fn finish(&mut self) {
         self.finished = true;
         self.end_view();
+        self.say_last();
         self.writer.mute();
         // A frame cut in two by the escape that leaves the screen would leave the rest of it on
         // the screen the person is given back.
         let _ = self.writer.flush_within(FAREWELL);
         self.writer.forget_everything();
         self.taken.give_back(self.bye_sent);
+        self.spoken.settle(&self.told);
     }
 
     // ---- reading -----------------------------------------------------------------
@@ -1086,6 +1139,10 @@ impl Session<'_> {
         if self.revival.is_some() {
             self.exchange.shown_again_after_failure();
         }
+        // After the `open`: a title written from here on is the program's, for the view (§7.3).
+        self.writer.hold_order();
+        self.spoken.read(|words| self.told.anew(words));
+        self.write_status();
     }
 
     /// The program fails: it says so and waits for the answer like any program that ends.
@@ -1196,6 +1253,10 @@ impl Session<'_> {
         match work {
             Work::Control(request) => self.on_control(request),
             Work::Returned(status) => self.returned(status),
+            Work::Said => {
+                self.spoken.listen();
+                self.tell_status();
+            }
             work => {
                 let mut stream = Stream {
                     writer: &mut self.writer,
@@ -1402,6 +1463,7 @@ impl Session<'_> {
         let _ = self.writer.flush_within(FAREWELL);
         self.writer.forget_everything();
         self.taken.lend();
+        self.told.taken_back();
         self.alternate = false;
         self.phase = Phase::Lent;
         let tty = self.terminal.input();
@@ -1600,6 +1662,9 @@ impl Drop for Session<'_> {
         if self.finished {
             return;
         }
+        // The hook of the panic has given the terminal back and taken back what was said of the
+        // program: a word that still waits would be written after that.
+        self.writer.drop_words();
         if let Some(token) = self.token.take() {
             self.writer.mute();
             if self

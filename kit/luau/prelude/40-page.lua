@@ -414,6 +414,50 @@ function pencere.cancel(id)
 	enqueue({ cancel = { id = id } })
 end
 
+-- --- title and status ----------------------------------------------------------------------------
+
+local STATES = { idle = true, working = true, blocked = true, done = true, error = true }
+
+-- A call of a reserved method that the program's library answers itself: the page has no use for
+-- the answer (a program without the method answers with an error, which is not told either).
+local function tell(method, params)
+	local id = next_id
+	next_id += 1
+	asked[id] = { kind = "call" }
+	enqueue({ call = { id = id, method = method, params = params } })
+end
+
+-- Names what the view shows, for the terminal to title its pane with beside the program's name
+-- (`pencere.title`); nil asks the program's name back.
+function pencere.title(title)
+	if title ~= nil and type(title) ~= "string" then
+		refuse("pencere.title takes a string or nil, not a " .. type(title))
+	end
+	tell("pencere.title", if title == nil then nil else { title = title })
+end
+
+-- Says what the page is doing, for the terminal to show while the person looks elsewhere
+-- (`pencere.status`): `{ state =, percent =, text =, id = }`, and nil takes back what the page said.
+function pencere.status(status)
+	if status ~= nil then
+		if type(status) ~= "table" then
+			refuse("pencere.status takes a table or nil, not a " .. type(status))
+		end
+		if not STATES[status.state] then
+			refuse('pencere.status takes a state that is "idle", "working", "blocked", "done" or "error"')
+		end
+		if status.percent ~= nil and type(status.percent) ~= "number" then
+			refuse("pencere.status takes a percent that is a number, not a " .. type(status.percent))
+		end
+		for _, name in { "text", "id" } do
+			if status[name] ~= nil and type(status[name]) ~= "string" then
+				refuse("pencere.status takes " .. name .. " that is a string, not a " .. type(status[name]))
+			end
+		end
+	end
+	tell("pencere.status", status)
+end
+
 -- --- print and warn ------------------------------------------------------------------------------
 
 -- A line is cut at this many bytes.

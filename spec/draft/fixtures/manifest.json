@@ -3,6 +3,12 @@
   "tokens": {
     "issued": ["q7Vh2sB0xJm9kLw4TzN1cA", "Zk3mP8rD5uYb1Xe6HqS0vg", "Hn5xQ2wTj8Vb0YcLrE4aMg"]
   },
+  "terminal": [
+    {
+      "file": "terminal/status.json",
+      "note": "what a program says of itself to its terminal (§7.3): the bytes written for each thing said, and those owed on the way out"
+    }
+  ],
   "decode": [
     {
       "file": "to-host/hello.frame",
@@ -906,6 +912,38 @@
           "id": 3,
           "control": {},
           "payload": "{\"call\":{\"id\":2,\"method\":\"pencere.keep\",\"params\":{\"value\":{\"fold\":[3,9],\"tab\":2}}}}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/msg-call-title.frame",
+      "direction": "to-program",
+      "note": "msg carrying a call of the reserved method pencere.title, which asks the program to name what its view shows",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "msg",
+          "id": 3,
+          "control": {},
+          "payload": "{\"call\":{\"id\":3,\"method\":\"pencere.title\",\"params\":{\"title\":\"photos\"}}}"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "file": "to-program/msg-call-status.frame",
+      "direction": "to-program",
+      "note": "msg carrying a call of the reserved method pencere.status, which asks the program to say what is being done",
+      "scope": "body",
+      "canonical": true,
+      "messages": [
+        {
+          "kind": "msg",
+          "id": 3,
+          "control": {},
+          "payload": "{\"call\":{\"id\":4,\"method\":\"pencere.status\",\"params\":{\"state\":\"working\",\"percent\":42,\"text\":\"Copying photos\"}}}"
         }
       ],
       "errors": []

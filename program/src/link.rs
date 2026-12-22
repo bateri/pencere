@@ -19,19 +19,39 @@ use pencere_wire::frame::{
     Direction, Event, FileParams, Ids, Message, Outgoing, Split, StreamDecoder, WriteError, encode,
 };
 
+use crate::status::{Tag, Word};
 use crate::terminal::{self, write_piece};
 
 /// The frames of the program, waiting to be written.
 pub(crate) struct Writer {
     fd: RawFd,
     ids: Ids,
-    queue: VecDeque<Vec<u8>>,
+    queue: VecDeque<Entry>,
     /// The bytes being written and how many are written already.
     current: Option<(Vec<u8>, usize)>,
     /// The bytes waiting, the one being written included.
     waiting: usize,
     /// Nothing is queued any more but what is forced: the program is leaving.
     muted: bool,
+}
+
+/// A thing to write whole: the frames of a message, or bytes that are no frame.
+struct Entry {
+    bytes: Vec<u8>,
+    /// Set for a word of what the program says of itself ([`crate::status`]).
+    tag: Option<Tag>,
+    /// A newer word of the same may take its place ([`Writer::hold_order`]).
+    replaceable: bool,
+}
+
+impl Entry {
+    fn new(bytes: Vec<u8>, tag: Option<Tag>) -> Self {
+        Self {
+            bytes,
+            tag,
+            replaceable: true,
+        }
+    }
 }
 
 impl Writer {
@@ -117,7 +137,7 @@ impl Writer {
             &mut bytes,
         )?;
         self.waiting += bytes.len();
-        self.queue.push_front(bytes);
+        self.queue.push_front(Entry::new(bytes, None));
         Ok(id)
     }
 
@@ -128,9 +148,65 @@ impl Writer {
         }
     }
 
+    /// Queues a word of what the program says of itself: between two frames, never inside one. A
+    /// newer word takes the place of one of the same that still waits. A muted writer takes it
+    /// too: it is the terminal's and no message of the view, and what the program said last
+    /// (a result) is to arrive.
+    pub(crate) fn say(&mut self, word: Word) {
+        let Word { tag, bytes } = word;
+        if matches!(tag, Tag::Title | Tag::Status(_))
+            && let Some(queued) = self
+                .queue
+                .iter_mut()
+                .find(|entry| entry.replaceable && entry.tag.as_ref() == Some(&tag))
+        {
+            self.waiting = self.waiting - queued.bytes.len() + bytes.len();
+            queued.bytes = bytes;
+            return;
+        }
+        let waiting = &mut self.waiting;
+        self.queue.retain(|entry| {
+            let taken = entry.tag.as_ref().is_some_and(|old| old.taken_by(&tag));
+            if taken {
+                *waiting -= entry.bytes.len();
+            }
+            !taken
+        });
+        self.waiting += bytes.len();
+        self.queue.push_back(Entry::new(bytes, Some(tag)));
+    }
+
+    /// Lets go of the words that wait: what gives the terminal back takes back what was said,
+    /// and it is said again if the program goes on.
+    pub(crate) fn drop_words(&mut self) {
+        self.queue.retain(|entry| entry.tag.is_none());
+        self.recount();
+    }
+
+    fn recount(&mut self) {
+        self.waiting = self
+            .current
+            .as_ref()
+            .map_or(0, |(bytes, written)| bytes.len().saturating_sub(*written))
+            + self
+                .queue
+                .iter()
+                .map(|entry| entry.bytes.len())
+                .sum::<usize>();
+    }
+
+    /// What is queued is said before what is queued from here on: a newer word does not move
+    /// into the place of one that already waits. For the words that have to come after the
+    /// `open` (§7.3).
+    pub(crate) fn hold_order(&mut self) {
+        for entry in &mut self.queue {
+            entry.replaceable = false;
+        }
+    }
+
     fn push(&mut self, bytes: Vec<u8>) {
         self.waiting += bytes.len();
-        self.queue.push_back(bytes);
+        self.queue.push_back(Entry::new(bytes, None));
     }
 
     /// Whether something waits to be written.
@@ -146,10 +222,10 @@ impl Writer {
 
     /// Drops what is queued but the frame the writer is in the middle of: that one is written to
     /// its end so that the stream is not left inside a frame (what the `bye` would then be
-    /// written into), and no more of its message.
+    /// written into), and no more of its message. What the program says of itself stays.
     pub(crate) fn mute(&mut self) {
         self.muted = true;
-        self.queue.clear();
+        self.queue.retain(|entry| entry.tag.is_some());
         if let Some((bytes, written)) = self.current.as_mut() {
             // A frame ends with `ESC \`, and nothing inside a frame is an ESC.
             let from = written.saturating_sub(1);
@@ -159,10 +235,7 @@ impl Writer {
                 .map_or(bytes.len(), |at| from + at + 2);
             bytes.truncate(end);
         }
-        self.waiting = self
-            .current
-            .as_ref()
-            .map_or(0, |(bytes, written)| bytes.len().saturating_sub(*written));
+        self.recount();
     }
 
     /// Writes a few bytes. Call it when the tty says it has room.
@@ -172,7 +245,15 @@ impl Writer {
     /// When the tty cannot be written any more (it is gone).
     pub(crate) fn pump(&mut self) -> io::Result<()> {
         if self.current.is_none() {
-            self.current = self.queue.pop_front().map(|bytes| (bytes, 0));
+            self.current = self.queue.pop_front().map(|entry| {
+                // From its first byte on, the way out owes what this word did.
+                match entry.tag {
+                    Some(Tag::Save) => terminal::note_title_saved(true),
+                    Some(Tag::Restore) => terminal::note_title_saved(false),
+                    _ => {}
+                }
+                (entry.bytes, 0)
+            });
         }
         let Some((bytes, written)) = self.current.as_mut() else {
             return Ok(());

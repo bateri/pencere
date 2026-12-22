@@ -12,12 +12,12 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use pencere::{Options, Outcome, View};
+use pencere::{Options, Outcome, Status, StatusState, View, ViewControl};
 use serde_json::json;
 
 mod common;
 
-use common::{Pane, TOKEN, WITHIN, page, termios_of, wait_for, web_views};
+use common::{Pane, TOKEN, WITHIN, page, queued_input, termios_of, wait_for, web_views};
 
 const MARKER: &str = "PENCERE_SUSPEND_CHILD";
 
@@ -34,8 +34,14 @@ fn suspend_child() {
     while unsafe { libc::tcgetpgrp(0) != libc::getpgrp() } && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(5));
     }
-    let outcome =
-        pencere::serve(Options::new().view(View::web(page())).program("suspend")).expect("served");
+    let control = ViewControl::new();
+    control.title(Some("job"));
+    control.status(Some(Status::new(StatusState::Working)));
+    let options = Options::new()
+        .view(View::web(page()))
+        .program("suspend")
+        .control(control);
+    let outcome = pencere::serve(options).expect("served");
     // A view that closed because the person pressed ⌃C: the status a shell would report.
     assert!(matches!(outcome, Outcome::Closed(_)), "{outcome:?}");
 }
@@ -168,10 +174,16 @@ fn ctrl_z_gives_the_terminal_back_and_continuing_takes_it_again() {
     pane.welcome(hello.id, TOKEN, &web_views());
     let open = pane.expect("open");
     pane.send("need", Some(open.id), &json!({ "missing": [] }));
-    wait_for("the alternate screen", || {
+    let (named, at_work) = (
+        "\x1b]2;suspend \u{b7} job\x1b\\",
+        "\x1b]7501;state=working:app=suspend\x1b\\",
+    );
+    wait_for("the alternate screen and what the program says", || {
         pane.read_some(Duration::from_millis(20));
-        pane.text().contains("\x1b[?1049h")
+        pane.text().contains("\x1b[?1049h") && pane.text().contains(at_work)
     });
+    // The `need` is read before the ⌃Z is typed: the tty throws its input away at one.
+    wait_for("the program to read", || queued_input(&pane) == 0);
 
     // ⌃Z: the tty turns the character into SIGTSTP for the program, and the shell, which waits
     // for its job, finds it stopped.
@@ -192,6 +204,17 @@ fn ctrl_z_gives_the_terminal_back_and_continuing_takes_it_again() {
         .find("\x1b[?1049l")
         .expect("the screen was given back");
     assert!(off < pane.text().find("PENCERE-STOPPED").expect("stopped"));
+    // And what it had said of itself: nothing goes on saying it is working, the title is as found.
+    let stopped = pane.text().find("PENCERE-STOPPED").expect("stopped");
+    let cleared = pane
+        .text()
+        .find("\x1b]7501;state=clear\x1b\\")
+        .expect("cleared");
+    let back = pane
+        .text()
+        .find("\x1b[23;2t")
+        .expect("the title was given back");
+    assert!(cleared < stopped && back < stopped, "{:?}", pane.text());
     let modes = termios_of(pane.master);
     assert_ne!(modes.c_lflag & libc::ICANON, 0, "canonical");
     assert_ne!(modes.c_lflag & libc::ECHO, 0, "echo");
@@ -206,6 +229,10 @@ fn ctrl_z_gives_the_terminal_back_and_continuing_takes_it_again() {
     let modes = termios_of(pane.master);
     assert_eq!(modes.c_lflag & (libc::ICANON | libc::ECHO), 0, "raw again");
     assert_ne!(modes.c_lflag & libc::ISIG, 0, "signals on");
+    wait_for("what the program says, said again", || {
+        pane.read_some(Duration::from_millis(20));
+        pane.text().matches(named).count() == 2 && pane.text().matches(at_work).count() == 2
+    });
 
     // And it is the same program: ⌃C ends the view with a `bye`.
     pane.write_raw(&[0x03]);

@@ -205,6 +205,10 @@ static RESIZED: AtomicBool = AtomicBool::new(false);
 /// What is written to the terminal when it is given back, before the alternate screen is left: the
 /// modes a screen the program draws on itself switched on.
 static LEAVE: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+/// What takes back what the program said of itself ([`crate::status`]): written on every way out.
+static UNSAID: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+/// The title was saved on the terminal's stack and is not given back.
+static TITLE_SAVED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
 fn errno_location() -> *mut libc::c_int {
@@ -284,6 +288,32 @@ pub(crate) fn set_leave(bytes: &[u8]) {
         leave.clear();
         leave.extend_from_slice(bytes);
     }
+}
+
+/// What takes back what the program has said of itself, from here on: replaces what was set before.
+pub(crate) fn set_unsaid(bytes: &[u8]) {
+    if let Ok(mut unsaid) = UNSAID.lock() {
+        unsaid.clear();
+        unsaid.extend_from_slice(bytes);
+    }
+}
+
+/// Whether the terminal holds a title of ours on its stack, which the way out pops.
+pub(crate) fn note_title_saved(saved: bool) {
+    TITLE_SAVED.store(saved, Ordering::SeqCst);
+}
+
+/// What is owed to the terminal for what the program said of itself: once.
+fn take_unsaid() -> Vec<u8> {
+    // A panic may have the lock: what is not there to read is not written.
+    let mut bytes = UNSAID
+        .try_lock()
+        .map(|mut bytes| std::mem::take(&mut *bytes))
+        .unwrap_or_default();
+    if TITLE_SAVED.swap(false, Ordering::SeqCst) {
+        bytes.extend_from_slice(crate::status::RESTORE_TITLE);
+    }
+    bytes
 }
 
 /// What is written when the terminal is given back, before the screen is left, as it stands.
@@ -410,6 +440,10 @@ pub(crate) fn restore() {
         .unwrap_or_default();
     if !leave.is_empty() {
         let _ = write_within(output, &leave, FAREWELL);
+    }
+    let unsaid = take_unsaid();
+    if !unsaid.is_empty() {
+        let _ = write_within(output, &unsaid, FAREWELL);
     }
     if ALTERNATE.swap(false, Ordering::SeqCst) {
         let _ = write_within(output, LEAVE_ALTERNATE, FAREWELL);
@@ -695,6 +729,7 @@ impl Taken {
     /// which a change of its modes would stop. [`Self::take_back`] ends the loan.
     pub(crate) fn lend(&mut self) {
         let output = OUTPUT_FD.load(Ordering::SeqCst);
+        let _ = write_within(output, &take_unsaid(), FAREWELL);
         if ALTERNATE.swap(false, Ordering::SeqCst) {
             let _ = write_within(output, LEAVE_ALTERNATE, FAREWELL);
         }
@@ -716,6 +751,7 @@ impl Taken {
     pub(crate) fn suspend(&mut self) {
         let output = OUTPUT_FD.load(Ordering::SeqCst);
         let alternate = ALTERNATE.load(Ordering::SeqCst);
+        let _ = write_within(output, &take_unsaid(), FAREWELL);
         if alternate {
             let _ = write_within(output, LEAVE_ALTERNATE, FAREWELL);
         }

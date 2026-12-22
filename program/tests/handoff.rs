@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use pencere::{
     Bundle, CloseResult, EndedBy, HandOffResult, Kind, NoViewReason, Options, Outcome,
-    ReopenResult, View, ViewControl,
+    ReopenResult, Status, StatusState, View, ViewControl,
 };
 use serde_json::{Value, json};
 
@@ -100,6 +100,43 @@ fn code_of(result: HandOffResult) -> Option<i32> {
         HandOffResult::Returned(Ok(status)) => status.code(),
         other => panic!("a command that ran and a view that came back: {other:?}"),
     }
+}
+
+#[test]
+fn what_is_said_of_the_program_is_taken_back_while_the_terminal_is_lent_and_said_again() {
+    let _one = one_at_a_time();
+    let mut pane = Pane::new();
+    let control = ViewControl::new();
+    control.title(Some("job"));
+    control.status(Some(Status::new(StatusState::Working)));
+    let given = control.clone();
+    let handle = serve_on(pane.terminal(), move |options| options.control(given));
+    shown(&mut pane);
+    let title = "\x1b]2;test \u{b7} job\x1b\\";
+    let working = "\x1b]7501;state=working:app=test\x1b\\";
+    wait_for("the words to be said", || {
+        pane.read_some(Duration::from_millis(20));
+        pane.text().contains(working)
+    });
+    let lending = {
+        let control = control.clone();
+        asking(move || control.hand_off(shell("sleep 0.2; exit 0")).wait())
+    };
+    dismissed(&mut pane, TOKEN);
+    given_back(&mut pane);
+    let text = pane.text().to_owned();
+    let left = text.find("\x1b[?1049l").expect("the screen given back");
+    let cleared = text.find("state=clear").expect("the status taken back");
+    let title_back = text.find("\x1b[23;2t").expect("the title given back");
+    assert!(cleared < left && title_back < left, "{text:?}");
+    let open = shown_again(&mut pane, &web_views());
+    pane.send("need", Some(open.id), &json!({ "missing": [] }));
+    assert_eq!(code_of(joined(lending)), Some(0));
+    wait_for("the words to be said again", || {
+        pane.read_some(Duration::from_millis(20));
+        pane.text().matches(working).count() == 2 && pane.text().matches(title).count() == 2
+    });
+    interrupted(&mut pane, handle);
 }
 
 #[test]

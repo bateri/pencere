@@ -1,7 +1,7 @@
 //! The program's side of a page under the headless host: what hears what the page says to its
 //! program and answers it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use pencere_wire::kept::{self, Kept};
@@ -98,6 +98,12 @@ pub struct Logged {
 /// The method the page's `print` and `warn` call, which the program's library answers itself.
 pub const LOG_METHOD: &str = "pencere.log";
 
+/// The method by which the page names what its view shows (specification §9.2).
+pub const TITLE_METHOD: &str = "pencere.title";
+
+/// The method by which the page says what it is doing (specification §9.2).
+pub const STATUS_METHOD: &str = "pencere.status";
+
 type Handler = Box<dyn FnMut(&Value) -> Result<Value, Failure>>;
 
 /// A program made of a table of calls, in this process: each method the page may call has a
@@ -121,6 +127,11 @@ type Handler = Box<dyn FnMut(&Value) -> Result<Value, Failure>>;
 /// for either name is never called. A page opened again with this program is given the value back
 /// ([`Calls::restart`] and [`Calls::restart_after_failure`] end the view the way a terminal that starts
 /// it again does).
+///
+/// **What the page says for its terminal is kept too** (`pencere.title`, `pencere.status`): answered
+/// at once, kept as the page said it ([`Calls::title`], [`Calls::status`]), and in none of the lists
+/// of calls. What a page left working or blocked goes when the view does, as a program's library
+/// takes it back.
 #[derive(Default)]
 pub struct Calls {
     handlers: HashMap<String, Handler>,
@@ -128,6 +139,9 @@ pub struct Calls {
     logged: Vec<Logged>,
     /// What the page left for when it starts again.
     kept: Kept,
+    title: Option<String>,
+    /// What the page said it is doing, by id (empty where it named none).
+    statuses: BTreeMap<String, Value>,
     /// The next page opened is the one shown again after the page failed.
     failure_next: bool,
     subscriptions: Vec<Subscription>,
@@ -219,7 +233,23 @@ impl Calls {
         }
         self.outbox.clear();
         self.kept.end_view();
+        self.statuses.retain(|_, status| {
+            !matches!(
+                status.get("state").and_then(Value::as_str),
+                Some("working" | "blocked")
+            )
+        });
         self.failure_next = after_failure;
+    }
+
+    /// The title the page last said (`pencere.title`); none where it said none or took it back.
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// The status the page last said for `id` (empty where it named none), as it said it.
+    pub fn status(&self, id: &str) -> Option<&Value> {
+        self.statuses.get(id)
     }
 
     /// Every call the page made, in order. Not the lines it printed ([`Calls::logged`]), nor what it
@@ -282,6 +312,29 @@ impl Calls {
                 text: text.to_owned(),
             });
         }
+        self.answer_empty(id);
+    }
+
+    fn name(&mut self, id: u64, params: &Value) {
+        self.title = params
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        self.answer_empty(id);
+    }
+
+    /// With no state the page takes back all it said.
+    fn report(&mut self, id: u64, params: &Value) {
+        if params.get("state").is_some() {
+            let of = params.get("id").and_then(Value::as_str).unwrap_or_default();
+            self.statuses.insert(of.to_owned(), params.clone());
+        } else {
+            self.statuses.clear();
+        }
+        self.answer_empty(id);
+    }
+
+    fn answer_empty(&mut self, id: u64) {
         self.outbox
             .push(response(id, Ok(Value::Object(serde_json::Map::new()))));
     }
@@ -300,6 +353,12 @@ impl Peer for Calls {
         match Message::parse(message) {
             Ok(Message::Call(call)) if call.method == LOG_METHOD => {
                 self.log(call.id, &call.params);
+            }
+            Ok(Message::Call(call)) if call.method == TITLE_METHOD => {
+                self.name(call.id, &call.params);
+            }
+            Ok(Message::Call(call)) if call.method == STATUS_METHOD => {
+                self.report(call.id, &call.params);
             }
             Ok(Message::Call(call)) if call.method == kept::KEPT => {
                 let answer = self.kept.ask();

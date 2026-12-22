@@ -1346,6 +1346,8 @@ local HAS = {
 	-- The vibration of the trackpad: the reply's `haptic`, and each ready pattern as `haptic.<name>`
 	-- (below).
 	["haptic"] = true,
+	-- `pencere.title` and `pencere.status`: what the page says for its terminal.
+	["title"] = true, ["status"] = true,
 }
 -- The names of the ready patterns of the vibration, which the kit has in `pencere_view::haptic::NAMES`
 -- (a test of the drive holds the two lists to each other).

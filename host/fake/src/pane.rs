@@ -7,10 +7,11 @@
 //! The stand-in terminal (the `pencere-fake-host` command) and a program whose view is run for
 //! real ([`crate::program`]) read a pane the same way, here.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs::File;
 use std::io::Read;
 
+use pencere_host::base64;
 use pencere_host::frame::{Direction, Event, StreamDecoder};
 use pencere_host::message::HostInfo;
 use pencere_host::session::{Config, Observed, Offer, Size, ViewKind};
@@ -18,6 +19,7 @@ use pencere_host::theme::{Rgb, Theme};
 
 use crate::log;
 use crate::pty;
+pub use crate::screen::Told;
 use crate::screen::{Screen, Seen};
 
 /// What a terminal answers to `CSI c`.
@@ -91,6 +93,81 @@ pub enum Piece {
     Query,
     /// The alternate screen on (`true`) or off.
     Alternate(bool),
+    /// What the program says of itself (§7.3).
+    Told(Told),
+}
+
+/// A report of a program's status, as a terminal keeps it (`OSC 7501`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Report {
+    /// `idle`, `working`, `blocked`, `done` or `error`.
+    pub state: String,
+    /// How far it has got, 0 to 100.
+    pub percent: Option<u8>,
+    /// What the program calls the work.
+    pub text: Option<String>,
+}
+
+/// What a program has said of itself to its terminal (§7.3).
+#[derive(Debug, Default)]
+pub struct Said {
+    title: Option<String>,
+    statuses: BTreeMap<String, Report>,
+}
+
+impl Said {
+    pub fn hear(&mut self, told: &Told) {
+        match told {
+            Told::TitleSaved => {}
+            Told::TitleGivenBack => self.title = None,
+            Told::Title(title) => self.title = Some(title.clone()),
+            Told::Status(report) => self.report(report),
+        }
+    }
+
+    /// The pane's title as the program set it; none while the terminal's own stands.
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// What the program says it is doing for `id` (empty for the program itself).
+    pub fn status(&self, id: &str) -> Option<&Report> {
+        self.statuses.get(id)
+    }
+
+    fn report(&mut self, report: &str) {
+        let pairs: BTreeMap<&str, &str> = report
+            .split(':')
+            .filter_map(|pair| pair.split_once('='))
+            .collect();
+        let Some(&state) = pairs.get("state") else {
+            return;
+        };
+        let id = pairs.get("id").copied().unwrap_or_default();
+        if state == "clear" {
+            // A clear takes the id and what is below it, and everything where it names none.
+            self.statuses.retain(|held, _| {
+                !id.is_empty()
+                    && held != id
+                    && !held
+                        .strip_prefix(id)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            });
+            return;
+        }
+        let text = pairs
+            .get("title")
+            .and_then(|text| base64::decode(text.as_bytes()))
+            .map(|text| String::from_utf8_lossy(&text).into_owned());
+        let held = Report {
+            state: state.to_owned(),
+            percent: pairs
+                .get("progress")
+                .and_then(|percent| percent.parse().ok()),
+            text,
+        };
+        self.statuses.insert(id.to_owned(), held);
+    }
 }
 
 /// How a terminal reads a program's output.
@@ -119,6 +196,9 @@ impl Pane {
     /// anything was written after the last switch of the screen.
     pub fn read(&mut self, bytes: &[u8], mut each: impl FnMut(Piece)) -> bool {
         let mut start = 0;
+        // Past the last switch of the screen or question: a word of the program about itself
+        // moves neither, and counts as written like any other byte.
+        let mut after = 0;
         for (at, &byte) in bytes.iter().enumerate() {
             let Some(seen) = self.screen.advance(byte) else {
                 continue;
@@ -127,15 +207,19 @@ impl Pane {
                 self.frames(part, &mut each);
             }
             start = at + 1;
+            if !matches!(seen, Seen::Told(_)) {
+                after = start;
+            }
             each(match seen {
                 Seen::Query => Piece::Query,
                 Seen::Alternate(on) => Piece::Alternate(on),
+                Seen::Told(told) => Piece::Told(told),
             });
         }
         if let Some(rest) = bytes.get(start..) {
             self.frames(rest, &mut each);
         }
-        bytes.len() > start
+        bytes.len() > after
     }
 
     fn frames(&mut self, part: &[u8], each: &mut impl FnMut(Piece)) {
@@ -319,5 +403,35 @@ mod tests {
         typing.taken(3);
         assert!(typing.is_empty());
         assert_eq!(typing.said(), 0);
+    }
+
+    #[test]
+    fn the_words_of_a_program_are_kept_as_a_terminal_keeps_them() {
+        let mut said = Said::default();
+        for report in [
+            "state=working:id=a:progress=4:app=x:title=Q29weQ==",
+            "state=working:id=a/b",
+            "state=done:id=ab",
+            "nonsense",
+        ] {
+            said.hear(&Told::Status(report.to_owned()));
+        }
+        said.hear(&Told::Title("job".to_owned()));
+        assert_eq!(said.title(), Some("job"));
+        assert_eq!(
+            said.status("a"),
+            Some(&Report {
+                state: "working".to_owned(),
+                percent: Some(4),
+                text: Some("Copy".to_owned()),
+            })
+        );
+        said.hear(&Told::Status("state=clear:id=a".to_owned()));
+        said.hear(&Told::TitleGivenBack);
+        assert_eq!(said.title(), None);
+        assert!(said.status("a").is_none() && said.status("a/b").is_none());
+        assert!(said.status("ab").is_some());
+        said.hear(&Told::Status("state=clear".to_owned()));
+        assert!(said.status("ab").is_none());
     }
 }

@@ -143,6 +143,8 @@ limits are covered by files at the limit and one byte over.
 | `to-program/msg-call-log.frame`         | body, canonical | msg carrying a call of the reserved method `pencere.log`. delivers msg#3; no errors.                                                                                                                                   |
 | `to-program/msg-call-kept.frame`        | body, canonical | msg carrying a call of the reserved method `pencere.kept`, with no params. delivers msg#3; no errors.                                                                                                                  |
 | `to-program/msg-call-keep.frame`        | body, canonical | msg carrying a call of the reserved method `pencere.keep`: the value the page leaves. delivers msg#3; no errors.                                                                                                       |
+| `to-program/msg-call-title.frame`       | body, canonical | msg carrying a call of the reserved method `pencere.title`. delivers msg#3; no errors.                                                                                                                                 |
+| `to-program/msg-call-status.frame`      | body, canonical | msg carrying a call of the reserved method `pencere.status`. delivers msg#3; no errors.                                                                                                                                |
 | `to-program/msg-subscribe.frame`        | body, canonical | msg carrying a subscription of the view. delivers msg#3; no errors.                                                                                                                                                    |
 | `to-program/msg-cancel.frame`           | body, canonical | msg carrying the view giving up a subscription. delivers msg#4; no errors.                                                                                                                                             |
 | `to-program/msg-chunked.frame`          | body, canonical | a view's call, longer than one frame, with non-ASCII text written as escapes. delivers msg#4; no errors.                                                                                                               |
@@ -279,6 +281,17 @@ limits are covered by files at the limit and one byte over.
 Within a session directory the files are numbered by step, in the order of the conversation,
 `NN-in.frame` for what the program wrote and `NN-out.frame` for what the host writes back; a step
 where the host writes nothing has no file and its number is skipped.
+
+## Terminal fixtures
+
+`terminal/status.json` is what a program says of itself to its terminal outside the protocol
+(§7.3), and the bytes it is said with: no frames, so it is one JSON file and not a stream. Each of
+its `cases` has the program's name (`program`, `null` for none) and `steps`, and for each step what
+is said and the bytes written for it (`writes`, empty where nothing changes): a `title` (`null` for
+the program's own name), a `status` the program says, a `page` status its page says (`null` takes
+back), or `page_gone`, the page's view being over. A step with `no_view` has no view up, so nothing
+is written for it, and `new_view` says a view is asked for again. `leaves` is what is owed to the
+terminal after the last step, on the way out. Both program libraries write the same bytes.
 
 ## Message fixtures
 

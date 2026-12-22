@@ -464,6 +464,7 @@ local ARITY = {
 	["regex.new"] = 2, ["regex.escape"] = 1,
 	["app.list"] = 1, ["app.exists"] = 1, ["time.after"] = 2, ["time.every"] = 2,
 	["process.spawn"] = 1, ["close_view"] = 0, ["host"] = 0, ["handoff"] = 1, ["files.detach"] = 1,
+	["title"] = 1, ["status"] = 1,
 	["files.safe_name"] = 1,
 }
 
@@ -1412,6 +1413,11 @@ end
 -- host is the terminal the app runs in, as it named itself in the handshake; nil where it named none.
 module.host = guarded(native.host, "host", 0)
 
+-- title and status are what the app says of itself to the terminal: the name of what its view shows
+-- and what it is doing. Said before `serve`, they are written when a view is shown.
+module.title = guarded(native.title, "title", 1)
+module.status = guarded(native.status, "status", 1)
+
 -- handoff gives the terminal to a program and takes it back when it ends.
 -- It waits, in the task that asked, without holding the loop.
 function module.handoff(spec, ...)
@@ -1647,6 +1653,7 @@ end
 -- signals and its standard input.
 if native.in_worker then
 	module.serve, module.files, module.handoff, module.close_view, module.host = nil, nil, nil, nil, nil
+	module.title, module.status = nil, nil
 	module.io.read, module.io.read_line, module.io.read_stdin = nil, nil, nil
 	-- A signal comes to the app: the one place that is told of it.
 	module.process.on_signal = nil

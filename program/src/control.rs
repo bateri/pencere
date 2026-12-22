@@ -45,7 +45,8 @@ use crate::files::{FileError, Transferring};
 use crate::handlers::{Outbox, Work};
 use crate::host::Host;
 use crate::payload::StageOffer;
-use crate::{Error, NoView, Options, View};
+use crate::status::{Speaker, Spoken};
+use crate::{Error, NoView, Options, Status, View};
 
 /// What `ViewControl::reopen` came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -338,6 +339,9 @@ pub(crate) fn answered() {
 #[derive(Clone, Default)]
 pub struct ViewControl {
     bound: Arc<Mutex<Option<(u64, Outbox)>>>,
+    /// What the program says of itself ([`ViewControl::title`], [`ViewControl::status`]) and
+    /// what its page does.
+    pub(crate) spoken: Spoken,
     /// The `host` of the last `welcome` the bound `serve` acted on.
     host: Arc<Mutex<Option<Host>>>,
     /// The folders a walk of the terminal's listing began on, which is not begun again
@@ -396,6 +400,8 @@ impl ViewControl {
         if let Ok(mut slot) = self.bound.lock() {
             *slot = Some((generation, outbox));
         }
+        // A loop that begins has heard nothing yet, whatever the one before was told.
+        self.spoken.listen();
         // What the last `serve` learned of its terminal is not this one's.
         self.set_host(None);
         Bound {
@@ -427,6 +433,32 @@ impl ViewControl {
             .lock()
             .ok()
             .and_then(|slot| slot.as_ref().map(|(_, outbox)| outbox.clone()))
+    }
+
+    /// Names what the view shows, for the terminal to title its pane with: `{program} · {title}`
+    /// (`OSC 2`), the program's name being [`Options::program`]'s. `None` asks the program's name
+    /// back. A title said before `serve` shows a view is kept and written when it does; where no
+    /// view is shown (the fallback) nothing is written, the terminal being the program's. The last
+    /// one said stands, this or the page's `pencere.title`, and the title found is given back when
+    /// `serve` ends, on a signal and in a panic too.
+    pub fn title(&self, title: Option<&str>) {
+        self.spoken
+            .change(self.outbox().as_ref(), |words| words.name(title));
+    }
+
+    /// Says what the program is doing, for the terminal to show where the person can see it
+    /// while they look elsewhere (`OSC 7501`): a [`Status`] for one of its works, or `None` to
+    /// take back all of them. It is written while a view is shown, as [`ViewControl::title`] is,
+    /// and only when it changes. On the way out of the terminal — `serve` ends, a signal, a
+    /// panic, ⌃Z, a command the terminal is lent to — what is idle, working or blocked is taken
+    /// back and said again with the next view; a result (done, error) stays with the terminal.
+    ///
+    /// The page says its own with `pencere.status`; for one id the last to speak stands, and
+    /// what a page left working or blocked goes with the page.
+    pub fn status(&self, status: Option<Status>) {
+        self.spoken.change(self.outbox().as_ref(), |words| {
+            words.say(Speaker::Program, status.as_ref());
+        });
     }
 
     /// Closes the view and opens one again: with the same files (the terminal keeps what it

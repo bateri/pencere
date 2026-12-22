@@ -5,7 +5,7 @@ What the page says to its program is the messages of the protocol (Section 9.2):
 - `pencere.call(method, params, done, progress)` asks and is answered once;
 - `pencere.subscribe(topic, params, on_value, on_error)` asks to hear a topic;
 - `pencere.cancel(id)` gives either up;
-- `print` and `warn`, below, are calls too;
+- `print` and `warn`, `pencere.title` and `pencere.status`, below, are calls too;
 - `pencere.json` encodes and decodes JSON (arrays and objects nested up to 127 levels, the outermost counting as the first: protocol, Section 4.5).
 
 ## Reading JSON
@@ -143,6 +143,17 @@ A page of any kind may send it (a `web` view's page as well), and nothing in the
 - **The line is what the page says**, untrusted as everything the page says is: a program writes the control characters in it as a visible escape before it writes it to a place a terminal may read (protocol, Section 9.2).
 
 Neither `pencere.version` nor the version of `lua` changes for `print` and `warn`: a page that does not use them cannot tell that they are there.
+
+## The title and the status
+
+A page says what its terminal is to know of it while the person looks elsewhere:
+
+- `pencere.title(title)` names what the view shows (a file, a container): the program's library titles the pane with the program's name and it. Nil asks the program's name back.
+- `pencere.status(status)` says what the page is doing: `{ state = "idle" | "working" | "blocked" | "done" | "error", percent =, text =, id = }`, with `percent` 0 to 100, `text` what the work is called and `id` which of the works it is (`"copy"`, `"build/test"`; none for the program itself). Nil takes back what the page said.
+
+Each call sends one `call` (protocol, Section 9.2) of a reserved method, `pencere.title` with `{ title = }` and `pencere.status` with the status as its params, and none where nil is given; the program's library answers it itself and writes what changed to its terminal (protocol, Section 7.3). The page is told nothing of the answer. The program says its own with its library, and for one `id` the last to speak stands. What a page left `working` or `blocked` goes when the page does, so a page that starts again says it again.
+
+An argument of another shape raises an error at the line that gave it. `pencere.has("title")` and `pencere.has("status")` say whether the kit has them.
 
 ## The other scripts of the bundle
 

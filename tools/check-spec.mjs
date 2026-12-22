@@ -95,6 +95,7 @@ function checkSpecDir(dir) {
   for (const entry of manifest.decode ?? []) listed.add(entry.file);
   for (const entry of manifest.bridge ?? []) listed.add(entry.file);
   for (const entry of manifest.message ?? []) listed.add(entry.file);
+  for (const entry of manifest.terminal ?? []) listed.add(entry.file);
   // The app.json fixtures of apps.md: the two keys, and for each case the file and its signature.
   for (const key of ["key", "other-key"]) if (manifest.apps?.[key]) listed.add(manifest.apps[key]);
   for (const entry of manifest.apps?.cases ?? []) {

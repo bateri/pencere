@@ -36,6 +36,7 @@ export { TAKE_TOPIC, takeKind } from "./take.js";
 export type { Take, TakeKind } from "./take.js";
 export type { Host } from "./messages.js";
 export type { Router, RouterHandlers, Send } from "./router.js";
+export type { Status, StatusState } from "./status.js";
 export type { CloseResult, ReopenOptions, ReopenResult } from "./control.js";
 export type {
   BundleSource,

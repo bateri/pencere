@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::{Command, ExitStatus};
 use std::time::{Duration, Instant};
 
-use pencere::{Conversation, Host, Lent, Options, Said, Take, Writing};
+use pencere::{Conversation, Host, Lent, Options, Said, StatusState, Take, Writing};
 
 mod folders;
 mod reading;
@@ -277,6 +277,34 @@ impl InProcess {
             name: name.to_owned(),
             version: version.to_owned(),
         }));
+    }
+
+    /// The title the pane has as the program and its page said it (`{program} · {title}`,
+    /// specification §7.3); none where nothing was said of it.
+    pub fn title(&self) -> Option<String> {
+        self.conversation.title()
+    }
+
+    /// What the program or its page says is being done for `id` (empty for the program itself), as
+    /// the terminal would be told: `{ state, percent, text }`.
+    pub fn status(&self, id: &str) -> Option<serde_json::Value> {
+        let status = self.conversation.status(id)?;
+        let state = match status.state {
+            StatusState::Idle => "idle",
+            StatusState::Working => "working",
+            StatusState::Blocked => "blocked",
+            StatusState::Done => "done",
+            StatusState::Error => "error",
+        };
+        let mut said = serde_json::Map::new();
+        said.insert("state".to_owned(), state.into());
+        if let Some(percent) = status.percent {
+            said.insert("percent".to_owned(), percent.into());
+        }
+        if let Some(text) = status.text {
+            said.insert("text".to_owned(), text.into());
+        }
+        Some(said.into())
     }
 
     /// The terminal hands the program `take` (specification §10.9), as a host that has an address,

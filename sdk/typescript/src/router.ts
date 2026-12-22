@@ -32,6 +32,8 @@ import {
   responsePayload,
 } from "./messages.js";
 import type { ViewRequest } from "./messages.js";
+import { readStatus, readTitle } from "./status.js";
+import type { Status } from "./status.js";
 import { TAKE_TOPIC, takeKind } from "./take.js";
 import type { Take, TakeKind } from "./take.js";
 
@@ -118,6 +120,12 @@ export const KEPT_METHOD = "pencere.kept";
 /** The method with which a page leaves a value to be given back when it starts again (§9.2). */
 export const KEEP_METHOD = "pencere.keep";
 
+/** The method with which a page names what its view shows, for the program to tell its terminal (§9.2). */
+export const TITLE_METHOD = "pencere.title";
+
+/** The method with which a page says what is being done, for the program to tell its terminal (§9.2). */
+export const STATUS_METHOD = "pencere.status";
+
 /** The greatest `id` a view can give a request (§9.2). */
 const WIDEST_ID = Number.MAX_SAFE_INTEGER;
 
@@ -133,6 +141,16 @@ export interface RouterHandlers {
    * line is dropped; the view is answered either way.
    */
   log?: (line: LogLine) => void;
+  /**
+   * Takes what the view shows as the page named it (`pencere.title`, §9.2): `undefined` asks the
+   * program's name back. If there is none, the call is answered `not-found`.
+   */
+  onTitle?: (title: string | undefined) => void;
+  /**
+   * Takes what the page said is being done (`pencere.status`, §9.2): `undefined` takes back what
+   * it said. If there is none, the call is answered `not-found`.
+   */
+  onStatus?: (status: Status | undefined) => void;
   /**
    * The kinds of thing the program takes while it runs (§10.9). With any, the router serves the
    * topic {@link TAKE_TOPIC} to the view and pushes what {@link Router.take} is given to it.
@@ -365,6 +383,18 @@ export function createRouter(handlers: RouterHandlers, send: Send): Router {
     if (calls.has(id) || subs.has(id)) return;
     if (request.method === LOG_METHOD) {
       log(id, request.params);
+      return;
+    }
+    if (request.method === TITLE_METHOD && handlers.onTitle !== undefined) {
+      const said = readTitle(request.params);
+      if (said !== undefined) handlers.onTitle(said.title);
+      answer(id, {});
+      return;
+    }
+    if (request.method === STATUS_METHOD && handlers.onStatus !== undefined) {
+      const said = readStatus(request.params);
+      if (said !== undefined) handlers.onStatus(said.status);
+      answer(id, {});
       return;
     }
     if (request.method === KEPT_METHOD) {

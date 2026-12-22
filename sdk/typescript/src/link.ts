@@ -4,9 +4,10 @@
  * are framed and queued in order, each message whole.
  */
 
-import { latin1Bytes } from "./bytes.js";
+import { latin1Bytes, utf8Bytes } from "./bytes.js";
 import { Ids, StreamDecoder, encode } from "./frame.js";
 import type { DecodeError, DecodeEvent, Message, Outgoing, Split } from "./frame.js";
+import { below, type Word } from "./status.js";
 
 /** What the program reads: its stdin. */
 export interface Input {
@@ -69,6 +70,12 @@ export interface LinkHandlers {
   reply(): void;
   /** A frame or a message of the host was dropped (§4.7). */
   dropped?(error: DecodeError): void;
+}
+
+/** A word that waits to be written ({@link Link.say}). */
+interface Queued {
+  tag: Word["tag"];
+  bytes: Uint8Array;
 }
 
 /** A message that was queued: its id, and the moment it has been written. */
@@ -197,6 +204,77 @@ export class Link {
     return { id, written: this.#write(bytes) };
   }
 
+  /** The words of the program that wait to be written, by what they are about. */
+  readonly #words = new Map<string, Queued>();
+  /** In the order they were queued, for {@link Link.writeWords}. */
+  readonly #unwritten = new Set<Queued>();
+  #titleSaved = false;
+
+  /**
+   * Queues a word of what the program says of itself (§7.3): between two frames, never inside one.
+   * A newer word takes the place of one of the same that still waits, and a clear takes what was to
+   * be said of its records. A muted link writes it still: it is the terminal's and no message of
+   * the view, and what the program said last (a result) is to arrive.
+   */
+  say(word: Word): void {
+    const queued: Queued = { tag: word.tag, bytes: utf8Bytes(word.text) };
+    if (word.tag === "title" || word.tag === "status") {
+      const slot = `${word.tag}:${word.id}`;
+      const held = this.#words.get(slot);
+      if (held !== undefined) {
+        held.bytes = queued.bytes;
+        return;
+      }
+      this.#words.set(slot, queued);
+    } else if (word.tag !== "save") {
+      for (const [slot, held] of this.#words) {
+        const taken =
+          word.tag === "restore"
+            ? held.tag === "title"
+            : held.tag === "status" &&
+              (slot === `status:${word.id}` || below(slot.slice("status:".length), word.id));
+        if (!taken) continue;
+        this.#words.delete(slot);
+        this.#unwritten.delete(held);
+      }
+    }
+    this.#unwritten.add(queued);
+    const written = this.#queue.then(
+      () => new Promise<void>((resolve) => this.#writeWord(queued, resolve)),
+    );
+    this.#queue = written;
+  }
+
+  /** What waits is said before what is queued from here on: the words that come after an `open`. */
+  holdOrder(): void {
+    this.#words.clear();
+  }
+
+  /** Writes the words that wait, at once: for a program that gives the terminal back now. */
+  writeWords(): void {
+    for (const queued of this.#unwritten) this.#writeWord(queued, () => {});
+  }
+
+  /** Whether the terminal holds a title of ours on its stack, which the way out pops; told once. */
+  takeSavedTitle(): boolean {
+    const saved = this.#titleSaved;
+    this.#titleSaved = false;
+    return saved;
+  }
+
+  #writeWord(queued: Queued, done: () => void): void {
+    // Not waiting any more: written already, or taken out by a newer one.
+    if (this.#stopped || !this.#unwritten.delete(queued)) {
+      done();
+      return;
+    }
+    for (const [slot, held] of this.#words) if (held === queued) this.#words.delete(slot);
+    // From its first byte on, the way out owes what this word did.
+    if (queued.tag === "save") this.#titleSaved = true;
+    else if (queued.tag === "restore") this.#titleSaved = false;
+    this.#put(queued.bytes, done);
+  }
+
   /** Queues bytes that are not a frame (an escape sequence), after everything queued before. */
   raw(text: string): Promise<void> {
     return this.#write(latin1Bytes(text));
@@ -239,20 +317,24 @@ export class Link {
             resolve();
             return;
           }
-          // A write to a stream that is gone may throw as well as report: neither
-          // is thrown at the program, and the queue goes on to its end.
-          try {
-            this.#output.write(bytes, (error) => {
-              if (error) this.#failure = error;
-              resolve();
-            });
-          } catch (error) {
-            this.#failure = error instanceof Error ? error : new Error(String(error));
-            resolve();
-          }
+          this.#put(bytes, resolve);
         }),
     );
     this.#queue = written;
     return written;
+  }
+
+  // A write to a stream that is gone may throw as well as report: neither is thrown at the
+  // program, and the queue goes on to its end.
+  #put(bytes: Uint8Array, done: () => void): void {
+    try {
+      this.#output.write(bytes, (error) => {
+        if (error) this.#failure = error;
+        done();
+      });
+    } catch (error) {
+      this.#failure = error instanceof Error ? error : new Error(String(error));
+      done();
+    }
   }
 }

@@ -616,6 +616,56 @@ pub fn handle(core: &Core, event: Event) {
     }
 }
 
+/// `status{ state =, percent =, text =, id = }`: what the app says it is doing. A value of another
+/// kind, or a state the library has not, is the app's mistake.
+pub fn status_of(status: &Table) -> mlua::Result<pencere::Status> {
+    use pencere::StatusState;
+    super::options::check("status", status)?;
+    let state = match status.get::<Value>("state")? {
+        Value::String(state) => match &*state.as_bytes() {
+            b"idle" => Some(StatusState::Idle),
+            b"working" => Some(StatusState::Working),
+            b"blocked" => Some(StatusState::Blocked),
+            b"done" => Some(StatusState::Done),
+            b"error" => Some(StatusState::Error),
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some(state) = state else {
+        return Err(super::fault(
+            "status: `state` is \"idle\", \"working\", \"blocked\", \"done\" or \"error\"",
+        ));
+    };
+    let mut said = pencere::Status::new(state);
+    let text = |key: &str| match status.get::<Value>(key)? {
+        Value::Nil => Ok(None),
+        Value::String(text) => Ok(Some(text.to_string_lossy())),
+        other => Err(super::fault(format!(
+            "status: `{key}` is text, not a {}",
+            other.type_name()
+        ))),
+    };
+    let percent = match status.get::<Value>("percent")? {
+        Value::Nil => None,
+        Value::Integer(percent) => Some(percent.clamp(0, 100) as f64),
+        Value::Number(percent) if percent.is_finite() => Some(percent.clamp(0.0, 100.0)),
+        _ => return Err(super::fault("status: `percent` is a number, 0 to 100")),
+    };
+    // Held to 0 to 100 above.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    if let Some(percent) = percent {
+        said = said.percent(percent.round() as u8);
+    }
+    if let Some(text) = text("text")? {
+        said = said.text(text);
+    }
+    if let Some(id) = text("id")? {
+        said = said.id(id);
+    }
+    Ok(said)
+}
+
 /// `{ name =, version = }`: the terminal the app runs in, as the terminal named itself.
 pub fn host_table(lua: &Lua, host: &pencere::Host) -> mlua::Result<Table> {
     let table = lua.create_table()?;

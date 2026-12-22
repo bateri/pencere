@@ -107,6 +107,7 @@ mod probe;
 mod screen;
 mod session;
 mod staged;
+mod status;
 #[allow(unsafe_code)]
 mod terminal;
 mod view;
@@ -145,6 +146,7 @@ pub use pencere_wire::take::{Kind as TakeKind, Take};
 /// [takes](Options::takes) anything.
 pub const TAKE_TOPIC: &str = "pencere.take";
 pub use screen::{Ready, Size, Tty, Waker, in_multiplexer};
+pub use status::{Status, StatusState};
 pub use terminal::Terminal;
 pub use view::{Access, Icon, IconTheme, Kind, Permission, View, WEB_VERSION};
 

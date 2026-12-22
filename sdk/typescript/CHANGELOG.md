@@ -6,6 +6,10 @@ All notable changes to `@pencere/sdk` are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`ViewControl.title` and `status`, `Status` and `StatusState`**: the program names what its view shows and says what it is doing, written to the terminal between the frames and taken back on the way out. A page says the same with `title` and `status` of `@pencere/sdk/page`.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added

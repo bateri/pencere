@@ -24,6 +24,8 @@ import type { MAX_PIECE, Transfer } from "./files.js";
 import type { NoViewReason, ViewSpec } from "./serve.js";
 import type { Host, StageOffer } from "./messages.js";
 import { proveStage } from "./stage.js";
+import { Words } from "./status.js";
+import type { Status } from "./status.js";
 import type { StageFolder } from "./stage.js";
 
 /** What the view that replaces the closed one is made of. */
@@ -83,11 +85,24 @@ export interface ViewTarget {
   write(handle: string, offset: number, data: Uint8Array, end: boolean): Promise<void>;
   /** The folder the host offers, when a view that has files runs. */
   stageOffer(): StageOffer | undefined;
+  /** The program said something new of itself: it is written to the terminal, if a view is up. */
+  said(): void;
   stage(handle: string, offset: number): Promise<Transfer>;
   fetch(handle: string, size: number, offset: number): Promise<Transfer>;
 }
 
 const targets = new WeakMap<ViewControl, ViewTarget>();
+const words = new WeakMap<ViewControl, Words>();
+
+/** What the program of `control` and its page say of themselves: held before `serve` and after it. */
+export function wordsOf(control: ViewControl): Words {
+  let held = words.get(control);
+  if (held === undefined) {
+    held = new Words();
+    words.set(control, held);
+  }
+  return held;
+}
 
 /** `serve` ties a control to the session it runs. A control belongs to one `serve` at a time. */
 export function bindControl(control: ViewControl, target: ViewTarget): void {
@@ -114,6 +129,34 @@ export class ViewControl {
    */
   get host(): Host | undefined {
     return targets.get(this)?.host();
+  }
+
+  /**
+   * Names what the view shows, for the terminal to title its pane with: `{program} · {title}`
+   * (`OSC 2`, §7.3), the program's name being `serve`'s `program`. `undefined` asks the program's
+   * name back. A title said before `serve` shows a view is kept and written when it does; where no
+   * view is shown (the fallback) nothing is written, the terminal being the program's. The last one
+   * said stands, this or the page's `pencere.title`, and the title found is given back when
+   * `serve` ends, on a signal and on ⌃Z too.
+   */
+  title(title: string | undefined): void {
+    wordsOf(this).name(title);
+    targets.get(this)?.said();
+  }
+
+  /**
+   * Says what the program is doing, for the terminal to show while the person looks elsewhere
+   * (`OSC 7501`): a {@link Status} for one of its works, or `undefined` to take back all of them.
+   * It is written while a view is shown, as {@link ViewControl.title} is, and only when it changes.
+   * On the way out of the terminal what is idle, working or blocked is taken back, and said again
+   * with the next view; a result (`done`, `error`) stays with the terminal.
+   *
+   * The page says its own with `pencere.status`; for one id the last to speak stands, and what a
+   * page left working or blocked goes with the page.
+   */
+  status(status: Status | undefined): void {
+    wordsOf(this).say("program", status);
+    targets.get(this)?.said();
   }
 
   /**

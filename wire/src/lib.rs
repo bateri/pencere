@@ -21,6 +21,7 @@
 //! * [`link`]: which links a view may ask its host to open, a page's or a kit view's.
 //! * [`take`]: what a host hands a program that is running for it to take: an address, a file, a
 //!   folder.
+//! * [`text`]: what a name a program wrote may hold where a terminal draws it.
 //! * [`carry`]: what a view may hand to its host's system drag, which is the person's own act.
 //! * [`tree`]: what a program says of the tree it writes into a folder the host made a place of: the
 //!   kind of an entry, its path and the target of a link.
@@ -41,4 +42,5 @@ pub mod link;
 pub mod message;
 pub mod messages;
 pub mod take;
+pub mod text;
 pub mod tree;

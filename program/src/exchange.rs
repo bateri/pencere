@@ -26,6 +26,7 @@ use crate::handlers::{
     run_topic,
 };
 use crate::log;
+use crate::status::{self, Speaker, Spoken};
 use crate::{TAKE_TOPIC, Take};
 
 /// How many messages a handler can have waiting for the owner before it has to wait.
@@ -75,11 +76,13 @@ pub(crate) struct Exchange {
     lanes: HashMap<Arc<str>, Lane>,
     /// What the page left for when it starts again (§9.2): it lasts as long as the exchange.
     kept: Kept,
+    /// What the program and its page say of themselves (§7.3).
+    spoken: Spoken,
 }
 
 impl Exchange {
     /// An exchange whose handlers hand what they say to `outbox`.
-    pub(crate) fn new(outbox: Outbox) -> Self {
+    pub(crate) fn new(outbox: Outbox, spoken: Spoken) -> Self {
         Self {
             outbox,
             view: 1,
@@ -88,6 +91,7 @@ impl Exchange {
             waiting_takes: VecDeque::new(),
             lanes: HashMap::new(),
             kept: Kept::default(),
+            spoken,
         }
     }
 
@@ -124,6 +128,7 @@ impl Exchange {
     pub(crate) fn end_view(&mut self) {
         self.view += 1;
         self.kept.end_view();
+        self.spoken.page_gone();
         for (_, call) in self.calls.drain() {
             call.flag.raise();
         }
@@ -173,7 +178,8 @@ impl Exchange {
     /// A call of a name the protocol reserves (§9.2): `pencere.log` says a line to the program's log,
     /// and is answered `{}` whether the program has a place for it or not (a view that was told
     /// `not-found` stops saying them); `pencere.kept` and `pencere.keep` are what the page left
-    /// for when it starts again; any other is a name the library has nothing at.
+    /// for when it starts again; `pencere.title` and `pencere.status` are what the page says to the
+    /// program's terminal; any other is a name the library has nothing at.
     fn on_reserved_call(
         &mut self,
         options: &Options,
@@ -186,6 +192,21 @@ impl Exchange {
             log::METHOD => {
                 if let (Some(sink), Some((level, text))) = (&options.log, log::read(params)) {
                     sink(level, &log::visible(text));
+                }
+                Self::tell(toward, &payload_of(&Message::answer(id, json!({}))));
+            }
+            status::TITLE_METHOD => {
+                if let Some(title) = status::read_title(params) {
+                    self.spoken
+                        .change(Some(&self.outbox), |words| words.name(title));
+                }
+                Self::tell(toward, &payload_of(&Message::answer(id, json!({}))));
+            }
+            status::STATUS_METHOD => {
+                if let Some(said) = status::read_status(params) {
+                    self.spoken.change(Some(&self.outbox), |words| {
+                        words.say(Speaker::Page, said.as_ref());
+                    });
                 }
                 Self::tell(toward, &payload_of(&Message::answer(id, json!({}))));
             }
@@ -474,7 +495,7 @@ impl Exchange {
                     Self::tell_failure(toward, id, &error);
                 }
             }
-            Work::Control(_) | Work::Returned(_) => {}
+            Work::Control(_) | Work::Returned(_) | Work::Said => {}
         }
     }
 

@@ -479,8 +479,12 @@ fn calls(lua: &Lua, page: &Headless<Any>, wanted: Option<&str>) -> mlua::Result<
         // leaves for when it starts again, which the program's library answers: not listed, unless
         // asked for by its name.
         let method = call.get("method").and_then(Json::as_str);
+        // Nor what it says for its terminal (`page:title()`, `page:status()`).
         if method == Some(pencere_drive::headless::LOG_METHOD)
-            || (matches!(method, Some("pencere.kept" | "pencere.keep")) && method != wanted)
+            || (matches!(
+                method,
+                Some("pencere.kept" | "pencere.keep" | "pencere.title" | "pencere.status")
+            ) && method != wanted)
         {
             continue;
         }
@@ -1689,6 +1693,15 @@ impl UserData for Handle {
         });
         methods.add_method("logged", |lua, this, ()| {
             this.look(|page| logged(lua, page))?
+        });
+        methods.add_method("title", |_, this, ()| this.look(|page| page.peer().title()));
+        methods.add_method("status", |lua, this, id: Option<String>| {
+            this.look(|page| {
+                page.peer()
+                    .status(id.as_deref().unwrap_or_default())
+                    .map(|status| from_json(lua, &status))
+                    .transpose()
+            })?
         });
 
         // ---- the program ----

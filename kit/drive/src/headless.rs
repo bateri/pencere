@@ -63,7 +63,7 @@ use field::{Done, Held};
 pub use files::Files;
 #[cfg(feature = "program")]
 pub use in_process::InProcess;
-pub use peer::{Calls, Heard, LOG_METHOD, Logged, Peer, Subscription};
+pub use peer::{Calls, Heard, LOG_METHOD, Logged, Peer, STATUS_METHOD, Subscription, TITLE_METHOD};
 pub use pencere_wire::messages::Error as Failure;
 pub use serde_json::Value;
 

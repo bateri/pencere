@@ -283,6 +283,41 @@ pub fn natives(lua: &Lua, core: &Rc<Core>) -> mlua::Result<Table> {
     )?;
     let hold = Rc::clone(core);
     native.set(
+        "title",
+        lua.create_function(move |_, title: Value| {
+            match title {
+                Value::Nil => hold.control.title(None),
+                Value::String(title) => hold.control.title(Some(&title.to_string_lossy())),
+                other => {
+                    return Err(super::fault(format!(
+                        "title: takes text or nil, not a {}",
+                        other.type_name()
+                    )));
+                }
+            }
+            Ok(())
+        })?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
+        "status",
+        lua.create_function(move |_, status: Value| {
+            let status = match status {
+                Value::Nil => None,
+                Value::Table(status) => Some(crate::runtime::serve::status_of(&status)?),
+                other => {
+                    return Err(super::fault(format!(
+                        "status: takes a table or nil, not a {}",
+                        other.type_name()
+                    )));
+                }
+            };
+            hold.control.status(status);
+            Ok(())
+        })?,
+    )?;
+    let hold = Rc::clone(core);
+    native.set(
         "host",
         lua.create_function(move |lua, ()| match hold.control.host() {
             Some(host) => Ok(Value::Table(crate::runtime::serve::host_table(lua, &host)?)),

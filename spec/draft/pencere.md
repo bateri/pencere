@@ -150,6 +150,10 @@ a terminator in this protocol and does not occur in a frame (Section 4.2).
 `kind`, `control` and `payload` are separated by the first two `;` after the
 prefix; a payload may contain `;`.
 
+A program writes other sequences to its terminal between two frames, the title and the status of
+Section 7.3 among them, and never inside one: a frame that is begun is written to its end before
+anything else is.
+
 ```frame fixtures/to-host/hello.frame
 <ESC>_pencere;hello;id=1;{"versions":[1],"views":[{"kind":"web","versions":["0.1"]}]}<ESC>\
 ```
@@ -1003,9 +1007,9 @@ The keyboard is the view's, except for what Section 11.3 reserves.
 ### 7.3 Names and icons
 
 A host names a view in its own chrome (a tab, the header of a pane, a list of panes), never
-inside the view's container (Section 7.2). What it draws there comes from the program's `open` and
-from no message of the view, so a program names itself to a terminal in the same way whatever the
-kind of its view:
+inside the view's container (Section 7.2). What it draws there comes from the program, from its
+`open` and from what it writes to its terminal while the view is up, and from no message of the view,
+so a program names itself to a terminal in the same way whatever the kind of its view:
 
 - `program` is what the program calls itself, and `title` what it calls the view. The program wrote
   them, so a host draws them as text, without control characters, bidirectional overrides or
@@ -1037,6 +1041,39 @@ nothing:
 The reference host (`host/rust` in this document's repository) takes PNG, JPEG and WebP, at
 most 64 KiB, at most 512 pixels a side and only a still image, and at most four icons of the
 first sixteen entries of a list.
+
+**While its view is up a program names what the view shows, and says what it is doing, with two
+sequences a terminal reads from any program.** Neither is a message of this protocol, and a terminal
+that knows nothing of views reads them too:
+
+- `OSC 2 ; text ST` (`ESC ] 2 ;`, the text, `ESC \`), the terminal's title. A host that names a view
+  takes a title the program wrote **after** its `open` in place of `open`'s `title`; one written
+  before it is whatever was there, a shell's command line among it, so a host tells the two apart by
+  their order and not by their words. The libraries of this repository write `{program} · {title}`,
+  and `{title}` alone where the program has no name, so that a terminal that shows only its title
+  reads both; a host that draws `program` beside the title MAY leave the name, and what separates it
+  from the rest, out of the start of the title.
+- `OSC 7501 ; pairs ST`, the program status: `key=value` pairs joined by `:`, with `state` (`idle`,
+  `working`, `blocked`, `done`, `error`, or `clear`, which takes the record of the `id` and those
+  below it, and with no `id` all of them), and OPTIONAL `id` (names of letters, digits and `_ . + -`
+  joined by `/`, at most 128 bytes), `progress` (0 to 100), `app` (the program's name, of the same
+  characters, at most 32 bytes) and `title` (base64 of what the program calls the work, at most 192
+  bytes).
+
+A program writes them after its `open`, between two frames (Section 4.1): what it was asked to say
+before is held, and the last of it written then. It writes a title and a status without control
+characters, bidirectional embeddings, overrides and isolates, or other invisible format characters
+than the joiners and the direction marks, and cuts a text to the limits above rather than leave the
+report out. On its way out of the terminal it takes back what would go on saying it is there, on
+every way out, a signal and a crash among them: it saves the terminal's title before the first it
+writes (`CSI 22 ; 2 t`) and gives it back (`CSI 23 ; 2 t`), and clears each record that is `idle`,
+`working` or `blocked` (one with a result below it is set `idle` instead, so that the result is not
+taken with it); `done` and `error` stay, as the protocol has them. It does the same when it gives the
+terminal up for a while (it is stopped, or lends the terminal to a command, Section 10.8), and says
+again what is under way when it has a view again, as after a restart (Section 10.7). A program with
+no view writes neither on behalf of this protocol: the terminal is the program's own. A page says its
+title and status to its program, which writes them (`pencere.title` and `pencere.status`,
+Section 9.2).
 
 ```frame fixtures/to-host/open-icons.frame
 <ESC>_pencere;open;id=2;{"token":"q7Vh2sB0xJm9kLw4TzN1cA","view":"lua","version":"0.5","program":"demopen","title":"Containers","icons":[{"src":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==","mimeType":"image/png","sizes":["1x1"],"theme":"dark"}],"bundle":{"entry":"view.lua","files":[{"path":"view.lua","sha256":"1232d8379de77e154ca533689af2e42629dd7574bda5a0a390799849f07607c3","size":10,"type":"text/x-lua"}]}}<ESC>\
@@ -1918,9 +1955,9 @@ code as the plain failure.
 
 A method or a topic whose name begins with `pencere.` is reserved for this specification and the
 kit. A program MUST NOT give a method or a topic of its own such a name, so that a name defined later
-cannot collide with one a program already serves. This version defines three methods, `pencere.log`,
-`pencere.kept` and `pencere.keep`, and a topic, `pencere.take` (Section 10.9), and a later version MAY
-define more.
+cannot collide with one a program already serves. This version defines five methods, `pencere.log`,
+`pencere.kept`, `pencere.keep`, `pencere.title` and `pencere.status`, and a topic, `pencere.take`
+(Section 10.9), and a later version MAY define more.
 
 **`pencere.log`** is a `call` of the view that asks the program to write a line where it keeps what
 is for the person who writes the program and not for the person who uses it: its log. Its `params`
@@ -1993,6 +2030,34 @@ What the program holds is the program's own and not the view's: it stays when a 
 view has to ask for it before it may leave a value. It is held for as long as the program runs, through a
 restart (Section 10.7), the terminal handing the shell back and taking it again, and the program showing
 its view again; it is not written anywhere, and it ends with the program.
+
+**`pencere.title`** and **`pencere.status`** are calls of the view that ask the program to say, to
+its terminal, what the view shows and what is being done (Section 7.3): a page has no terminal of its
+own, and what it knows (the tab that is chosen, the question that is open) only it can tell. A program
+that serves them answers `{}`, and one that does not answers `not-found`; a view that is told
+`not-found` SHOULD send no more of them. A program that shows a view of the kind `lua` SHOULD serve
+them.
+
+The `params` of `pencere.title` are an object with a `title`, a string. No `params`, and a `title`
+that is absent or `null`, ask the program's own name back; a `title` of another type leaves the title
+as it is. The last title said stands, the program's own or the page's.
+
+```frame fixtures/to-program/msg-call-title.frame
+<ESC>_pencere;msg;id=3;{"call":{"id":3,"method":"pencere.title","params":{"title":"photos"}}}<ESC>\
+```
+
+The `params` of `pencere.status` are an object with a `state`, one of `idle`, `working`, `blocked`,
+`done` and `error`, and OPTIONAL `percent` (a number, taken to the nearest whole one and held to 0 to
+100), `text` (a string, what the work is called) and `id` (a string, which work it is, none for the
+program's own). No `params`, and a `state` that is absent or `null`, take back what the view said; a
+`state` of another value leaves it as it is, and a member of another type is left out. For one `id`
+the last to speak stands, the program or the view. What a view said is `working` or `blocked` goes
+with the view: when it is over (closed, or shown again from the start) the program takes it back, and
+what the program had said of the same `id` stands again.
+
+```frame fixtures/to-program/msg-call-status.frame
+<ESC>_pencere;msg;id=3;{"call":{"id":4,"method":"pencere.status","params":{"state":"working","percent":42,"text":"Copying photos"}}}<ESC>\
+```
 
 The program and the view each read what the other says as untrusted: an object that is not one of
 these, or lacks a member, has one of the wrong kind, has an `id` of 0, or is a `response` with both

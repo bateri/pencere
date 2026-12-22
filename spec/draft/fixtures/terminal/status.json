@@ -1,0 +1,207 @@
+{
+  "cases": [
+    {
+      "name": "a title is saved before the first and given back on the way out",
+      "program": "lspen",
+      "steps": [
+        {
+          "title": "photos",
+          "writes": "\u001b[22;2t\u001b]2;lspen · photos\u001b\\"
+        },
+        {
+          "title": "photos",
+          "writes": ""
+        },
+        {
+          "title": null,
+          "writes": "\u001b]2;lspen\u001b\\"
+        },
+        {
+          "title": "a\u001b]2;x\u0007\u202eb",
+          "writes": "\u001b]2;lspen · a]2;xb\u001b\\"
+        }
+      ],
+      "leaves": "\u001b[23;2t"
+    },
+    {
+      "name": "a status is said once, and a result stays",
+      "program": "lspen",
+      "steps": [
+        {
+          "status": {
+            "state": "working",
+            "percent": 42,
+            "text": "Copying photos"
+          },
+          "writes": "\u001b]7501;state=working:progress=42:app=lspen:title=Q29weWluZyBwaG90b3M=\u001b\\"
+        },
+        {
+          "status": {
+            "state": "working",
+            "percent": 42,
+            "text": "Copying photos"
+          },
+          "writes": ""
+        },
+        {
+          "status": {
+            "state": "done"
+          },
+          "writes": "\u001b]7501;state=done:app=lspen\u001b\\"
+        }
+      ],
+      "leaves": ""
+    },
+    {
+      "name": "none takes back every record",
+      "program": "lspen",
+      "steps": [
+        {
+          "status": {
+            "state": "working",
+            "percent": 0,
+            "id": "copy"
+          },
+          "writes": "\u001b]7501;state=working:id=copy:progress=0:app=lspen\u001b\\"
+        },
+        {
+          "status": {
+            "state": "blocked"
+          },
+          "writes": "\u001b]7501;state=blocked:app=lspen\u001b\\"
+        },
+        {
+          "status": null,
+          "writes": "\u001b]7501;state=clear\u001b\\"
+        },
+        {
+          "status": null,
+          "writes": ""
+        }
+      ],
+      "leaves": ""
+    },
+    {
+      "name": "on the way out each record under way is cleared",
+      "program": "lspen",
+      "steps": [
+        {
+          "status": {
+            "state": "working",
+            "id": "a"
+          },
+          "writes": "\u001b]7501;state=working:id=a:app=lspen\u001b\\"
+        },
+        {
+          "status": {
+            "state": "blocked",
+            "id": "b"
+          },
+          "writes": "\u001b]7501;state=blocked:id=b:app=lspen\u001b\\"
+        }
+      ],
+      "leaves": "\u001b]7501;state=clear:id=a\u001b\\\u001b]7501;state=clear:id=b\u001b\\"
+    },
+    {
+      "name": "a record with a result below is put to rest, not cleared",
+      "program": "lspen",
+      "steps": [
+        {
+          "status": {
+            "state": "done",
+            "id": "copy"
+          },
+          "writes": "\u001b]7501;state=done:id=copy:app=lspen\u001b\\"
+        },
+        {
+          "status": {
+            "state": "working"
+          },
+          "writes": "\u001b]7501;state=working:app=lspen\u001b\\"
+        }
+      ],
+      "leaves": "\u001b]7501;state=idle\u001b\\"
+    },
+    {
+      "name": "the page speaks last, and what it left under way goes with it",
+      "program": "lspen",
+      "steps": [
+        {
+          "status": {
+            "state": "working",
+            "percent": 40
+          },
+          "writes": "\u001b]7501;state=working:progress=40:app=lspen\u001b\\"
+        },
+        {
+          "page": {
+            "state": "blocked",
+            "text": "A name is taken — café"
+          },
+          "writes": "\u001b]7501;state=blocked:app=lspen:title=QSBuYW1lIGlzIHRha2VuIOKAlCBjYWbDqQ==\u001b\\"
+        },
+        {
+          "page_gone": true,
+          "writes": "\u001b]7501;state=working:progress=40:app=lspen\u001b\\"
+        },
+        {
+          "page": {
+            "state": "blocked",
+            "id": "ask"
+          },
+          "writes": "\u001b]7501;state=blocked:id=ask:app=lspen\u001b\\"
+        },
+        {
+          "page_gone": true,
+          "writes": "\u001b]7501;state=clear:id=ask\u001b\\"
+        }
+      ],
+      "leaves": "\u001b]7501;state=clear\u001b\\"
+    },
+    {
+      "name": "a program with no name: the title alone, and given back where there is none",
+      "program": null,
+      "steps": [
+        {
+          "title": "photos",
+          "writes": "\u001b[22;2t\u001b]2;photos\u001b\\"
+        },
+        {
+          "title": null,
+          "writes": "\u001b[23;2t"
+        },
+        {
+          "status": {
+            "state": "working"
+          },
+          "writes": "\u001b]7501;state=working\u001b\\"
+        }
+      ],
+      "leaves": "\u001b]7501;state=clear\u001b\\"
+    },
+    {
+      "name": "a new view is told what is under way again, and what was taken back meanwhile is cleared",
+      "program": "lspen",
+      "steps": [
+        {
+          "status": { "state": "working", "id": "copy" },
+          "writes": "\u001b]7501;state=working:id=copy:app=lspen\u001b\\"
+        },
+        {
+          "status": { "state": "done", "id": "old" },
+          "writes": "\u001b]7501;state=done:id=old:app=lspen\u001b\\"
+        },
+        {
+          "page": { "state": "blocked", "id": "ask" },
+          "writes": "\u001b]7501;state=blocked:id=ask:app=lspen\u001b\\"
+        },
+        { "page_gone": true, "no_view": true, "writes": "" },
+        {
+          "new_view": true,
+          "writes": "\u001b]7501;state=clear:id=ask\u001b\\\u001b]7501;state=working:id=copy:app=lspen\u001b\\"
+        }
+      ],
+      "leaves": "\u001b]7501;state=clear:id=copy\u001b\\"
+    }
+  ]
+}

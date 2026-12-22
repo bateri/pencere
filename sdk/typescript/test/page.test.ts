@@ -503,10 +503,42 @@ describe("a page that nothing embeds", () => {
   });
 });
 
+describe("what the page says for the terminal (§9.2)", () => {
+  it("is a call of a reserved method, with no params to take it back, and waits for no answer", () => {
+    const harness = rig();
+    harness.bridge.title("a.txt");
+    harness.bridge.title(undefined);
+    harness.bridge.status({ state: "working", percent: 4, text: "Copying", id: "copy" });
+    harness.bridge.status();
+    expect(harness.posted).toEqual([
+      { call: { id: 1, method: "pencere.title", params: { title: "a.txt" } } },
+      { call: { id: 2, method: "pencere.title" } },
+      {
+        call: {
+          id: 3,
+          method: "pencere.status",
+          params: { state: "working", percent: 4, text: "Copying", id: "copy" },
+        },
+      },
+      { call: { id: 4, method: "pencere.status" } },
+    ]);
+    expect(harness.listening).toBe(0);
+  });
+});
+
 describe("the module", () => {
-  it("has what a page written against a hand-made bridge uses: call, subscribe, onContext, context, close, openLink and CallError", () => {
-    for (const name of ["call", "subscribe", "onContext", "context", "close", "openLink"])
-      expect(page, name).toHaveProperty(name);
+  it("has what a page written against a hand-made bridge uses: call, subscribe, onContext, context, close, openLink, title, status and CallError", () => {
+    const names = [
+      "call",
+      "subscribe",
+      "onContext",
+      "context",
+      "close",
+      "openLink",
+      "title",
+      "status",
+    ];
+    for (const name of names) expect(page, name).toHaveProperty(name);
     expect(new page.CallError("code", "words")).toMatchObject({
       name: "CallError",
       code: "code",

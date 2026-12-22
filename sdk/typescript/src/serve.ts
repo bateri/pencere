@@ -19,7 +19,7 @@ import { ReadStream, WriteStream } from "node:tty";
 import { BundleError } from "./bundle.js";
 import type { Bundle } from "./bundle.js";
 import { toBase64 } from "./bytes.js";
-import { bindControl, unbindControl } from "./control.js";
+import { bindControl, unbindControl, wordsOf } from "./control.js";
 import { FileError, Files, hasFiles } from "./files.js";
 import type { SendFile, Transfer } from "./files.js";
 import type {
@@ -66,6 +66,7 @@ import type {
 } from "./messages.js";
 import { synchronousOutput } from "./output.js";
 import { ViewError, checkReserved, createRouter } from "./router.js";
+import { RESTORE_TITLE, Told, Words } from "./status.js";
 import { parseTake } from "./take.js";
 import type { TakeKind } from "./take.js";
 import type {
@@ -607,6 +608,9 @@ class TerminalSession implements ViewTarget {
   readonly #router: Router;
   #alternate = false;
   #cleaned = false;
+  /** What the program and its page say of themselves (§7.3), and what the terminal has of it. */
+  readonly #words: Words;
+  readonly #told = new Told();
   /** The id of the `bye`, once it is out. */
   #byeId: number | undefined;
   /** The `hello` is out. */
@@ -625,6 +629,7 @@ class TerminalSession implements ViewTarget {
     this.#views = views;
     this.#options = options;
     this.#env = environment;
+    this.#words = options.control === undefined ? new Words() : wordsOf(options.control);
     this.#link = new Link(environment.input, environment.output, {
       message: (message) => this.#onMessage(message),
       reply: () => this.#onReply(),
@@ -635,6 +640,14 @@ class TerminalSession implements ViewTarget {
         ...(options.topics === undefined ? {} : { topics: options.topics }),
         ...(options.log === undefined ? {} : { log: options.log }),
         ...(options.takes === undefined ? {} : { takes: options.takes }),
+        onTitle: (title) => {
+          this.#words.name(title);
+          this.said();
+        },
+        onStatus: (status) => {
+          this.#words.say("page", status);
+          this.said();
+        },
       },
       (payload) => this.#tell(payload),
     );
@@ -786,6 +799,34 @@ class TerminalSession implements ViewTarget {
         bundle: bundle.manifest,
       }),
     ).id;
+    // After the `open`: a title written from here on is the program's, for the view (§7.3).
+    this.#link.holdOrder();
+    this.#told.anew(this.#words);
+    this.#writeStatus();
+  }
+
+  // ---- what the program says of itself --------------------------------------
+
+  said(): void {
+    // Without a view the terminal is the program's own, and nothing is said for it.
+    if (this.#live && this.#phase === "showing") this.#writeStatus();
+  }
+
+  /** Queues the words that changed. */
+  #writeStatus(): void {
+    for (const word of this.#told.changes(this.#words, this.#options.program)) this.#link.say(word);
+  }
+
+  /** Takes back what was said of the program, at once: for every way out of the terminal. */
+  #unsay(): void {
+    // The last words first: what was said the moment before, and what stands again now that the
+    // page is gone.
+    if (this.#live || !this.#told.empty) this.#writeStatus();
+    this.#link.writeWords();
+    const title = this.#link.takeSavedTitle() ? RESTORE_TITLE : "";
+    const unsaid = this.#told.unsaid() + title;
+    if (unsaid !== "") this.#link.writeNow(unsaid);
+    this.#told.takenBack();
   }
 
   #onMessage(message: Message): void {
@@ -975,16 +1016,20 @@ class TerminalSession implements ViewTarget {
     this.#router.end();
     this.#files.forget();
     this.#probe.end();
+    this.#words.pageGone();
   }
 
   /** The host's view is gone, or the program no longer believes in it: nothing of it is served. */
   #forgetView(): void {
+    const shown = this.#live;
     this.#live = false;
     this.#token = undefined;
     this.#bundle = undefined;
     this.#accepted = false;
     this.#heard = false;
     this.#endView();
+    // The page is gone, and with it what it had under way (§9.2).
+    if (shown) this.#writeStatus();
   }
 
   // ---- ending ---------------------------------------------------------------
@@ -1429,9 +1474,11 @@ class TerminalSession implements ViewTarget {
     // What the host wrote before it learned of the `bye` and the program did not read must not be
     // left in the tty for whatever reads it next (§10.3); typed-ahead characters go with it.
     if (this.#byeId !== undefined || this.#drain) this.#env.terminal.discardInput();
+    this.#unsay();
     if (this.#alternate) link.writeNow(LEAVE_ALTERNATE_SCREEN);
     this.#env.terminal.restore();
     link.stop();
+    this.#words.settle(this.#told);
     this.#unwatch?.();
     this.#unwatch = undefined;
   }
@@ -1557,9 +1604,11 @@ class TerminalSession implements ViewTarget {
       this.#awaitAnswer(id, () => void this.#suspended());
       return;
     }
+    this.#unsay();
     this.#env.terminal.restore();
     this.#stop();
     this.#take();
+    this.said();
   }
 
   /** The view is gone from the host: the terminal is given back, the program stops, and it asks again when it is continued. */
@@ -1567,6 +1616,7 @@ class TerminalSession implements ViewTarget {
     this.#forgetView();
     // What the host wrote before it learned of the program's word is not left for the shell.
     this.#env.terminal.discardInput();
+    this.#unsay();
     if (this.#alternate) {
       this.#alternate = false;
       this.#link.writeNow(LEAVE_ALTERNATE_SCREEN);

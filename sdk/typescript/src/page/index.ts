@@ -78,6 +78,26 @@ export interface Progress {
 }
 
 /**
+ * What a program is doing: at rest, working, unable to go on until the person acts, finished with a
+ * result the person has not seen, or failed and stopped.
+ */
+export type StatusState = "idle" | "working" | "blocked" | "done" | "error";
+
+/** What a program is doing, for its terminal to show while the person looks elsewhere (`OSC 7501`). */
+export interface Status {
+  state: StatusState;
+  /** How far it has got, 0 to 100. */
+  percent?: number;
+  /** What it calls the work, at most 192 bytes (a longer text is cut). */
+  text?: string;
+  /**
+   * Which of its works this is: a path of names of letters, digits and `_ . + -` (`copy`,
+   * `build/test`), none for the program's own.
+   */
+  id?: string;
+}
+
+/**
  * An error the program answered a call with, or ended a subscription with (§9.2): a short `code` to
  * act on, and words for the person (the code when the program gave none). A call of a page that has
  * no host is rejected with the code `no-host`.
@@ -164,6 +184,18 @@ export interface Bridge {
    * are taken, and the host should ask the person first; it does not say whether it did.
    */
   openLink(url: string): void;
+  /**
+   * Names what the view shows, for the terminal to title its pane with beside the program's name
+   * (`pencere.title`, §9.2); `undefined` asks the program's name back. The last one said stands,
+   * this or the program's.
+   */
+  title(title?: string): void;
+  /**
+   * Says what the page is doing, for the terminal to show while the person looks elsewhere
+   * (`pencere.status`, §9.2); `undefined` takes back what the page said. What it leaves working or
+   * blocked goes with the page.
+   */
+  status(status?: Status): void;
 }
 
 interface Pending {
@@ -300,6 +332,13 @@ export function createBridge(channel: Channel): Bridge {
 
   const noHost = (): CallError => new CallError("no-host", "This page is not shown by a terminal");
 
+  // A call the page has no use for the answer of: nothing waits for it, and an answer is ignored.
+  const tell = (method: string, params: unknown): void => {
+    if (!connected) return;
+    const id = next++;
+    channel.post({ call: params === undefined ? { id, method } : { id, method, params } });
+  };
+
   const bridge: Bridge = {
     call<Result>(method: string, params?: unknown, options: CallOptions = {}): Promise<Result> {
       const { signal, onProgress } = options;
@@ -390,6 +429,14 @@ export function createBridge(channel: Channel): Bridge {
     openLink(url: string): void {
       if (connected) channel.post({ link: { url: String(url) } });
     },
+
+    title(title?: string): void {
+      tell("pencere.title", title === undefined ? undefined : { title });
+    },
+
+    status(status?: Status): void {
+      tell("pencere.status", status);
+    },
   };
   return bridge;
 }
@@ -470,4 +517,14 @@ export function close(): void {
 /** {@link Bridge.openLink}, on this page's bridge. */
 export function openLink(url: string): void {
   page().openLink(url);
+}
+
+/** {@link Bridge.title}, on this page's bridge. */
+export function title(title?: string): void {
+  page().title(title);
+}
+
+/** {@link Bridge.status}, on this page's bridge. */
+export function status(status?: Status): void {
+  page().status(status);
 }

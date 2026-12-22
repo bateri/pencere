@@ -1390,8 +1390,9 @@ end
 
 -- page:calls([method]): the calls the page made to its program, in order (only those of `method`
 -- when given), each { id, method, params, answered, cancelled }; not its prints (`page:logged()`),
--- nor what it leaves with the program's library for when it starts again (`pencere.keep`) and asks
--- for (`pencere.kept`), unless `method` is one of those two.
+-- nor what it says for its terminal (`page:title()`, `page:status()`), what it leaves with the
+-- program's library for when it starts again (`pencere.keep`) and asks for (`pencere.kept`), unless
+-- `method` is one of those.
 function Page:calls(method)
 	local all = self.raw:calls(method)
 	if method == nil then
@@ -1410,6 +1411,18 @@ end
 -- as the page said it to its program, whichever program that is. A line is not one of `page:calls()`.
 function Page:logged()
 	return self.raw:logged()
+end
+
+-- page:title(): the title the pane has, or nil. With the app's program it is the title the program
+-- writes to its terminal (`{program} · {title}`); with stand-in calls, what the page said.
+function Page:title()
+	return self.raw:title()
+end
+
+-- page:status([id]): what is said to be done for `id` (none for the program itself), as
+-- { state =, percent =, text = }, or nil.
+function Page:status(id)
+	return self.raw:status(id)
 end
 
 -- page:last_call([method]): the last of `page:calls(method)`, { id, method, params, answered,

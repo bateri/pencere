@@ -827,6 +827,63 @@ end)
 
 #[test]
 #[ignore = "heavy: opens pages, which compiles the interpreter"]
+fn what_the_program_and_its_page_say_for_the_terminal_is_read_by_the_test() {
+    let app = App::template("page-titles");
+    app.write(
+        "src/program/app.luau",
+        r#"local pencere = require("pencere")
+pencere.title("job")
+pencere.status { state = "working", percent = 40, text = "Copying" }
+pencere.serve {
+	program = "demo",
+	calls = {
+		finish = function()
+			pencere.status { state = "done", id = "copy" }
+			return {}
+		end,
+	},
+}
+"#,
+    );
+    app.write(
+        "src/view/page.lua",
+        r#"pencere.title("notes.txt")
+pencere.status({ state = "blocked", id = "ask", text = "Overwrite?" })
+local done = pencere.has("title") and pencere.has("status") and "has" or "has not"
+pencere.call("finish", nil, function() done = done .. ", finished" return true end)
+return { render = function() return pencere.text(done) end }
+"#,
+    );
+    app.write(
+        "test/page_test.lua",
+        r#"local test = require("pencere.test")
+local expect = test.expect
+
+test("the program of the app is heard as the terminal hears it", function()
+	local page = test.open()
+	expect(page):to_say("has, finished")
+	page:wait_for(function() return page:status("copy") ~= nil and page:status("ask") ~= nil end)
+	expect(page:title()):to_equal("demo · notes.txt")
+	expect(page:status()):to_equal({ state = "working", percent = 40, text = "Copying" })
+	expect(page:status("ask")):to_equal({ state = "blocked", text = "Overwrite?" })
+	expect(page:status("copy")):to_equal({ state = "done" })
+	expect(#page:calls()):to_equal(1)
+end)
+
+test("stand-in calls keep what the page said", function()
+	local page = test.open({ calls = { finish = function() return {} end } })
+	expect(page:title()):to_equal("notes.txt")
+	expect(page:status("ask")):to_equal({ state = "blocked", id = "ask", text = "Overwrite?" })
+	expect(page:status()):to_equal(nil)
+end)
+"#,
+    );
+    let (code, text) = tap(&app, &[]);
+    assert_eq!(code, 0, "{text}");
+}
+
+#[test]
+#[ignore = "heavy: opens pages, which compiles the interpreter"]
 fn what_a_page_leaves_its_program_is_given_back_by_the_library_and_not_asked_of_the_app() {
     let app = App::template("page-leaves");
     app.write(

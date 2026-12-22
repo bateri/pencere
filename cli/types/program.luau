@@ -600,6 +600,35 @@ function pencere.host(): Host?
 	return nothing
 end
 
+--- Names what the view shows: the terminal titles its pane `{program} · {title}`, `program` being
+--- `serve`'s; nil asks the program's name back. Said before `serve`, it is written once a view is
+--- shown; with no view nothing is written. The page says its own with `pencere.title`, and the last
+--- one said stands. The title the terminal had is given back when the app ends.
+--- @error string -- the title is not text
+function pencere.title(title: string?) end
+
+export type StatusOptions = {
+	--- `"idle"`, `"working"`, `"blocked"` (it cannot go on until the person acts), `"done"` (a result
+	--- not seen yet) or `"error"`.
+	state: string,
+	--- How far it has got, 0 to 100.
+	percent: number?,
+	--- What the work is called; a longer one than 192 bytes is cut.
+	text: string?,
+	--- Which of the app's works: a path of names of letters, digits and `_ . + -` (`"build/test"`);
+	--- none for the app itself.
+	id: string?,
+}
+
+--- Says what the app is doing, for the terminal to show while the person looks elsewhere; nil takes
+--- back all of it. It is written while a view is shown, and only when it changes. When the app ends
+--- what is idle, working or blocked is taken back; `done` and `error` stay with the terminal. The page
+--- says its own with `pencere.status`; for one `id` the last to speak stands, and what a page left
+--- working or blocked goes with the page.
+--- @error string -- a state that is none of the five, a value of another kind, or an option it does
+--- not read
+function pencere.status(status: StatusOptions?) end
+
 export type HandoffOptions = {
 	argv: { string }?,
 	cwd: string?,

@@ -8,6 +8,7 @@ All notable changes to the `pencere-drive` crate are recorded here. The format f
 
 ### Added
 
+- **`Calls::title` and `status`, `InProcess::title` and `status`**: what a page and its program say for the terminal, for a test to read; `Calls` answers `pencere.title` and `pencere.status` itself and lists neither as a call.
 - **`Peer::give_folder` and `Headless::give_folder`**: the person gives the page a folder of the disk (a `files` entry with `folder` and a handle), and a program in this process (`InProcess`) lists it a page at a time and opens its files by handle, by the rules of a terminal that reads folders (specification §8.14: a path refused, never cleaned; a link listed and never followed; what cannot be read left out and said with the last page).
 - **`Page::lending`, `Page::delivering_to`, `Page::give_moving`, `Host::copy_files`, `Headless::lend`, `lend_copied`, `give_entries`, `give_up_copied` and `copied_files`**: the host asks where a carried file is, gives the page the files of another pane, and keeps the files a page copies as it keeps a drag's (the drive counts them as a drag: `CopyFiles::drag`).
 - **`Peer::place_folder` and `Delivery::folder`**: `Headless::deliver` makes the place of a folder for an entry that is one, and a program in this process (`InProcess`) builds its tree beside it and gives it its name when the program finishes it, never in place of what is there.
