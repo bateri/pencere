@@ -50,6 +50,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 ### Fixed
 
 - **What a page asks its program in `settle` goes out at once.** It waited in the kit until something else was said to the page, so pictures asked for once the rows were laid out could stay out until a key was pressed.
+- **The keyboard stays where the page sent it as a layer closes.** A palette or a dialog took it back to where it was before it opened, and a dialog a palette led to gave it back to the palette that was gone.
 
 ## [0.5.0] - 2026-12-08
 

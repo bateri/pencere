@@ -505,6 +505,29 @@ end
 local ENTER_TRIES = 4
 
 
+-- Whether `id` is inside the layer `layer`, as the page was last laid out.
+local function inside(id, layer)
+	for _, around_id in layout.path_of(id) do
+		if around_id == layer then
+			return true
+		end
+	end
+	return false
+end
+
+-- Keeps where the keyboard was sent: the open layers `id` is in (none for what is not laid out yet), for the
+-- layer that closes, which gives the keyboard back only where it is its own (`finish`).
+function Ctx:_sent(id)
+	self.sends = (self.sends or 0) + 1
+	local layers = {}
+	for name, layer in self.open do
+		if inside(id, layer.within or name) then
+			layers[name] = true
+		end
+	end
+	self.sent = layers
+end
+
 -- Puts the keyboard on `id`: into it, where it is a field or an editor (`u:field`), else on it as
 -- the page's. True: the page is to be drawn with it there.
 function Ctx:focus(id, tries)
@@ -513,11 +536,13 @@ function Ctx:focus(id, tries)
 		id = id .. "/field"
 	end
 	if id == nil then
+		self.sent = nil
 		self.pointer.focus = nil
 		self.holder = "page"
 		pencere.focus(nil)
 		return true
 	end
+	self:_sent(id)
 	if not self.fields[id] and layout.bounds(id) == nil and (tries or 0) < ENTER_TRIES then
 		-- Nothing of that name is laid out yet (an answer that opens a find bar and sends the keyboard
 		-- into it): the keyboard goes there at the next frame, when the page has it.
@@ -535,16 +560,6 @@ function Ctx:focus(id, tries)
 	self.holder = "page"
 	pencere.focus(nil)
 	return true
-end
-
--- Whether `id` is inside the layer `layer`, as the page was last laid out.
-local function inside(id, layer)
-	for _, around_id in layout.path_of(id) do
-		if around_id == layer then
-			return true
-		end
-	end
-	return false
 end
 
 -- What takes the keyboard, in the order of the page: inside the layer in front where there is one.
@@ -631,9 +646,10 @@ function Ctx:_enter(id, tries)
 	return self:focus(initial)
 end
 
--- A layer closed: the keyboard back where it was before it opened.
-function Ctx:_leave(saved)
-	if saved == nil then
+-- A layer closed: the keyboard back where it was before it opened, unless it was sent somewhere since
+-- (`sends`: how often it had been as the layer closed).
+function Ctx:_leave(saved, sends)
+	if self.sends ~= sends then
 		return nil
 	end
 	self.pointer.focus = saved.focus
@@ -691,22 +707,37 @@ function Ctx:finish(root)
 			last_modal = layer
 		end
 	end
-	-- A render asks for nothing: the keyboard is moved by the kit's timer, at the next wake (the
-	-- frame after this one).
-	for id in opened do
-		if self.open[id] == nil then
-			self.saved[id] = { focus = self.pointer.focus, keyboard = self.holder }
-			pencere.time.after(0, function()
-				return self:_enter(id)
-			end)
-		end
-	end
+	-- The layers that closed give the keyboard back to where it was before the first of them, unless the page
+	-- sent it out of them itself.
+	local back, elsewhere = nil, self.sent ~= nil
 	for id in self.open do
 		if opened[id] == nil then
 			local saved = self.saved[id]
 			self.saved[id] = nil
+			if back == nil or saved.at < back.at then
+				back = saved
+			end
+			if self.sent ~= nil and self.sent[id] then
+				elsewhere = false
+			end
+		end
+	end
+	-- A render asks for nothing: the keyboard is moved by the kit's timer, at the next wake (the
+	-- frame after this one).
+	if back ~= nil and not elsewhere then
+		local sends = self.sends
+		pencere.time.after(0, function()
+			return self:_leave(back, sends)
+		end)
+	else
+		back = { focus = self.pointer.focus, keyboard = self.holder }
+	end
+	for id in opened do
+		if self.open[id] == nil then
+			self.saved[id] = { focus = back.focus, keyboard = back.keyboard, at = self.renders }
+			self.sent = nil
 			pencere.time.after(0, function()
-				return self:_leave(saved)
+				return self:_enter(id)
 			end)
 		end
 	end

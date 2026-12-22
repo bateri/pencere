@@ -665,7 +665,7 @@ As the pointer takes one of them to the limit of its size (a `split`'s `min` or 
 
 - An `icon` that a component or one of its items takes is an element the page made, a path of the page's own bundle (`"icons/save.svg"`: an SVG or a PNG, tinted in the colour the component draws it in), or the name of one of the library's glyphs: `check`, `chevron_down`, `chevron_left`, `chevron_right`, `chevron_up`, `close`, `dash`, `dot`, `info`, `plus`, `warning`.
 - An icon-only button and a field must say what they are in words (`label`), or the page fails at the line that drew them.
-- A layer takes the keyboard when it opens and gives it back when it closes.
+- A layer takes the keyboard when it opens and gives it back when it closes, unless the page sent it elsewhere (`u:focus`) in the answer that closed it.
 
 ## `@pencere/charts`
 

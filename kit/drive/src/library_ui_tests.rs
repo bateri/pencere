@@ -607,6 +607,107 @@ fn a_layer_takes_the_keyboard_holds_it_and_gives_it_back_when_it_closes() -> Res
     Ok(())
 }
 
+/// A page with two fields, a find field it makes when it is asked for, a layer and a question the layer
+/// leads to: what each of the layer's buttons does with the keyboard as the layer goes.
+const GOING: &str = r#"
+S.sheet, S.ask, S.find = false, false, false
+view = function(u)
+    local root = pencere.div():gap(8)
+        :child(u:input("one", { label = "One" }))
+        :child(u:input("two", { label = "Two" }))
+        :child(u:button("open", { title = "Open" }))
+    if S.find then
+        root:child(u:input("find", { label = "Find" }))
+    end
+    if S.sheet then
+        root:child(u:modal("sheet", { label = "Sheet", width = 300 }, pencere.div():p(12):gap(8)
+            :child(u:button("close", { title = "Close" }))
+            :child(u:button("to_two", { title = "Two" }))
+            :child(u:button("to_find", { title = "Find" }))
+            :child(u:button("to_ask", { title = "Ask" }))
+            :child(u:button("over", { title = "Over" }))))
+    end
+    if S.ask then
+        root:child(u:modal("ask", { label = "Ask", width = 200 }, pencere.div():p(12)
+            :child(u:button("yes", { title = "Yes" }))))
+    end
+    return root
+end
+on_action = function(act, u)
+    if act.from == "open" then
+        S.sheet = true
+    elseif act.from == "close" then
+        S.sheet = false
+    elseif act.from == "to_two" then
+        S.sheet = false
+        u:focus("two")
+    elseif act.from == "to_find" then
+        S.sheet, S.find = false, true
+        u:focus("find")
+    elseif act.from == "to_ask" then
+        S.sheet, S.ask = false, true
+    elseif act.from == "over" then
+        S.ask = true
+    elseif act.from == "yes" then
+        S.sheet, S.ask = false, false
+    end
+end
+"#;
+
+/// [`GOING`] with the keyboard in its first field and the layer opened by a key.
+fn on_the_sheet() -> Result<Headless, Error> {
+    let mut page = open(GOING)?;
+    page.click("one/field")?;
+    assert_eq!(keys_at(&page), "keys at one/field in one/field");
+    page.press("tab")?;
+    page.press("tab")?;
+    assert_eq!(keys_at(&page), "keys at open in page");
+    page.press("enter")?;
+    page.advance(0.5)?;
+    assert_eq!(keys_at(&page), "keys at close in page");
+    Ok(page)
+}
+
+/// Where the page sends the keyboard as a layer goes is where it stays: the layer gives it back only where
+/// nobody else has it.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_layer_that_goes_leaves_the_keyboard_where_the_page_sent_it() -> Result<(), Error> {
+    let mut page = on_the_sheet()?;
+    page.click("close")?;
+    page.advance(0.5)?;
+    assert_eq!(keys_at(&page), "keys at open in page", "back where it was");
+
+    let mut page = on_the_sheet()?;
+    page.click("to_two")?;
+    page.advance(0.5)?;
+    assert_eq!(keys_at(&page), "keys at two/field in two/field");
+
+    // A field the page makes in the same answer is not laid out yet as the layer goes.
+    let mut page = on_the_sheet()?;
+    page.click("to_find")?;
+    page.advance(0.5)?;
+    assert_eq!(keys_at(&page), "keys at find/field in find/field");
+    Ok(())
+}
+
+/// A layer that gives way to another, and one that goes with the one under it, give the keyboard back to where
+/// it was before the first of them: never to a thing of a layer that is gone.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn layers_that_follow_one_another_give_the_keyboard_back_to_the_page() -> Result<(), Error> {
+    for to in ["to_ask", "over"] {
+        let mut page = on_the_sheet()?;
+        page.click(to)?;
+        page.advance(0.5)?;
+        assert_eq!(keys_at(&page), "keys at yes in page", "{to}");
+        page.click("yes")?;
+        page.advance(0.5)?;
+        assert_eq!(keys_at(&page), "keys at open in page", "{to}");
+    }
+    Ok(())
+}
+
 // --- The controls -----------------------------------------------------------------------------------
 
 #[test]
