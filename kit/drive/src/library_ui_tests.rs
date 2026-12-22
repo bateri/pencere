@@ -2893,6 +2893,53 @@ fn the_shape_a_component_asks_for_is_said_at_each_input_of_the_pointer_over_it()
     Ok(())
 }
 
+/// Where no component asks for a shape, the one the page asks for stands, whether the page asked
+/// before the library had the input or after: also at the move that takes the pointer off a
+/// component that did ask.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn the_shape_the_page_asks_for_stands_at_the_move_off_a_component() -> Result<(), Error> {
+    use pencere_view::{Cursor, Point};
+    for asked in ["before", "after"] {
+        let mut page = Headless::script(format!(
+            r#"
+local ui = require("@pencere/ui")
+local u = ui.new()
+local side = {{ size = 240 }}
+local function hand(event)
+    if event.type == "move" and event.x > 300 then
+        pencere.cursor("pointer")
+    end
+end
+return {{
+    render = function(size, now, reduce_motion)
+        u:begin(size, now, reduce_motion)
+        return u:finish(pencere.div():size_full():child(u:split("side", {{
+            state = side, min = 160, max = 400, label = "Sidebar width",
+            first = pencere.div():size_full(), second = pencere.div():size_full() }})))
+    end,
+    handle = function(event)
+        if "{asked}" == "before" then hand(event) end
+        local frame = u:handle(event)
+        if "{asked}" == "after" then hand(event) end
+        return frame
+    end,
+}}
+"#
+        ))
+        .size(800.0, 500.0)
+        .open()?;
+        let handle = accessible(&page, "side/handle").rect;
+        page.move_to(Point::new(handle.x + handle.w / 2.0, 200.0))?;
+        assert_eq!(page.cursor(), Some(Cursor::ResizeHorizontal), "{asked}");
+        page.move_to(Point::new(400.0, 200.0))?;
+        assert_eq!(page.cursor(), Some(Cursor::Pointer), "{asked}");
+        page.move_to(Point::new(100.0, 200.0))?;
+        assert_eq!(page.cursor(), Some(Cursor::Arrow), "{asked}");
+    }
+    Ok(())
+}
+
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
 fn a_split_that_is_narrow_gives_its_sized_pane_as_a_drawer_over_the_other() -> Result<(), Error> {

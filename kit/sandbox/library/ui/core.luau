@@ -884,16 +884,15 @@ function Ctx:_cursor()
 	return nil
 end
 
--- Every answer to the pointer says its shape, and one that says none is the arrow: the shape a
--- component asks for is said at each input of the pointer over it, not only when it changes. Where
--- none asks, the arrow is said once, as the pointer leaves the one that did (what the page says
--- of its own is the page's). `self.cursor` is the shape a component asks for now, nil where none.
+-- An answer to the pointer that says no shape is the arrow, and none is kept from the last: the shape
+-- a component asks for is said at each input of the pointer over it, not only when it changes. Where
+-- none asks, nothing is said: the shape is the page's, whether it asked before the library had the
+-- input or asks after. `self.cursor` is the shape a component asks for now, nil where none.
 function Ctx:_pointer_shape(out)
-	local shape = self:_cursor()
-	if shape ~= nil or shape ~= self.cursor then
-		pencere.cursor(shape or "arrow")
+	self.cursor = self:_cursor()
+	if self.cursor ~= nil then
+		pencere.cursor(self.cursor)
 	end
-	self.cursor = shape
 end
 
 -- The inputs of the pointer besides a move, a leave, a press and a release (which say the shape

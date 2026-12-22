@@ -51,6 +51,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 - **What a page asks its program in `settle` goes out at once.** It waited in the kit until something else was said to the page, so pictures asked for once the rows were laid out could stay out until a key was pressed.
 - **The keyboard stays where the page sent it as a layer closes.** A palette or a dialog took it back to where it was before it opened, and a dialog a palette led to gave it back to the palette that was gone.
+- **The shape a page asks for stands as the pointer comes off a component.** The library said the arrow over it as the pointer left a split's handle or a grid's edge, so a row beside it had the hand only from the next move on.
 
 ## [0.5.0] - 2026-12-08
 
