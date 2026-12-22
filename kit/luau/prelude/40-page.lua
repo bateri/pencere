@@ -654,7 +654,10 @@ function entry.settle()
 	-- A timer set as the page settled has no reply to be asked in: the page is rendered again, and
 	-- its frame asks.
 	local timed = time.owed()
-	return (long or settled or timed) and true or false
+	-- What the page asked of its program as it settled goes out now: nothing else may be said to it
+	-- for a long while. More than one call may say is said on by the page that is rendered again.
+	local more = flush()
+	return (long or settled or timed or more) and true or false
 end
 
 function entry.handle(event)

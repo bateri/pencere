@@ -68,7 +68,7 @@ A script **returns the page**, a table of the functions the host calls.
   - `size` is `{ w =, h = }` in points, `now` is seconds on the host's clock, and `reduce_motion` is the person's setting.
   - `animating` asks for the next frame at once. A page at rest costs no frames.
   - `wake_at` is a time on the clock of `now`. It asks a page at rest to be rendered once more then.
-- `settle() -> boolean` (optional) is called when the page was laid out. It brings back what depends on the layout. `true` when something changed. A timer set here is asked for: the kit has the page rendered again.
+- `settle() -> boolean` (optional) is called when the page was laid out. It brings back what depends on the layout. `true` when something changed. A timer set here is asked for: the kit has the page rendered again. What is asked of the program here (`pencere.call`) is sent then.
 - `handle(event) -> reply` (optional) is called when the person did something, or the time the page asked to be woken at came. See [Events](events.md#what-a-page-is-told).
 - `message(message) -> reply` (optional) is called when the program said something that no `pencere.call` or `pencere.subscribe` of the page was waiting for, and that is not an answer to a request the kit numbered ([The page and its program](program.md)). `message` is the decoded JSON.
 - `room() -> reply` (optional) is called when the program has read enough that a message `pencere.send` answered `false` to may be sent again.

@@ -126,6 +126,37 @@ return {
     Ok(())
 }
 
+/// What a page asks its program as it settles (the pictures of the rows that are in view, which only
+/// the layout knows) goes out then, with nothing else said to the page after it.
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn what_a_page_asks_as_it_settles_goes_out_with_nothing_said_to_it_after() -> Result<(), Error> {
+    let page = Headless::script(
+        r#"
+local asked = 0
+return {
+    render = function()
+        return pencere.div():id("box"):size(40, 20)
+    end,
+    settle = function()
+        if asked < 40 and pencere.layout.bounds("box") then
+            for _ = 1, 20 do
+                asked += 1
+                pencere.call("picture", { n = asked })
+            end
+        end
+        return false
+    end,
+}
+"#,
+    )
+    .peer(Calls::new().on("picture", |_| Ok(json!({}))))
+    .open()?;
+    // More than one call may say, too: the rest is said by the frames asked for.
+    assert_eq!(page.methods().len(), 40, "{:?}", page.methods());
+    Ok(())
+}
+
 /// The example app's page, its program answering: the list asked for once, the readings subscribed
 /// to and pushed, its pictures decoded from the app's files, a click on a button calling the
 /// program and the answer shown.
