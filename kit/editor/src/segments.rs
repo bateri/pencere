@@ -194,6 +194,37 @@ pub(crate) fn run_at(text: &Text, at: usize) -> (usize, usize) {
     }
 }
 
+/// The letters and words of a page's own words, taken as the editor takes its document's: what a
+/// selection of them goes by ([`pencere_view::Selection`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Letters;
+
+impl pencere_view::Letters for Letters {
+    fn graphemes(&self, text: &str) -> Vec<usize> {
+        text.grapheme_indices(true)
+            .map(|(at, _)| at)
+            .chain(std::iter::once(text.len()))
+            .collect()
+    }
+
+    fn word_at(&self, text: &str, at: usize) -> (usize, usize) {
+        let here = text
+            .get(..at)
+            .map_or_else(|| text.chars().count(), |before| before.chars().count());
+        let runs = runs(text);
+        let found = runs
+            .iter()
+            .find(|(from, to, class)| *from <= here && here < *to && *class != Class::Line)
+            .or_else(|| runs.iter().find(|(_, to, _)| *to == here));
+        let byte = |place: usize| {
+            text.char_indices()
+                .nth(place)
+                .map_or(text.len(), |(at, _)| at)
+        };
+        found.map_or((at, at), |(from, to, _)| (byte(*from), byte(*to)))
+    }
+}
+
 /// How many graphemes `line` has before the character `upto`, a tab counted as the columns to the
 /// next stop of `tab` columns: the column of a place.
 pub(crate) fn column_of(line: &str, upto: usize, tab: usize) -> usize {
@@ -237,4 +268,26 @@ pub(crate) fn at_column(line: &str, column: usize, tab: usize) -> usize {
         chars += grapheme.chars().count();
     }
     chars
+}
+
+#[cfg(test)]
+mod tests {
+    use pencere_view::Letters as _;
+
+    use super::Letters;
+
+    #[test]
+    fn a_page_s_letters_are_graphemes_and_its_words_the_editors() {
+        let text = "I\u{307}g\u{306}de: \u{1f469}\u{200d}\u{1f4bb} foo.bar\nson";
+        assert_eq!(&Letters.graphemes(text)[..5], [0, 3, 6, 7, 8]);
+        let taken = |at: usize| {
+            let (from, to) = Letters.word_at(text, at);
+            &text[from..to]
+        };
+        assert_eq!(taken(4), "I\u{307}g\u{306}de");
+        assert_eq!(taken(text.find("bar").expect("there")), "bar");
+        assert_eq!(taken(text.find('.').expect("there")), ".");
+        assert_eq!(taken(text.find('\n').expect("there")), "bar");
+        assert_eq!(taken(text.len()), "son");
+    }
 }

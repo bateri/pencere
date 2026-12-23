@@ -325,6 +325,74 @@ pub(crate) fn wrap_lines(
     lines
 }
 
+/// A run of a line laid out that stands in the line as it does in the words of the text: where it
+/// starts in the line and where in the words, and how many bytes it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Stretch {
+    pub at: usize,
+    pub from: usize,
+    pub len: usize,
+}
+
+/// One line of a text of one look, as it is drawn: what it shows, how wide that is, and where in
+/// the words of the text each run of it is (a "…" a cut line ends in is in none).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PlainLine {
+    pub text: String,
+    pub width: f32,
+    pub stretches: Vec<Stretch>,
+}
+
+impl PlainLine {
+    /// The whole of a text in one line.
+    pub(crate) fn whole(text: &str, width: f32) -> Self {
+        Self {
+            text: text.to_owned(),
+            width,
+            stretches: vec![Stretch {
+                at: 0,
+                from: 0,
+                len: text.len(),
+            }],
+        }
+    }
+}
+
+/// The lines [`wrap_lines`] broke `text` into, each with where its words are in `text`: they come
+/// in order, with nothing but spaces and line breaks between them.
+pub(crate) fn placed_lines(
+    text: &str,
+    lines: Vec<String>,
+    width: &mut dyn FnMut(&str) -> f32,
+) -> Vec<PlainLine> {
+    let mut from = 0;
+    lines
+        .into_iter()
+        .map(|line| {
+            let mut stretches = Vec::new();
+            let mut at = 0;
+            for word in line.split(' ') {
+                if !word.is_empty()
+                    && let Some(found) = text.get(from..).and_then(|rest| rest.find(word))
+                {
+                    stretches.push(Stretch {
+                        at,
+                        from: from + found,
+                        len: word.len(),
+                    });
+                    from += found + word.len();
+                }
+                at += word.len() + 1;
+            }
+            PlainLine {
+                width: width(&line),
+                text: line,
+                stretches,
+            }
+        })
+        .collect()
+}
+
 /// Where a line stands in the box it is given.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Align {

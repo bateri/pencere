@@ -2082,6 +2082,10 @@ fn node_out(node: &wit::Node, limits: &ModuleLimits, lists: &mut Lists<'_>) -> R
                 .as_ref()
                 .map(|carry| carry_out(carry, limits, lists))
                 .transpose()?,
+            selectable: None,
+            copy_between: None,
+            list: false,
+            row: None,
         },
         children: node.children,
     })

@@ -38,5 +38,6 @@ pub use buffer::{Buffer, Columns, Note, Placement};
 pub use editors::{EditorEvent, Editors, Measured, Route, own_keys};
 pub use find::FIND_MATCHES;
 pub use history::{UNDO_DEPTH, UNDO_PAUSE};
+pub use segments::Letters;
 pub use text::Snapshot;
 pub use view::{CaretPhase, CaretSpots};

@@ -18,12 +18,14 @@ use crate::edit::EditorOptions;
 use crate::element::{Carry, FieldKind, Fit, Kind, Meta, Spark, State};
 use crate::paint::Quad;
 use crate::rich::{Look, RichLine, cut_line, lay_lines};
+use crate::selection::Marked;
 use crate::style::{
     Anchor, Border, Direction, Display, Gradient, Items, Justify, Length, Overflow, Ring, Shadow,
     Side, Style, TextStyle, Track, Truncate, Zoom,
 };
 use crate::text::{
-    FITS, ZOOM_TEXT, field_baseline_in, field_line_height, first_baseline, lines_top, wrap_lines,
+    FITS, PlainLine, Stretch, ZOOM_TEXT, field_baseline_in, field_line_height, first_baseline,
+    lines_top, placed_lines, wrap_lines,
 };
 use crate::{
     Align, Clip, Color, Command, Element, FadeEdge, Family, Font, Id, Measure, Metrics, Path,
@@ -60,6 +62,12 @@ pub(crate) struct TextLine {
     pub wrap: bool,
     pub underline: bool,
     pub strike: bool,
+    /// The lines of the text as they are drawn ([`lay_text`]): none before the page is laid out,
+    /// and none where the host draws no words.
+    pub lines: Vec<PlainLine>,
+    /// How tall each of them is, and how wide the text is set in one, pixels.
+    pub line_height: f32,
+    pub whole: f32,
 }
 
 /// An image laid out: what the host said of its size when the page was laid out, so that what
@@ -115,6 +123,26 @@ pub(crate) enum Content {
     Spark(Spark),
     Image(Placed),
     Canvas(Vec<Path>),
+}
+
+/// Which way a box stands its children: what goes between their words when they are copied
+/// follows it ([`crate::Element::copy_between`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Flow {
+    #[default]
+    Column,
+    Row,
+    Grid,
+}
+
+impl Flow {
+    fn of(style: &Style) -> Self {
+        match (style.display, style.direction) {
+            (Display::Grid, _) => Self::Grid,
+            (_, Direction::Row) => Self::Row,
+            _ => Self::Column,
+        }
+    }
 }
 
 /// An element after layout: its box on the page, in pixels, and how it is drawn.
@@ -190,6 +218,7 @@ pub(crate) struct Node {
     /// For a text field of the host's: the font its words are set in, the text of the element
     /// (what it says or inherits) at the layout's scale.
     pub field_font: Option<Font>,
+    pub flow: Flow,
 }
 
 impl Node {
@@ -279,6 +308,8 @@ pub struct Laid {
     /// An editor with an overlay anchored to its caret was scrolled since the page was laid out:
     /// the overlay stands where the caret was ([`Laid::wants_layout`]).
     pub(crate) stale: bool,
+    /// What is drawn selected, in the order of the nodes ([`Laid::highlight`]).
+    pub(crate) selected: Vec<Marked>,
 }
 
 /// What a Taffy leaf needs to be measured.
@@ -353,6 +384,7 @@ struct Pending {
     /// It is laid over the rest of the box it is in, where the page says.
     absolute: bool,
     anchor: Option<Anchor>,
+    flow: Flow,
 }
 
 /// An overlay met on the walk down, laid out after the rest as a child of the page: the element,
@@ -592,6 +624,7 @@ pub fn layout(mut root: Element, viewport: Size, scale: f32, measure: &mut dyn M
             ranges: Vec::new(),
             anchored: Vec::new(),
             stale: false,
+            selected: Vec::new(),
         };
     }
 
@@ -712,6 +745,7 @@ pub fn layout(mut root: Element, viewport: Size, scale: f32, measure: &mut dyn M
             placed: entry.overlay || entry.absolute,
             wraps_at: inner_width(tree.unrounded_layout(entry.id)),
             field_font: entry.field_font,
+            flow: entry.flow,
         });
     }
     // `nodes`, `reach` and `inside` get one entry for every element: they are the same length.
@@ -783,8 +817,11 @@ pub fn layout(mut root: Element, viewport: Size, scale: f32, measure: &mut dyn M
         place_beside(&mut nodes, (&carets, &ranges), index, anchor, page, scale);
     }
     for node in &mut nodes {
-        if let Content::Rich(rich) = &mut node.content {
-            lay_rich(rich, node.rect.w, node.wraps_at, measure);
+        let (room, width, wraps_at) = (node.content_box().w, node.rect.w, node.wraps_at);
+        match &mut node.content {
+            Content::Text(line) => lay_text(line, room, wraps_at, measure),
+            Content::Rich(rich) => lay_rich(rich, width, wraps_at, measure),
+            _ => {}
         }
     }
     let mut laid = Laid {
@@ -796,6 +833,7 @@ pub fn layout(mut root: Element, viewport: Size, scale: f32, measure: &mut dyn M
         ranges,
         anchored,
         stale: false,
+        selected: Vec::new(),
     };
     laid.fade_scrollers();
     laid
@@ -933,6 +971,121 @@ fn lay_rich(rich: &mut Rich, width: f32, wraps_at: f32, measure: &mut dyn Measur
         }
     }
     rich.lines = lines;
+}
+
+/// The lines of a text of one look in its box: its words broken at `wraps_at` ([`Node::wraps_at`])
+/// where it wraps, and one line otherwise, cut with "…" where the box, `room` wide inside, has no
+/// room for it and it may be cut. What draws the text and what selects it read the same lines.
+fn lay_text(line: &mut TextLine, room: f32, wraps_at: f32, measure: &mut dyn Measure) {
+    line.lines.clear();
+    if line.text.is_empty() {
+        return;
+    }
+    let whole = measure.measure(&line.font, &line.text);
+    if whole.width <= 0.0 {
+        // The host draws no words (no proportional text): nothing to place.
+        return;
+    }
+    (line.line_height, line.whole) = (whole.height, whole.width);
+    line.lines = if line.wrap {
+        let mut width = |run: &str| measure.measure(&line.font, run).width;
+        let lines = wrap_lines(&line.text, wraps_at, &mut width);
+        placed_lines(&line.text, lines, &mut width)
+    } else if line.truncate == Truncate::Ellipsis && whole.width > room + 1.0 {
+        cut(&line.text, &line.font, room, measure)
+            .into_iter()
+            .collect()
+    } else {
+        vec![PlainLine::whole(&line.text, whole.width)]
+    };
+}
+
+/// The longest start of `text` that fits `budget` pixels with a "…" after it; `None` when not
+/// even the "…" fits.
+fn cut(text: &str, font: &Font, budget: f32, measure: &mut dyn Measure) -> Option<PlainLine> {
+    const ELLIPSIS: char = '\u{2026}';
+    let ends: Vec<usize> = text
+        .char_indices()
+        .map(|(at, c)| at + c.len_utf8())
+        .collect();
+    let with = |count: usize| {
+        let start = count
+            .checked_sub(1)
+            .and_then(|last| ends.get(last))
+            .copied()
+            .unwrap_or(0);
+        let mut cut = text.get(..start).unwrap_or_default().trim_end().to_owned();
+        let kept = cut.len();
+        cut.push(ELLIPSIS);
+        (cut, kept)
+    };
+    // `fits` characters are known to fit (0: only the ellipsis, checked last), `over` is a
+    // count known not to.
+    let (mut fits, mut over) = (0_usize, ends.len());
+    let mut best: Option<(String, usize, f32)> = None;
+    while fits + 1 < over {
+        let middle = fits + (over - fits) / 2;
+        let (candidate, kept) = with(middle);
+        let width = measure.measure(font, &candidate).width;
+        if width <= budget {
+            fits = middle;
+            best = Some((candidate, kept, width));
+        } else {
+            over = middle;
+        }
+    }
+    if best.is_none() {
+        let (candidate, kept) = with(0);
+        let width = measure.measure(font, &candidate).width;
+        if width <= budget {
+            best = Some((candidate, kept, width));
+        }
+    }
+    best.map(|(text, kept, width)| PlainLine {
+        text,
+        width,
+        stretches: vec![Stretch {
+            at: 0,
+            from: 0,
+            len: kept,
+        }],
+    })
+}
+
+/// Where each line of a text of one look stands on the page: its top-left corner, pixels.
+pub(crate) fn text_origins<'a>(node: &Node, line: &'a TextLine) -> Vec<(Point, &'a PlainLine)> {
+    // The words stand in the room inside the border and the padding.
+    let room = node.content_box();
+    // One line stands in the middle of its box, whatever its height; lines that do not all fit
+    // start at the top, so that the first is the one seen. The layout is told where the baseline of
+    // the first line is from the same place (`lines_top`).
+    let top = room.y + lines_top(room.h, line.line_height, line.lines.len(), line.wrap);
+    // A line that thins out where its box ends starts at the start of it, whatever its align: it is
+    // its end that is cut.
+    let align = if fades(line, room.w) {
+        Align::Start
+    } else {
+        line.align
+    };
+    line.lines
+        .iter()
+        .enumerate()
+        .map(|(index, shown)| {
+            let x = match align {
+                Align::Start => room.x,
+                Align::Center => room.x + (room.w - shown.width) / 2.0,
+                Align::End => room.right() - shown.width,
+            };
+            #[allow(clippy::cast_precision_loss)]
+            let y = top + line.line_height * index as f32;
+            (Point::new(x, y), shown)
+        })
+        .collect()
+}
+
+/// Whether a line of one look thins out where its box, `room` wide inside, ends.
+pub(crate) fn fades(line: &TextLine, room: f32) -> bool {
+    line.truncate == Truncate::Fade && !line.wrap && line.whole > room + 1.0
 }
 
 /// What an editor says of a box in its content: the editor's place in the nodes, the box's name
@@ -1142,6 +1295,7 @@ fn empty(page: Rect) -> Node {
         placed: false,
         wraps_at: 0.0,
         field_font: None,
+        flow: Flow::Column,
     }
 }
 
@@ -1279,6 +1433,7 @@ fn build(
         parent,
         slot,
         meta,
+        flow: Flow::of(&style),
         overflow: style.overflow,
         scroll: (px(style.scroll.0), px(style.scroll.1)),
         zoom,
@@ -1368,6 +1523,9 @@ fn build(
                     wrap: style.wrap,
                     underline: text.underline.unwrap_or(false),
                     strike: text.strike.unwrap_or(false),
+                    lines: Vec::new(),
+                    line_height: 0.0,
+                    whole: 0.0,
                 });
             }
             tree.new_leaf_with_context(taffy_style, leaf)
@@ -1383,6 +1541,9 @@ fn build(
                 wrap: style.wrap,
                 underline: text.underline.unwrap_or(false),
                 strike: text.strike.unwrap_or(false),
+                lines: Vec::new(),
+                line_height: 0.0,
+                whole: 0.0,
             };
             let looks: Vec<Look> = spans.iter().map(|span| span.over(&base)).collect();
             let leaf = Leaf::Rich {
@@ -1838,7 +1999,7 @@ impl Laid {
 
     /// Whether the point (`x`, `y`, pixels) is on what shows of `node`: in [`Laid::shown`] and not in
     /// a corner the box that clips cuts off, so that what is not drawn there does not answer either.
-    fn seen_at(node: &Node, x: f32, y: f32) -> bool {
+    pub(crate) fn seen_at(node: &Node, x: f32, y: f32) -> bool {
         Self::shown(node).contains(x, y) && node.clip.round.is_none_or(|round| round.contains(x, y))
     }
 

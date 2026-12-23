@@ -61,6 +61,7 @@ mod paint;
 mod rich;
 mod rows;
 mod scrolls;
+mod selection;
 pub mod sound;
 mod spring;
 mod style;
@@ -77,7 +78,7 @@ pub use browser::{
 pub use color::{Color, Mix, Rgba, Role, Source};
 pub use command::{Command, Shortcut};
 pub use element::{
-    Carry, CarryFile, Element, FieldKind, Fit, Image, LinkAxis, Payload, ScrollLink,
+    Carry, CarryFile, Element, FieldKind, Fit, Image, LinkAxis, ListRow, Payload, ScrollLink,
     ScrollbarWidth, Sort, State, canvas, div, image, rich, spacer, spark, text,
 };
 pub use fades::{FADE_SECONDS, Fades};
@@ -100,6 +101,7 @@ pub use paint::{BrowserSlot, DrawList, EditorSlot, Figure, Paint, Picture, Quad,
 pub use rich::{Span, span};
 pub use rows::{Built, ContentWidth, List, Rows};
 pub use scrolls::{Bars, Phase, ScrollTo, Scrolls, Wheeled};
+pub use selection::{Copied, Letters, Selection, Taken, Unit, region_at};
 pub use spring::spring_step;
 pub use style::{
     Anchor, Border, Direction, Display, Gradient, Items, Justify, Length, Overflow, Ring, Shadow,
@@ -152,6 +154,8 @@ mod rich_tests;
 mod rows_tests;
 #[cfg(test)]
 mod scroll_tests;
+#[cfg(test)]
+mod selection_tests;
 #[cfg(test)]
 mod sound_tests;
 #[cfg(test)]

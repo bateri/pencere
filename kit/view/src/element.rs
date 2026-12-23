@@ -223,6 +223,23 @@ pub struct Meta {
     pub drop_target: bool,
     /// What a person who drags it out of the view takes with them ([`Element::carry`]).
     pub carry: Option<Carry>,
+    /// Whether its words, and those of the boxes in it, can be selected ([`Element::selectable`]);
+    /// not said, as the box around it.
+    pub selectable: Option<bool>,
+    /// What goes between the words of its children when they are copied
+    /// ([`Element::copy_between`]).
+    pub copy_between: Option<String>,
+    /// It is the box of a long list: its rows say which they are ([`Element::row_of`]).
+    pub list: bool,
+    /// Which row of a long list it is.
+    pub row: Option<ListRow>,
+}
+
+/// A row of a long list: which of its rows, and the key it keeps as rows are put before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ListRow {
+    pub index: u32,
+    pub key: u64,
 }
 
 /// What is handed to the host's system drag, and is what the person drags out of the view
@@ -726,6 +743,40 @@ impl Element {
     #[must_use]
     pub fn carry(mut self, carry: Carry) -> Self {
         self.meta.carry = Some(carry);
+        self
+    }
+
+    /// Lets the person select the words of the box and of what is in it with the pointer, and copy
+    /// them (`true`), or takes them out of what is around it (`false`). Not said, it is as the box
+    /// around it. The outermost box that says `true`, with none between that says `false`, is one
+    /// region: a selection starts and ends in it ([`crate::Selection`]).
+    #[must_use]
+    pub fn selectable(mut self, selectable: bool) -> Self {
+        self.meta.selectable = Some(selectable);
+        self
+    }
+
+    /// What goes between the words of the box's children when they are copied, in place of what
+    /// their places say: a new line in a column, a space side by side, a tab between the cells of
+    /// a row of a grid.
+    #[must_use]
+    pub fn copy_between(mut self, between: impl Into<String>) -> Self {
+        self.meta.copy_between = Some(between.into());
+        self
+    }
+
+    /// Says the box is a long list's: its rows say which they are ([`Element::row_of`]), so that
+    /// what is selected keeps to them as they come and go.
+    #[must_use]
+    pub fn list_box(mut self) -> Self {
+        self.meta.list = true;
+        self
+    }
+
+    /// Says which row of its long list the element is, and the key the row keeps.
+    #[must_use]
+    pub fn row_of(mut self, index: u32, key: u64) -> Self {
+        self.meta.row = Some(ListRow { index, key });
         self
     }
 

@@ -4,10 +4,11 @@
 //! into whatever its renderer draws.
 
 use crate::element::Fit;
-use crate::layout::{Content, Laid, Node, Placed, Rich, TextLine, rich_boxes};
+use crate::layout::{Content, Laid, Node, Placed, Rich, TextLine, fades, rich_boxes, text_origins};
+use crate::selection::{Marked, ground};
 use crate::style::{Border, Gradient, Shadow, Truncate};
-use crate::text::{lines_top, wrap_lines};
-use crate::{Align, Clip, Color, Font, Id, Measure, Path, Point, Rect, Size};
+use crate::text::Stretch;
+use crate::{Clip, Color, Font, Id, Measure, Path, Point, Rect, Size};
 
 /// A box: an optional fill, a fill that runs from one colour to another over it, a border (drawn
 /// inside, over the fills) and a soft shadow (never under the box), cut at `clip`. `radii` are
@@ -361,16 +362,14 @@ impl Laid {
                 // the host's field draws them (`Laid::text_field_hint`).
                 Content::Text(_) if self.in_text_field(index) => {}
                 Content::Text(line) => {
-                    for mut run in place_text(node, line, measure) {
-                        run.opacity = opacity;
-                        run.grounds = self.grounds_under(index);
-                        list.items.push(Paint::Text(run));
-                    }
+                    let grounds = self.grounds_under(index);
+                    paint_text(&mut list, node, line, self.marked(index), &grounds, measure);
                 }
                 Content::Rich(_) if self.in_text_field(index) => {}
                 Content::Rich(rich) => {
                     let grounds = self.grounds_under(index);
-                    paint_rich(&mut list, node, rich, &grounds);
+                    let marked = self.marked(index);
+                    paint_rich(&mut list, node, rich, marked, &grounds, measure);
                 }
                 Content::Image(image) => {
                     if let Some(picture) = place_image(node, image).filter(seen) {
@@ -461,7 +460,14 @@ impl Laid {
 
 /// The lines of a text of many looks: for each piece, the ground of its part where it has one and
 /// its words, in the look of its part, read against that ground and then `grounds`.
-fn paint_rich(list: &mut DrawList, node: &Node, rich: &Rich, grounds: &[Color]) {
+fn paint_rich(
+    list: &mut DrawList,
+    node: &Node,
+    rich: &Rich,
+    marked: Option<&Marked>,
+    grounds: &[Color],
+    measure: &mut dyn Measure,
+) {
     let opacity = node.opacity;
     let clip = match rich.base.truncate {
         Truncate::No => node.clip,
@@ -503,6 +509,25 @@ fn paint_rich(list: &mut DrawList, node: &Node, rich: &Rich, grounds: &[Color]) 
                 clip,
             }));
             under.insert(0, background);
+        }
+        // The ground of what is selected goes over the part's own, and under its words.
+        if let Some(marked) = marked
+            && let Some((from, width)) = ground(
+                &piece.text,
+                &[Stretch {
+                    at: 0,
+                    from: piece.range.start,
+                    len: piece.range.len(),
+                }],
+                &marked.range,
+                &look.font,
+                measure,
+            )
+        {
+            let color = marked.color.faded(opacity);
+            let over = Rect::new(rect.x + from, rect.y, width, rect.h);
+            list.items.push(selected(over, clip, color));
+            under.insert(0, color);
         }
         if piece.text.trim().is_empty() {
             continue;
@@ -635,133 +660,86 @@ fn place_image(node: &Node, image: &Placed) -> Option<Picture> {
     })
 }
 
-/// Where a line stands in its box, cut where it does not fit and is allowed to be cut; or, for
-/// text that wraps, its lines one under the other, in the middle of the box as one line is.
-fn place_text(node: &Node, line: &TextLine, measure: &mut dyn Measure) -> Vec<Run> {
-    if line.text.is_empty() {
-        return Vec::new();
-    }
-    let whole = measure.measure(&line.font, &line.text);
-    if whole.width <= 0.0 {
-        // The host draws no words (no proportional text): nothing to place.
-        return Vec::new();
-    }
-    // The words stand in the room inside the border and the padding.
-    let room = node.content_box();
-    let box_width = room.w;
-    let lines: Vec<(String, f32)> = if line.wrap {
-        let mut width = |run: &str| measure.measure(&line.font, run).width;
-        wrap_lines(&line.text, node.wraps_at, &mut width)
-            .into_iter()
-            .map(|text| {
-                let width = width(&text);
-                (text, width)
-            })
-            .collect()
-    } else if line.truncate == Truncate::Ellipsis && whole.width > box_width + 1.0 {
-        match cut(&line.text, &line.font, box_width, measure) {
-            Some(cut) => vec![cut],
-            None => return Vec::new(),
+/// The lines of a text of one look as they were laid out, each where it stands in its box, with
+/// the ground of what is selected in it under its words.
+fn paint_text(
+    list: &mut DrawList,
+    node: &Node,
+    line: &TextLine,
+    marked: Option<&Marked>,
+    grounds: &[Color],
+    measure: &mut dyn Measure,
+) {
+    let opacity = node.opacity;
+    let clip = text_clip(node, line);
+    for (origin, shown) in text_origins(node, line) {
+        if shown.text.is_empty() {
+            continue;
         }
-    } else {
-        vec![(line.text.clone(), whole.width)]
-    };
-    // One line stands in the middle of its box, whatever its height; lines that do not all fit
-    // start at the top, so that the first is the one seen. The layout is told where the baseline of
-    // the first line is from the same place (`lines_top`).
-    let top = room.y + lines_top(room.h, whole.height, lines.len(), line.wrap);
-    // A line that thins out where its box ends starts at the start of it, whatever its align: it is
-    // its end that is cut.
-    let fading = line.truncate == Truncate::Fade && !line.wrap && whole.width > box_width + 1.0;
-    let align = if fading { Align::Start } else { line.align };
-    // A line that may be cut stays in its box; the rest is the boxes around it.
-    let clip = if line.truncate.cuts() {
-        let clip = node.clip.intersect(node.rect);
-        if fading {
-            clip.faded(
-                room,
-                [0.0, 0.0, text_fade(&line.font, line.fade, box_width), 0.0],
+        let mut under = grounds.to_vec();
+        if let Some(marked) = marked
+            && let Some((from, width)) = ground(
+                &shown.text,
+                &shown.stretches,
+                &marked.range,
+                &line.font,
+                measure,
             )
-        } else {
-            clip
+        {
+            let color = marked.color.faded(opacity);
+            let over = Rect::new(origin.x + from, origin.y, width, line.line_height);
+            list.items.push(selected(over, clip, color));
+            under.insert(0, color);
         }
+        list.items.push(Paint::Text(Run {
+            origin,
+            text: shown.text.clone(),
+            font: line.font,
+            color: line.color,
+            opacity,
+            grounds: under,
+            clip,
+            underline: line.underline,
+            strike: line.strike,
+        }));
+    }
+}
+
+/// The ground of what is selected.
+fn selected(rect: Rect, clip: Clip, color: Color) -> Paint {
+    Paint::Quad(Quad {
+        rect,
+        radii: [0.0; 4],
+        fill: Some(color),
+        gradient: None,
+        border: None,
+        shadow: None,
+        clip,
+    })
+}
+
+/// What a text of one look is let draw.
+fn text_clip(node: &Node, line: &TextLine) -> Clip {
+    // A line that may be cut stays in its box; the rest is the boxes around it.
+    if !line.truncate.cuts() {
+        return node.clip;
+    }
+    let room = node.content_box();
+    let clip = node.clip.intersect(node.rect);
+    if fades(line, room.w) {
+        clip.faded(
+            room,
+            [0.0, 0.0, text_fade(&line.font, line.fade, room.w), 0.0],
+        )
     } else {
-        node.clip
-    };
-    lines
-        .into_iter()
-        .enumerate()
-        .filter(|(_, (text, _))| !text.is_empty())
-        .map(|(index, (text, width))| {
-            let x = match align {
-                Align::Start => room.x,
-                Align::Center => room.x + (box_width - width) / 2.0,
-                Align::End => room.right() - width,
-            };
-            #[allow(clippy::cast_precision_loss)]
-            let y = top + whole.height * index as f32;
-            Run {
-                origin: Point::new(x, y),
-                text,
-                font: line.font,
-                color: line.color,
-                opacity: 1.0,
-                grounds: Vec::new(),
-                clip,
-                underline: line.underline,
-                strike: line.strike,
-            }
-        })
-        .collect()
+        clip
+    }
 }
 
 /// How far from the end of its box a line of text that thins out is there in full: what the page
 /// says (`fade`, pixels) or two of its letters' widths of its size, and no more than the box is wide.
 fn text_fade(font: &Font, fade: Option<f32>, room: f32) -> f32 {
     fade.unwrap_or(font.size * 2.0).min(room.max(0.0))
-}
-
-/// The longest start of `text` that fits `budget` pixels with a "…" after it; `None` when not
-/// even the "…" fits.
-fn cut(text: &str, font: &Font, budget: f32, measure: &mut dyn Measure) -> Option<(String, f32)> {
-    const ELLIPSIS: char = '\u{2026}';
-    let ends: Vec<usize> = text
-        .char_indices()
-        .map(|(at, c)| at + c.len_utf8())
-        .collect();
-    let with = |count: usize| {
-        let start = count
-            .checked_sub(1)
-            .and_then(|last| ends.get(last))
-            .copied()
-            .unwrap_or(0);
-        let mut cut = text.get(..start).unwrap_or_default().trim_end().to_owned();
-        cut.push(ELLIPSIS);
-        cut
-    };
-    // `fits` characters are known to fit (0: only the ellipsis, checked last), `over` is a
-    // count known not to.
-    let (mut fits, mut over) = (0_usize, ends.len());
-    let mut best: Option<(String, f32)> = None;
-    while fits + 1 < over {
-        let middle = fits + (over - fits) / 2;
-        let candidate = with(middle);
-        let width = measure.measure(font, &candidate).width;
-        if width <= budget {
-            fits = middle;
-            best = Some((candidate, width));
-        } else {
-            over = middle;
-        }
-    }
-    if best.is_none() {
-        let candidate = with(0);
-        let width = measure.measure(font, &candidate).width;
-        if width <= budget {
-            best = Some((candidate, width));
-        }
-    }
-    best
 }
 
 /// A sparkline in `rect`: the area under the line softly filled and the line a thin stroke on

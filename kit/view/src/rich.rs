@@ -6,6 +6,8 @@
 //! of a plain [`crate::text`] take theirs from the boxes they are in. The size is the element's for
 //! every part, so that the lines are one height and the words of a line stand on one line.
 
+use std::ops::Range;
+
 use crate::layout::TextLine;
 use crate::text::FITS;
 use crate::{Color, Family, Font, Id, Measure};
@@ -137,6 +139,9 @@ pub(crate) struct Look {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Piece {
     pub text: String,
+    /// The bytes of the words of the whole text ([`words`]) that `text` shows: all of `text`, but
+    /// for the "…" a line that was cut ends in.
+    pub range: Range<usize>,
     pub span: usize,
     pub x: f32,
     pub width: f32,
@@ -154,9 +159,10 @@ pub(crate) struct RichLine {
 enum Item<'a> {
     /// A word: the runs of each part it is made of, with nothing between them (`**bold**,` is
     /// one word of two parts). A line does not break inside it unless it is longer than a line.
-    Word(Vec<(usize, &'a str)>),
-    /// The spaces between two words, of a part.
-    Space(usize, &'a str),
+    /// Each run with where it starts in the words of the whole text.
+    Word(Vec<(usize, &'a str, usize)>),
+    /// The spaces between two words, of a part, and where they start in the words.
+    Space(usize, &'a str, usize),
     /// A line break.
     Break,
 }
@@ -164,6 +170,8 @@ enum Item<'a> {
 /// The words, spaces and line breaks of `spans`, in order.
 fn items(spans: &[Span]) -> Vec<Item<'_>> {
     let mut out: Vec<Item<'_>> = Vec::new();
+    // Where the next run starts in the words of the whole text.
+    let mut at = 0;
     for (index, span) in spans.iter().enumerate() {
         let mut lines = span.text.split('\n').peekable();
         while let Some(line) = lines.next() {
@@ -176,17 +184,19 @@ fn items(spans: &[Span]) -> Vec<Item<'_>> {
                     .map_or(rest.len(), |(at, _)| at);
                 let (run, after) = rest.split_at(end);
                 if space {
-                    out.push(Item::Space(index, run));
+                    out.push(Item::Space(index, run, at));
                 } else if let Some(Item::Word(word)) = out.last_mut() {
                     // Straight after a word of the part before: the same word.
-                    word.push((index, run));
+                    word.push((index, run, at));
                 } else {
-                    out.push(Item::Word(vec![(index, run)]));
+                    out.push(Item::Word(vec![(index, run, at)]));
                 }
+                at += run.len();
                 rest = after;
             }
             if lines.peek().is_some() {
                 out.push(Item::Break);
+                at += 1;
             }
         }
     }
@@ -214,20 +224,20 @@ pub(crate) fn lay_lines(
                 lines.push(RichLine::default());
                 wrapped = false;
             }
-            Item::Space(span, text) => {
+            Item::Space(span, text, at) => {
                 let empty = lines.last().is_none_or(|line| line.pieces.is_empty());
                 if wrap && empty && wrapped {
                     continue;
                 }
                 if let Some(look) = looks.get(span) {
                     let width = measure(&look.font, text);
-                    append(&mut lines, span, text, width);
+                    append(&mut lines, span, text, at, width);
                 }
             }
             Item::Word(runs) => {
                 let widths: Vec<f32> = runs
                     .iter()
-                    .map(|(span, text)| looks.get(*span).map_or(0.0, |l| measure(&l.font, text)))
+                    .map(|(span, text, _)| looks.get(*span).map_or(0.0, |l| measure(&l.font, text)))
                     .collect();
                 let total: f32 = widths.iter().sum();
                 let (used, empty) = lines
@@ -238,10 +248,10 @@ pub(crate) fn lay_lines(
                     lines.push(RichLine::default());
                     wrapped = true;
                 }
-                for ((span, text), width) in runs.into_iter().zip(widths) {
+                for ((span, text, mut at), width) in runs.into_iter().zip(widths) {
                     let used = lines.last().map_or(0.0, |line| line.width);
                     if !wrap || used + width <= budget {
-                        append(&mut lines, span, text, width);
+                        append(&mut lines, span, text, at, width);
                         continue;
                     }
                     // Longer than a line: broken where it must be.
@@ -254,7 +264,7 @@ pub(crate) fn lay_lines(
                         let room = budget - used;
                         let rest_width = measure(&font, rest);
                         if rest_width <= room {
-                            append(&mut lines, span, rest, rest_width);
+                            append(&mut lines, span, rest, at, rest_width);
                             break;
                         }
                         let fits = rest
@@ -264,17 +274,18 @@ pub(crate) fn lay_lines(
                             .take_while(|&at| measure(&font, &rest[..at]) <= room)
                             .last();
                         match fits {
-                            Some(at) => {
-                                let head = &rest[..at];
+                            Some(end) => {
+                                let head = &rest[..end];
                                 let head_width = measure(&font, head);
-                                append(&mut lines, span, head, head_width);
-                                rest = &rest[at..];
+                                append(&mut lines, span, head, at, head_width);
+                                rest = &rest[end..];
+                                at += end;
                             }
                             // Not one character fits on a line that has something on it: the
                             // rest goes on the next; on an empty one it has the line to itself.
                             None if used > 0.0 => {}
                             None => {
-                                append(&mut lines, span, rest, rest_width);
+                                append(&mut lines, span, rest, at, rest_width);
                                 break;
                             }
                         }
@@ -291,15 +302,17 @@ pub(crate) fn lay_lines(
 
 /// Puts `text` of the part `span` at the end of the last line; a piece of the same part as the one
 /// before it is one piece with it.
-fn append(lines: &mut [RichLine], span: usize, text: &str, width: f32) {
+fn append(lines: &mut [RichLine], span: usize, text: &str, at: usize, width: f32) {
     let Some(line) = lines.last_mut() else { return };
     match line.pieces.last_mut() {
-        Some(last) if last.span == span => {
+        Some(last) if last.span == span && last.range.end == at => {
             last.text.push_str(text);
+            last.range.end += text.len();
             last.width += width;
         }
         _ => line.pieces.push(Piece {
             text: text.to_owned(),
+            range: at..at + text.len(),
             span,
             x: line.width,
             width,
@@ -328,6 +341,7 @@ fn trim_end(
             break;
         };
         last.text.truncate(trimmed.len());
+        last.range.end = last.range.start + last.text.len();
         last.width = measure(&look.font, &last.text);
         break;
     }
@@ -374,17 +388,19 @@ pub(crate) fn cut_line(
                 .unwrap_or_default()
                 .trim_end()
                 .to_owned();
+            let shown = candidate.len();
             candidate.push(ELLIPSIS);
             let width = measure.measure(&look.font, &candidate).width;
             if width <= room {
-                best = Some((candidate, width));
+                best = Some((candidate, shown, width));
                 break;
             }
         }
-        let (text, width) = best.unwrap_or_else(|| (ELLIPSIS.to_string(), ellipsis));
+        let (text, shown, width) = best.unwrap_or_else(|| (ELLIPSIS.to_string(), 0, ellipsis));
         if width <= room || out.pieces.is_empty() {
             out.pieces.push(Piece {
                 text,
+                range: piece.range.start..piece.range.start + shown,
                 span: piece.span,
                 x: piece.x,
                 width,
