@@ -696,7 +696,8 @@ function entry.handle(event)
 		-- The person's own copy, where words of it are of rows that are not on the page: the
 		-- page is not told of it.
 		local words = internal.selected(event.pieces)
-		if words ~= nil then
+		-- A selection past what a copy may be is left uncopied rather than end the page.
+		if words ~= nil and #words <= 16 * 1024 * 1024 then
 			pencere.copy(words)
 		end
 		return finish(nil)
@@ -710,6 +711,11 @@ function entry.handle(event)
 			long = lists.scrolled(event.boxes)
 		elseif event.type == "carried" then
 			long = internal.carried()
+		elseif event.type == "press_taken" then
+			-- The drag became a selection of the page's words: the page is told the pointer left
+			-- it, with no release to come, and what was held is let go.
+			long = internal.carried()
+			event = { type = "leave", taken = true }
 		end
 		if page.handle then
 			reply = asks.frame(page.handle(event))

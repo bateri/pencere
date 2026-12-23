@@ -361,6 +361,9 @@ end
 
 -- --- A long list in a box the host scrolls -----------------------------------------------------
 
+-- The most bytes of words a row says to the host: its limit on one text.
+local WORDS_HELD = 64 * 1024
+
 -- What is kept of each long list a page builds with `:list`, by the box's name: its `Built`, the
 -- rows as they stood (`rows`), the window it was built for (`view`), the rows made (`first`,
 -- `last`), its box, and whether this render built it (`seen`). For a list whose content is as wide
@@ -512,7 +515,13 @@ function pencere.Element:list(rows, make, options)
 	for index = first, last do
 		local made = make(index)
 		if words ~= nil and type(made) == "table" and made.meta ~= nil then
-			made.meta.row = { index = index - 1, key = tostring(key(index)), words = tostring(words(index)) }
+			-- What the row says as words, for `pencere test` to hold to what it draws: not of a
+			-- row that says it cannot be held so (`words_unheld`), nor past the most a row says.
+			local said = not made.meta.words_unheld and tostring(words(index)) or nil
+			if said ~= nil and #said > WORDS_HELD then
+				said = nil
+			end
+			made.meta.row = { index = index - 1, key = tostring(key(index)), words = said }
 		end
 		into:child(made)
 	end
@@ -563,7 +572,12 @@ local function rows_of(piece)
 		if piece.starts and row == first then
 			from = piece.starts.at + 1
 		end
-		words[#words + 1] = string.sub(said, from, to)
+		-- A row with no words of the selection puts nothing between those of the rows around
+		-- it, as on the page.
+		local taken = string.sub(said, from, to)
+		if taken ~= "" then
+			words[#words + 1] = taken
+		end
 	end
 	return table.concat(words, piece.joined)
 end
@@ -614,8 +628,14 @@ function list_hooks.begin(height)
 end
 
 -- A long list whose words can be selected says its rows' keys and words: found under `element`,
--- where `on` says whether the words of the box around can be selected.
+-- where `on` says whether the words of the box around can be selected. Not under an element that
+-- says its lists need not (`lists_unsaid`: what a page draws inside a library's document, which
+-- it did not ask to be selected): their rows that are not made are left out of a copy.
 local function lacking_words(boxes, element, on)
+	-- What is not an element is refused, in words of its own, as the tree is read.
+	if type(element) ~= "table" or element.meta == nil or element.meta.lists_unsaid then
+		return nil
+	end
 	if element.meta.selectable ~= nil then
 		on = element.meta.selectable
 	end
@@ -637,7 +657,7 @@ end
 function list_hooks.finish(root)
 	local boxes, lacking = {}, false
 	for id, list in pairs(lists) do
-		if list.seen and list.words == nil then
+		if list.seen and list.words == nil and internal.selecting then
 			boxes[list.box], lacking = id, true
 		end
 	end

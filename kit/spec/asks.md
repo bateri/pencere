@@ -35,6 +35,12 @@ It is done once the host has that frame's fields, in the order it was asked (an 
 
 A name that frame still does not have is passed over, as any name that is no field of the page is. Its text is dropped and the keyboard goes to the page. A frame that is not drawn (the view is hidden) leaves it waiting.
 
+## Selected words
+
+`pencere.selection()` is the words the person has selected of the page ([Selecting words](elements.md#selecting-words)), as ⌘C copies them, or nil where nothing is selected. It gives its answer at once: the words on the page, and those of the rows of its long lists that are not, as the lists say them.
+
+`pencere.copy_selection()` puts them on the pasteboard, as `pencere.copy` does with the same words; a selection longer than 1 MiB is left as it was on the pasteboard (⌘C copies up to 16 MiB). `pencere.clear_selection()` takes the selection away.
+
 ## Opening an address, a file or a folder
 
 `pencere.open(target)` opens something in what the person chose for it in the terminal: a pane of the terminal's own, an app, or the system's application. The page does not choose and is not told. `target` is one of:

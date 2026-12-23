@@ -140,8 +140,15 @@ local function shift(entry, delta)
 end
 
 local function add_entry(self, entry)
-	self.serial += 1
-	entry.serial = self.serial
+	local again = self.job and self.job.serials
+	local serial = again and again[entry.line]
+	if serial then
+		again[entry.line] = nil
+	else
+		self.serial += 1
+		serial = self.serial
+	end
+	entry.serial = serial
 	if entry.defs then
 		local refs = self.refs
 		for _, def in ipairs(entry.defs) do
@@ -384,10 +391,22 @@ local function begin(self, text)
 			end
 		end
 	end
+	-- The numbers of the blocks read again, by the line each began on: a block that begins there
+	-- again is the same one grown or changed.
+	local serials = {}
+	-- Those a reading cut short had yet to read again keep theirs too.
+	for line, serial in pairs(self.job and self.job.serials or {}) do
+		if line <= first then
+			serials[line] = serial
+		end
+	end
 	for index = #entries, kept + 1, -1 do
 		local entry = entries[index]
 		if not (tail and tail.index[entry.line] and tail.entries[tail.index[entry.line]] == entry) then
 			forget(self, entry)
+			if entry.line <= first then
+				serials[entry.line] = entry.serial
+			end
 		end
 		entries[index] = nil
 	end
@@ -405,6 +424,7 @@ local function begin(self, text)
 		at = start,
 		closed = 0,
 		tail = tail,
+		serials = serials,
 		delta = #new - #old,
 		tail_from = #new - same + 1,
 	}
@@ -503,7 +523,11 @@ local function element_of(self, entry, draw)
 	forget(self, entry)
 	local count, bytes, provisional = draw.count, draw.bytes, draw.provisional
 	draw.links, draw.provisional = {}, false
+	draw.page_drew = false
 	local element = render.block(entry.node, draw)
+	-- Whether the block draws what `render.words` cannot say of it: an element of the page's, or
+	-- what a draw left out.
+	entry.unheld = draw.page_drew or render.full(draw)
 	entry.provisional = draw.provisional or render.full(draw)
 	entry.element, entry.links = element, draw.links
 	entry.count, entry.bytes = draw.count - count, draw.bytes - bytes
@@ -518,7 +542,7 @@ function Document:render(options)
 	prepare(self, o)
 	self:tree()
 	local draw = render.draw(o, self.owner)
-	local column = pencere.div():col():gap(o.gap)
+	local column = pencere.div():col():gap(o.gap):copy_between("\n\n"):selectable(o.selectable)
 	draw.count += 1
 	for _, entry in ipairs(self.shown) do
 		if render.full(draw) then
@@ -531,6 +555,13 @@ function Document:render(options)
 		ask_frame(self)
 	end
 	return column
+end
+
+-- The words of the document, as `markdown.words` says them of its tree: what a page gives a long
+-- list of its own for a row that is this text. `options` are `markdown.render`'s.
+function Document:words(options)
+	-- Nothing of what was drawn changes: the draw's options and its links are as they were.
+	return render.document_words(self:tree(), render.options(options, 2))
 end
 
 -- Where each block stands in a long list, from what the layout said of it or else what it is
@@ -592,20 +623,32 @@ function Document:list(id, options)
 	local made = {}
 	self.made = made
 	local shown = self.shown
+	box:selectable(o.selectable):copy_between("\n\n")
 	box:list(rows, function(index)
 		local entry = shown[index]
 		if render.full(draw) then
-			return pencere.div():h(rows:height(index))
+			local left_out = pencere.div():h(rows:height(index))
+			left_out.meta.words_unheld = true
+			return left_out
 		end
 		local element = element_of(self, entry, draw)
 		if entry.row == nil or entry.row_of ~= element then
 			entry.row = pencere.div():id(row_name(self, entry)):pb(o.gap):child(element)
 			entry.row_of = element
 		end
+		entry.row.meta.words_unheld = entry.unheld
 		draw.count += 1
 		made[#made + 1] = entry
 		return entry.row
-	end)
+	end, {
+		-- A block keeps its name as blocks come before it; its words are what is drawn of it.
+		key = function(index)
+			return row_name(self, shown[index])
+		end,
+		words = function(index)
+			return render.words(shown[index].node, o)
+		end,
+	})
 	if draw.provisional then
 		ask_frame(self)
 	end

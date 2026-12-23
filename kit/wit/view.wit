@@ -1237,10 +1237,10 @@ interface types {
         keys: option<slice>,
     }
 
-    /// The group a box that scrolls goes with, and the way it goes with it.
-    /// A row of a long list: which of its rows, from 0 (all of the bits of one that is gone); the key it keeps as rows are put before
-    /// it, one of its own among the list's; and the words the list says for it, for a test to hold
-    /// against what is drawn. Both are parts of the frame's `text`.
+    /// A row of a long list: which of its rows, from 0 (all of the bits of one that is gone);
+    /// the key it keeps as rows are put before it, one of its own among the list's; and the words
+    /// the list says for it, for a test to hold against what is drawn. Both are parts of the
+    /// frame's `text`.
     record list-row {
         index: u32,
         key: slice,
@@ -1282,6 +1282,7 @@ interface types {
         at: u32,
     }
 
+    /// The group a box that scrolls goes with, and the way it goes with it.
     record scroll-link {
         /// The name the boxes that go together share.
         name: id,
@@ -2006,6 +2007,9 @@ interface types {
         files-over(files-over),
         /// They went from it without being dropped.
         files-left,
+        /// A drag that began on the page became a selection of its words: the release of that
+        /// press will not come.
+        press-taken,
         /// The person dropped an address on the page.
         link-dropped(link-dropped),
         /// The person chose a place in the Save panel the page asked for, or turned it away (none).

@@ -2,7 +2,7 @@
 //! terminal lays it out, a link clicked, code coloured, a long document read over frames and
 //! scrolled. Heavy: the interpreter is compiled and runs the pages (`make check-heavy`).
 
-use pencere_view::{Color, Id, Paint, Point, Role};
+use pencere_view::{Color, Id, Key, Mods, Paint, Point, Press, Role};
 
 use crate::headless::{Error, Headless};
 
@@ -275,5 +275,259 @@ fn a_long_document_is_read_over_frames_and_drawn_a_view_at_a_time_as_it_is_scrol
     page.press("ctrl+j")?;
     page.idle()?;
     assert_eq!(first_in_view(&page), Some(3500), "{:?}", page.words());
+    Ok(())
+}
+
+/// ⌘ and a letter.
+fn command(letter: char) -> Press {
+    Press::new(
+        Key::Character(letter),
+        Mods {
+            command: true,
+            ..Mods::default()
+        },
+    )
+}
+
+/// Drags along the run of words that is `text`, from its start to `width` points further.
+fn drag_over(page: &mut Headless, text: &str, width: f32) -> Result<(), Error> {
+    let at = Point::new(x_of(page, text), y_of(page, text) + 2.0);
+    page.drag_between(at, Point::new(at.x + width, at.y))
+}
+
+/// What ⌘A and then ⌘C put on the pasteboard, after a drag along `text` began a selection.
+fn copy_all(page: &mut Headless, text: &str) -> Result<String, Error> {
+    drag_over(page, text, 40.0)?;
+    page.key(command('a'))?;
+    page.key(command('c'))?;
+    Ok(page.pasteboard().unwrap_or_default().to_owned())
+}
+
+const DOCUMENT: &str = r##"
+local markdown = require("@pencere/markdown")
+local tree = markdown.parse(table.concat({
+    "# The title",
+    "",
+    "Some *words* and `code` here, a [link](https://example.com).",
+    "see ![a picture](p.png) now",
+    "",
+    "- first",
+    "- second",
+    "  - nested",
+    "",
+    "1. one",
+    "2. two",
+    "",
+    "- [ ] open",
+    "- [x] done",
+    "",
+    "> quoted",
+    ">",
+    "> more",
+    "",
+    "```lua",
+    "local a = 1",
+    "",
+    "return a",
+    "```",
+    "",
+    "| Name | Size |",
+    "| :--- | ---: |",
+    "| alpha | 1 |",
+    "",
+    "---",
+    "",
+    "end",
+}, "\n"))
+return {
+    render = function()
+        return pencere.div():col():size_full():p(16)
+            :child(pencere.text("outside"))
+            :child(markdown.render(tree, OPTIONS))
+    end,
+    handle = function(event)
+        if event.type == "key" and event.key == "w" then
+            pencere.copy(markdown.words(tree))
+            return true
+        end
+    end,
+}
+"##;
+
+const COPIED: &str = "The title\n\nSome words and code here, a link. see a picture now\n\n\
+• first\n• second\n◦ nested\n\n1. one\n2. two\n\nopen\ndone\n\nquoted\n\nmore\n\n\
+local a = 1\n\nreturn a\n\nName\tSize\nalpha\t1\n\nend";
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_document_is_selected_and_copied_as_it_reads_and_its_words_are_the_same() -> Result<(), Error> {
+    let mut page = open(&DOCUMENT.replace("OPTIONS", "nil"))?;
+    assert_eq!(copy_all(&mut page, "The title")?, COPIED);
+    page.key(Press::new(Key::Character('w'), Mods::default()))?;
+    assert_eq!(page.pasteboard(), Some(COPIED));
+    // Nothing but the document's words can be selected.
+    drag_over(&mut page, "outside", 40.0)?;
+    assert_eq!(page.selected_text(), None);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_document_drawn_with_selectable_false_is_not_selected() -> Result<(), Error> {
+    let mut page = open(&DOCUMENT.replace("OPTIONS", "{ selectable = false }"))?;
+    drag_over(&mut page, "The title", 40.0)?;
+    assert_eq!(page.selected_text(), None);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_long_document_copies_the_blocks_never_built_as_the_ones_on_the_page() -> Result<(), Error> {
+    let mut page = open(
+        r##"
+        local markdown = require("@pencere/markdown")
+        local doc = markdown.document()
+        local parts = {}
+        for i = 1, 200 do
+            parts[#parts + 1] = "Paragraph " .. i .. " with *words*."
+            if i % 40 == 0 then
+                parts[#parts + 1] = "- [ ] task\n- item " .. i .. "\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n```\ncode " .. i .. "\n\nlast\n```"
+            end
+        end
+        -- A block of code of more lines than a text of it holds, and one of more words than a row
+        -- says to `pencere test`.
+        local code = {}
+        for i = 1, 1500 do
+            code[i] = "a line of code that is number " .. i .. " of the block"
+        end
+        table.insert(parts, 2, "```\n" .. table.concat(code, "\n", 1, 250) .. "\n```")
+        parts[#parts + 1] = "```\n" .. table.concat(code, "\n") .. "\n```"
+        doc:set(table.concat(parts, "\n\n"))
+        while doc:busy() do
+            doc:work()
+        end
+        return {
+            render = function()
+                return pencere.div():col():size_full():child(doc:list("doc"):size_full())
+            end,
+            settle = function()
+                return doc:settle()
+            end,
+            handle = function(event)
+                if event.type == "key" and event.key == "w" then
+                    pencere.copy(doc:words())
+                    return true
+                end
+            end,
+        }
+        "##,
+    )?;
+    let copied = copy_all(&mut page, "Paragraph 1 with ")?;
+    assert!(copied.contains("Paragraph 200 with words."), "{copied:?}");
+    assert!(
+        copied.contains("number 200 of the block\na line of code that is number 201 of"),
+        "{copied:?}"
+    );
+    assert!(copied.ends_with("number 1500 of the block"), "{copied:?}");
+    page.key(Press::new(Key::Character('w'), Mods::default()))?;
+    assert_eq!(page.pasteboard(), Some(copied.as_str()));
+    assert_eq!(page.check_words(), []);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_document_that_grows_keeps_the_selection_until_the_words_in_it_change() -> Result<(), Error> {
+    let mut page = open(
+        r##"
+        local markdown = require("@pencere/markdown")
+        local doc = markdown.document()
+        local text = "hello world"
+        doc:set(text)
+        return {
+            render = function()
+                return pencere.div():col():size_full():p(16):child(doc:list("doc"):size_full())
+            end,
+            handle = function(event)
+                if event.type ~= "key" then return false end
+                if event.key == "a" then text ..= " again"
+                elseif event.key == "b" then text ..= "\n\nmore"
+                elseif event.key == "c" then text = "jello" .. string.sub(text, 6)
+                else return false end
+                doc:set(text)
+                return true
+            end,
+        }
+        "##,
+    )?;
+    drag_over(&mut page, "hello world", 30.0)?;
+    let selected = page.selected_text().expect("selected");
+    for key in ['a', 'b'] {
+        page.key(Press::new(Key::Character(key), Mods::default()))?;
+        assert_eq!(page.selected_text(), Some(selected.clone()), "{key}");
+    }
+    page.key(Press::new(Key::Character('c'), Mods::default()))?;
+    assert_eq!(page.selected_text(), None);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn what_a_page_draws_inside_a_long_document_is_its_own() -> Result<(), Error> {
+    let page = open(
+        r##"
+        local markdown = require("@pencere/markdown")
+        local doc = markdown.document()
+        doc:set("```\nsome code\n```")
+        local function code(language, text)
+            return pencere.div():col()
+                :child(pencere.text("Copy"))
+                :child(pencere.div():id("inner"):col():h(30):scroll()
+                    :list(pencere.Rows.even(3, 10), function() return pencere.text(text):no_shrink() end))
+        end
+        return {
+            render = function()
+                return pencere.div():col():size_full():child(doc:list("doc", { code = code }):size_full())
+            end,
+        }
+        "##,
+    )?;
+    // The list inside needs no `key` or `words`, and the block is held to no words.
+    assert!(page.says("some code"), "{:?}", page.words());
+    assert_eq!(page.check_words(), []);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn asking_a_documents_words_leaves_its_links_as_they_were_drawn() -> Result<(), Error> {
+    let mut page = open(
+        r##"
+        local markdown = require("@pencere/markdown")
+        local doc = markdown.document()
+        doc:set("[the docs](https://example.com)")
+        local function link(href)
+            pencere.copy("answered " .. href)
+            return true
+        end
+        return {
+            render = function()
+                return pencere.div():col():size_full():p(16):child(doc:render({ id = "d", link = link }))
+            end,
+            handle = function(event)
+                if event.type == "key" then
+                    pencere.copy(doc:words())
+                    return true
+                end
+                return markdown.handle(event)
+            end,
+        }
+        "##,
+    )?;
+    page.key(Press::new(Key::Character('w'), Mods::default()))?;
+    assert_eq!(page.pasteboard(), Some("the docs"));
+    let at = Point::new(x_of(&page, "the docs") + 2.0, y_of(&page, "the docs") + 2.0);
+    page.drag_between(at, at)?;
+    assert_eq!(page.pasteboard(), Some("answered https://example.com"));
     Ok(())
 }

@@ -7,6 +7,7 @@
 ### The pointer and the fingers
 
 - `move`, `leave`: `x`, `y` and, for `move`, `mods` (`leave` has none).
+  - A `leave` with `taken` true says a drag that began on the page became a selection of its words ([Selecting words](elements.md#selecting-words)): the release of that press will not come. The kit's `Ui` lets go of what it held then.
 - `press`, `release`: `x`, `y`, `button` (`"left"`, `"right"` or `"middle"`) and `mods`.
   - `press` has also `count`: 2 for the second of a double click, as the system counts them.
 - `extra_press`, `extra_release`:
@@ -260,6 +261,7 @@ end
 | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | `pencere.open(target, options)`                                                | An address, a file or a folder to open ([What a page asks](asks.md#opening-an-address-a-file-or-a-folder)). |
 | `pencere.copy(what)`                                                           | Text, or files, for the pasteboard ([Copy](#copy)).                                                         |
+| `pencere.copy_selection()`, `pencere.clear_selection()`                        | The words the person selected ([Selected words](asks.md#selected-words)).                                   |
 | `pencere.redraw()`                                                             | A frame, as `true` does where it is returned.                                                               |
 | `pencere.close()`                                                              | The page is done: the view closes.                                                                          |
 | `pencere.focus(name)`                                                          | The keyboard into a field, an editor or a browser, or back to the page ([Keyboard](#keyboard)).             |
@@ -293,6 +295,8 @@ The person asked for it where it is asked in answer to:
 - of the keys, only the system's copy and cut, ⌘C and ⌘X. So also a command a key did: a page's command bound to ⌘C is the person's, one bound to any other key is not.
 
 An answer to another key, to a message of the program, to a wake or to the room is not one, whatever the page made the key do.
+
+While words of the page are selected ([Selecting words](elements.md#selecting-words)), ⌘C copies them and the page is not told of it.
 
 ### Cursor
 

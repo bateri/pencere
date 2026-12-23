@@ -1264,6 +1264,7 @@ fn answered(mut reply: Reply, post: &Post<'_>) -> bool {
     // address it was sent, sends its browser to a server that came up, and a reply that only redraws
     // is the frame that follows.
     let asks = reply.close
+        || reply.clear_selection
         || reply.keyboard.is_some()
         || reply.copy.is_some()
         || reply.open.is_some()

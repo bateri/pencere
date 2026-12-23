@@ -387,6 +387,9 @@ pub enum Event {
     },
     /// The files dragged over the page went from it without being dropped.
     FilesLeft,
+    /// A drag that began on the page became a selection of its words: the pointer is the
+    /// selection's from here on, and the release of that press will not come.
+    PressTaken,
     /// The person dropped an address on the page at `at`, from another application or from the
     /// terminal: the address as text, which the host has found to be one a page may open (an `http`
     /// or `https` link, as a reply's `link` is).

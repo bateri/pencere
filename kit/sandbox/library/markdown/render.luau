@@ -35,6 +35,7 @@ local OPTIONS = {
 	image = true,
 	languages = true,
 	limit = true,
+	selectable = true,
 }
 -- The most elements one draw makes unless the page says (`limit`): half of what a frame may hold,
 -- the rest the page's own.
@@ -73,7 +74,7 @@ function render.options(given, level)
 			error(
 				"markdown has no option "
 					.. tostring(key)
-					.. " (id, headings, colors, gap, size, link, code, image, languages, limit)",
+					.. " (id, headings, colors, gap, size, link, code, image, languages, limit, selectable)",
 				level
 			)
 		end
@@ -113,6 +114,9 @@ function render.options(given, level)
 			error("the option " .. key .. " of markdown is a number, not a " .. type(given[key]), level)
 		end
 	end
+	if given.selectable ~= nil and type(given.selectable) ~= "boolean" then
+		error("the option selectable of markdown is a boolean, not a " .. type(given.selectable), level)
+	end
 	local id = given.id
 	if id ~= nil and type(id) ~= "string" then
 		error("the id of markdown is a string, the start of the names of its elements", level)
@@ -128,6 +132,7 @@ function render.options(given, level)
 		image = given.image,
 		languages = given.languages,
 		limit = given.limit or LIMIT,
+		selectable = given.selectable ~= false,
 	}
 end
 
@@ -357,6 +362,17 @@ end
 
 local paragraph_of
 
+-- An element the page draws for the document (`code`, `image`): what it says as words is the
+-- page's to decide, so a long list's row that holds one is not held to `render.words`, and a long
+-- list of the page's own inside it need not say its words.
+local function of_the_page(element, draw)
+	draw.page_drew = true
+	if type(element) == "table" and element.meta ~= nil then
+		element.meta.lists_unsaid = true
+	end
+	return element
+end
+
 -- Puts the inlines `nodes` in the parts, in `look`. An image is its description (or, where the page
 -- draws images, an element of its own: the parts so far are a text, and the image after it).
 local function put_inlines(nodes, look, parts, draw, segments)
@@ -386,7 +402,7 @@ local function put_inlines(nodes, look, parts, draw, segments)
 			if o.image then
 				segments[#segments + 1] = { looks = parts.looks, texts = parts.texts }
 				made(draw)
-				segments[#segments + 1] = o.image(node.src, node.alt, node.title)
+				segments[#segments + 1] = of_the_page(o.image(node.src, node.alt, node.title), draw)
 				-- What follows the image is a text of its own.
 				parts.looks, parts.texts = {}, {}
 			else
@@ -576,7 +592,7 @@ local block_of
 
 -- A column of `nodes`, `gap` apart.
 local function column_of(nodes, draw, gap, depth, tight)
-	local column = pencere.div():col():gap(gap)
+	local column = pencere.div():col():gap(gap):copy_between(tight and "\n" or "\n\n")
 	made(draw)
 	for _, node in ipairs(nodes) do
 		if full(draw) then
@@ -611,7 +627,7 @@ end
 local function list_of(node, draw, depth)
 	local o = draw.o
 	local gap = node.tight and 4 or o.gap
-	local list = pencere.div():col():gap(gap)
+	local list = pencere.div():col():gap(gap):copy_between(node.tight and "\n" or "\n\n")
 	made(draw)
 	local size = o.size or 13
 	local width = 14
@@ -706,7 +722,7 @@ function block_of(node, draw, depth, tight)
 	elseif kind == "code" then
 		if o.code then
 			made(draw)
-			return o.code(node.language, node.text or "")
+			return of_the_page(o.code(node.language, node.text or ""), draw)
 		end
 		return code_box(node.language, node.text or "", draw)
 	elseif kind == "html" then
@@ -747,7 +763,142 @@ end
 
 -- The column of a document's blocks.
 function render.document(document, draw)
-	return column_of(document.children or {}, draw, draw.o.gap, 0, false)
+	return column_of(document.children or {}, draw, draw.o.gap, 0, false):selectable(draw.o.selectable)
+end
+
+-- --- The words of a document --------------------------------------------------------------------
+
+-- What a copy of the elements above says, worked out from the tree: what a long list says of the
+-- blocks that are not on the page, and `markdown.words`. `pencere test` holds it to what is drawn.
+-- An element of the page's (`code`, `image`) is taken to draw the code's text, and a picture no
+-- words.
+
+-- The words of `parts` with `between` them, the ones without words left out, as a box copies its
+-- children.
+local function joined(parts, between)
+	local said = {}
+	for _, part in ipairs(parts) do
+		if part ~= "" then
+			said[#said + 1] = part
+		end
+	end
+	return table.concat(said, between)
+end
+
+-- Two words side by side in a row: a space between them unless one of them has it already.
+local function spaced(left, right)
+	if left == "" then
+		return right
+	elseif right == "" or string.find(left, "%s$") or string.find(right, "^%s") then
+		return left .. right
+	end
+	return left .. " " .. right
+end
+
+-- The words of a paragraph, heading or cell of the inlines `nodes`: a text, or, where the page
+-- draws images, the texts between them, side by side.
+local function paragraph_words(nodes, o)
+	local segments = { "" }
+	local function say(words)
+		segments[#segments] ..= words
+	end
+	local function walk(list)
+		for _, node in ipairs(list or {}) do
+			local kind = node.type
+			if kind == "text" or kind == "code" or kind == "html" then
+				say(node.text or "")
+			elseif kind == "softbreak" then
+				say(" ")
+			elseif kind == "hardbreak" then
+				say("\n")
+			elseif kind == "image" then
+				if o.image then
+					segments[#segments + 1] = ""
+				else
+					say(node.alt ~= "" and node.alt or node.src or "")
+				end
+			else
+				walk(node.children)
+			end
+		end
+	end
+	walk(nodes)
+	local words = ""
+	for _, segment in ipairs(segments) do
+		words = spaced(words, segment)
+	end
+	return words
+end
+
+local column_words
+
+local function block_words(node, o, depth)
+	if depth > DEPTH then
+		return "…"
+	end
+	local kind = node.type
+	if kind == "paragraph" or kind == "heading" then
+		return paragraph_words(node.children, o)
+	elseif kind == "code" then
+		if o.code then
+			return node.text or ""
+		end
+		local lines = lines_of(node.text or "")
+		local words = table.concat(lines, "\n")
+		-- The box draws a space where a text of it would be empty: its last, of one empty line.
+		if lines[#lines] == "" and (#lines - 1) % CODE_LINES == 0 then
+			words ..= " "
+		end
+		return words
+	elseif kind == "html" then
+		return node.text or ""
+	elseif kind == "quote" then
+		return column_words(node.children or {}, o, false, depth + 1)
+	elseif kind == "list" then
+		local items = {}
+		for index, item in ipairs(node.children) do
+			local marker = ""
+			if item.checked == nil then
+				marker = if node.ordered
+					then tostring((node.start or 1) + index - 1) .. "."
+					else BULLETS[depth % #BULLETS + 1]
+			end
+			items[#items + 1] = spaced(marker, column_words(item.children, o, node.tight, depth + 1))
+		end
+		return joined(items, node.tight and "\n" or "\n\n")
+	elseif kind == "table" then
+		local columns = math.min(#node.align, 64)
+		local function row_words(cells)
+			local said = {}
+			for k = 1, columns do
+				said[#said + 1] = paragraph_words(cells[k], o)
+			end
+			return joined(said, "\t")
+		end
+		local rows = { row_words(node.head) }
+		for _, row in ipairs(node.rows) do
+			rows[#rows + 1] = row_words(row)
+		end
+		return joined(rows, "\n")
+	end
+	return ""
+end
+
+function column_words(nodes, o, tight, depth)
+	local parts = {}
+	for _, node in ipairs(nodes) do
+		parts[#parts + 1] = block_words(node, o, depth)
+	end
+	return joined(parts, tight and "\n" or "\n\n")
+end
+
+-- The words of a block, and of a document.
+function render.words(node, o)
+	return block_words(node, o, 0)
+end
+
+function render.document_words(document, o)
+	return column_words(document.children or {}, o, false, 0)
 end
 
 -- --- Sizes before the layout says them --------------------------------------------------------------

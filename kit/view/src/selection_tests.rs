@@ -101,7 +101,7 @@ fn copied(selection: &Selection, laid: &Laid) -> String {
 fn all(root: crate::Element) -> String {
     let laid = lay(root);
     let mut selection = begin(&laid, 1.0, 1.0, Unit::Letter);
-    selection.all();
+    selection.all(&laid);
     copied(&selection, &laid)
 }
 
@@ -353,7 +353,7 @@ fn a_long_list_copies_the_rows_it_has_not_built_by_where_they_are() {
         copied(&selection, &far_rows),
         "[1 row 1@4-47]\nrow 48\nrow 49\nrow 5"
     );
-    selection.all();
+    selection.all(&far_rows);
     assert_eq!(
         copied(&selection, &far_rows),
         "[0-47]\nrow 48\nrow 49\nrow 50\nrow 51\nrow 52\nrow 53\nrow 54\nrow 55\nrow 56\nrow 57\n[58-end]"
@@ -391,7 +391,7 @@ fn the_ground_of_what_is_selected_is_under_the_words_and_over_their_own() {
     let code = rich([span("ab"), span("cd").bg(Role::Border)]).text_size(10.0);
     let mut laid = lay(div().selectable(true).child(code));
     let mut selection = begin(&laid, 0.0, 1.0, Unit::Letter);
-    selection.all();
+    selection.all(&laid);
     laid.highlight(Some(&selection), 0.5);
     let list = laid.paint(&mut Fixed);
     let drawn: Vec<String> = list
@@ -407,4 +407,39 @@ fn the_ground_of_what_is_selected_is_under_the_words_and_over_their_own() {
     assert_eq!(drawn, ["selected", "ab", "ground", "selected", "cd"]);
     laid.highlight(None, 1.0);
     assert_eq!(laid.paint(&mut Fixed).items.len(), 3);
+}
+
+#[test]
+fn all_the_words_are_held_against_what_they_were() {
+    let page = |said: &str| lay(div().selectable(true).child(words(said).wrap()));
+    let laid = page("alpha beta");
+    let mut selection = begin(&laid, 1.0, 1.0, Unit::Letter);
+    selection.all(&laid);
+    assert!(selection.keep(&page("alpha beta gamma")));
+    // Other words in the same box, the same ends, are not what was selected.
+    assert!(!selection.keep(&page("omega beta gamma")));
+}
+
+#[test]
+fn a_region_with_no_name_that_the_page_puts_elsewhere_is_found_by_its_words() {
+    let answer = || div().selectable(true).child(words("alpha beta"));
+    let laid = lay(div().child(answer()));
+    let mut selection = drag(&laid, (0.0, 1.0), (25.0, 1.0));
+    let under_a_banner = lay(div().child(words("banner")).child(answer()));
+    assert!(selection.keep(&under_a_banner));
+    assert_eq!(copied(&selection, &under_a_banner), "alpha");
+    // A new box of other words where it stood is not it.
+    let other = lay(div()
+        .child(div().selectable(true).child(words("gamma")))
+        .child(answer()));
+    assert!(selection.keep(&other));
+    assert_eq!(copied(&selection, &other), "alpha");
+}
+
+#[test]
+fn two_presses_on_the_end_of_a_word_take_the_word_under_the_pointer() {
+    let laid = lay(div().selectable(true).child(words("alpha beta")));
+    // The right half of the last letter of "alpha": nearer the space's edge than the letter's.
+    let selection = begin(&laid, 24.0, 1.0, Unit::Word);
+    assert_eq!(copied(&selection, &laid), "alpha");
 }

@@ -742,6 +742,7 @@ fn event_in(event: Event) -> wit::Event {
             count: u32::try_from(count).unwrap_or(u32::MAX),
         }),
         Event::FilesLeft => wit::Event::FilesLeft,
+        Event::PressTaken => wit::Event::PressTaken,
         Event::LinkDropped { at, url } => wit::Event::LinkDropped(wit::LinkDropped {
             at: point_in(at),
             url,
@@ -2385,17 +2386,29 @@ fn open_out(open: wit::Open) -> Option<Open> {
         .then_some(Open { target, outside })
 }
 
+/// A text of a reply, held to `most` bytes.
+fn reply_text(text: String, most: usize) -> Result<String, Fault> {
+    if text.len() > most {
+        Err(Fault::Malformed(format!(
+            "a text of {} bytes in a reply",
+            text.len()
+        )))
+    } else {
+        Ok(text)
+    }
+}
+
 fn reply_out(reply: wit::Reply, limits: &ModuleLimits) -> Result<Reply, Fault> {
-    let text = |text: String| {
-        if text.len() > limits.text.saturating_mul(16) {
-            Err(Fault::Malformed(format!(
-                "a text of {} bytes in a reply",
-                text.len()
-            )))
-        } else {
-            Ok(text)
-        }
-    };
+    reply_copying(reply, limits, limits.text.saturating_mul(16))
+}
+
+/// [`reply_out`], where what the reply copies may be `copy_most` bytes.
+fn reply_copying(
+    reply: wit::Reply,
+    limits: &ModuleLimits,
+    copy_most: usize,
+) -> Result<Reply, Fault> {
+    let text = |text: String| reply_text(text, limits.text.saturating_mul(16));
     let menu = match reply.menu {
         None => None,
         Some(menu) => {
@@ -2471,7 +2484,10 @@ fn reply_out(reply: wit::Reply, limits: &ModuleLimits) -> Result<Reply, Fault> {
             wit::Keyboard::Field(id) => Keyboard::Field(Id::new(id)),
         }),
         fill,
-        copy: reply.copy.map(text).transpose()?,
+        copy: reply
+            .copy
+            .map(|copy| reply_text(copy, copy_most))
+            .transpose()?,
         copy_files: reply.copy_files.map(copy_files_out).transpose()?,
         editor: editor_asks_out(reply.editor, limits)?,
         browser: browser_asks_out(reply.browser)?,
@@ -3579,12 +3595,20 @@ impl Runner for World {
 
     fn handle(&mut self, event: Event) -> Result<Reply, Fault> {
         let page = self.view.pencere_view_page();
+        // The person's own copy of words that are not all on the page: every row of a long list
+        // is asked its words, and they come back as one text, so it has the time a start has and
+        // may be as long as such a copy is.
+        let (limit, copy_most) = if matches!(event, Event::CopySelection(_)) {
+            (TimeLimit::Start, self.limits.text.saturating_mul(256))
+        } else {
+            (TimeLimit::Call, self.limits.text.saturating_mul(16))
+        };
         let event = event_in(event);
-        let reply = sandbox::call(&mut self.store, &self.limits, TimeLimit::Call, |store| {
+        let reply = sandbox::call(&mut self.store, &self.limits, limit, |store| {
             page.call_handle(store, &event)
         })?;
         self.within_what_a_call_may_send()?;
-        reply_out(reply, &self.limits)
+        reply_copying(reply, &self.limits, copy_most)
     }
 
     fn message(&mut self, text: String) -> Result<Reply, Fault> {

@@ -2595,6 +2595,9 @@ void push_event(lua_State* L, const pencere_view_types_event_t& event) {
         case PENCERE_VIEW_TYPES_EVENT_FILES_LEFT:
             set_word(L, "type", "files_left");
             break;
+        case PENCERE_VIEW_TYPES_EVENT_PRESS_TAKEN:
+            set_word(L, "type", "press_taken");
+            break;
         case PENCERE_VIEW_TYPES_EVENT_LINK_DROPPED:
             // { type = "link_dropped", x =, y =, url = "https://…" }
             set_word(L, "type", "link_dropped");

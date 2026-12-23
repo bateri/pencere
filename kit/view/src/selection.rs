@@ -115,6 +115,47 @@ impl End {
     }
 }
 
+/// A run of the region's words, or a row of a list, as it was last seen.
+#[derive(Clone, Debug, PartialEq)]
+struct Stood {
+    part: u32,
+    row: u32,
+    key: Option<(Id, String)>,
+    words: String,
+}
+
+/// The words of a region as they are.
+fn snapshot(flat: &Flat) -> Vec<Stood> {
+    flat.chunks
+        .iter()
+        .map(|chunk| Stood {
+            part: chunk.part,
+            row: chunk.row,
+            key: chunk.key.clone(),
+            words: chunk.words.clone(),
+        })
+        .collect()
+}
+
+/// Whether the words seen as `whole` are what they were: the last run may have more after it, and
+/// a row of a list that is not on the page says nothing.
+fn stood(flat: &Flat, whole: &[Stood]) -> bool {
+    whole.iter().enumerate().all(|(at, seen)| {
+        let chunk = flat.chunks.iter().find(|chunk| {
+            chunk.part == seen.part
+                && match &seen.key {
+                    Some(_) => chunk.key == seen.key,
+                    None => chunk.row == seen.row,
+                }
+        });
+        match chunk {
+            Some(chunk) if at + 1 == whole.len() => chunk.words.starts_with(&seen.words),
+            Some(chunk) => chunk.words == seen.words,
+            None => seen.key.is_some(),
+        }
+    })
+}
+
 /// The end of a region, whatever it holds.
 const LAST: End = End {
     part: u32::MAX,
@@ -134,6 +175,8 @@ pub struct Selection {
     origin: [End; 2],
     /// What is where the pointer was last.
     head: [End; 2],
+    /// Where all the region's words were taken: the words as they were last seen.
+    whole: Option<Vec<Stood>>,
 }
 
 /// The words of one row of a long list, or of a run of the region's words outside its lists.
@@ -430,8 +473,9 @@ struct Walk<'a> {
     row: Option<(u32, String)>,
     /// Whether the chunk of where the walk is has been begun.
     open: bool,
-    /// What goes before the next words of the chunk.
-    between: Option<String>,
+    /// What goes before the next words of the chunk, and whether a box said so itself
+    /// (`copy_between`).
+    between: Option<(String, bool)>,
 }
 
 impl Walk<'_> {
@@ -536,12 +580,14 @@ impl Walk<'_> {
         let Some(chunk) = self.flat.chunks.last_mut() else {
             return false;
         };
-        if let Some(between) = between.filter(|_| !chunk.words.is_empty()) {
-            // Words that end in the break themselves, or in a space, are not given a second.
-            let said = (between == "\n" && chunk.words.ends_with('\n'))
-                || (between == " "
-                    && (chunk.words.ends_with(char::is_whitespace)
-                        || words.starts_with(char::is_whitespace)));
+        if let Some((between, its_own)) = between.filter(|_| !chunk.words.is_empty()) {
+            // Words that end in the break themselves, or in a space, are not given a second; what a
+            // box says it puts between its words is put as it is.
+            let said = !its_own
+                && ((between == "\n" && chunk.words.ends_with('\n'))
+                    || (between == " "
+                        && (chunk.words.ends_with(char::is_whitespace)
+                            || words.starts_with(char::is_whitespace))));
             if !said {
                 chunk.words.push_str(&between);
             }
@@ -553,18 +599,18 @@ impl Walk<'_> {
 }
 
 /// What goes between the words of two children of `node`, the one in `last` and the one in `next`.
-fn between(node: &Node, last: Rect, next: Rect) -> String {
+fn between(node: &Node, last: Rect, next: Rect) -> (String, bool) {
     if let Some(between) = &node.meta.copy_between {
-        return between.clone();
+        return (between.clone(), true);
     }
-    match node.flow {
+    let by_its_flow = match node.flow {
         Flow::Column => "\n",
         Flow::Row => " ",
         // Cells side by side are a row of a table.
         Flow::Grid if next.y < last.bottom() - 0.5 && last.y < next.bottom() - 0.5 => "\t",
         Flow::Grid => "\n",
-    }
-    .to_owned()
+    };
+    (by_its_flow.to_owned(), false)
 }
 
 /// The words of the region whose box is at `region`.
@@ -642,8 +688,15 @@ impl Across<'_> {
         })
     }
 
-    /// The place in its node's words nearest `x`, pixels.
-    fn place(&self, x: f32, measure: &mut dyn Measure, letters: &dyn Letters) -> usize {
+    /// The place in its node's words nearest `x`, pixels; or, `under`, the start of the letter
+    /// that is under it.
+    fn place(
+        &self,
+        x: f32,
+        under: bool,
+        measure: &mut dyn Measure,
+        letters: &dyn Letters,
+    ) -> usize {
         let rect = self.rect();
         if x <= rect.x {
             return self.first();
@@ -662,11 +715,13 @@ impl Across<'_> {
         let at = letters.graphemes(drawn.text);
         let across = measure.offsets(&drawn.font, drawn.text, &at);
         let from = x - drawn.rect.x;
-        let nearest = at
-            .iter()
-            .zip(&across)
-            .min_by(|(_, a), (_, b)| (**a - from).abs().total_cmp(&(**b - from).abs()))
-            .map_or(0, |(at, _)| *at);
+        let edges = at.iter().zip(&across);
+        let nearest = if under {
+            edges.take_while(|(_, edge)| **edge <= from).last()
+        } else {
+            edges.min_by(|(_, a), (_, b)| (**a - from).abs().total_cmp(&(**b - from).abs()))
+        }
+        .map_or(0, |(at, _)| *at);
         if nearest > drawn.covered() {
             return self.length;
         }
@@ -717,6 +772,7 @@ fn place_at<'a>(
     laid: &'a Laid,
     flat: &'a Flat,
     (x, y): (f32, f32),
+    unit: Unit,
     measure: &mut dyn Measure,
     letters: &dyn Letters,
 ) -> Option<(&'a Chunk, usize)> {
@@ -735,7 +791,7 @@ fn place_at<'a>(
         .min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.total_cmp(&b.2)))
         .map(|(line, down, _)| (line, down))?;
     let place = if down <= 0.0 {
-        line.place(x, measure, letters)
+        line.place(x, unit != Unit::Letter, measure, letters)
     } else if y < line.rect().y {
         line.first()
     } else {
@@ -810,13 +866,14 @@ impl Selection {
         let at = (at.x * laid.scale, at.y * laid.scale);
         let region = node_at(laid, at.0, at.1)?;
         let flat = flatten(laid, region);
-        let (chunk, place) = place_at(laid, &flat, at, measure, letters)?;
+        let (chunk, place) = place_at(laid, &flat, at, unit, measure, letters)?;
         let taken = ends(chunk, place, unit, letters);
         Some(Self {
             region: name_of(laid, region),
             unit,
             origin: taken.clone(),
             head: taken,
+            whole: None,
         })
     }
 
@@ -834,13 +891,14 @@ impl Selection {
         };
         let flat = flatten(laid, region);
         let at = (at.x * laid.scale, at.y * laid.scale);
-        if let Some((chunk, place)) = place_at(laid, &flat, at, measure, letters) {
+        if let Some((chunk, place)) = place_at(laid, &flat, at, self.unit, measure, letters) {
             self.head = ends(chunk, place, self.unit, letters);
         }
     }
 
-    /// Takes all the words of the region.
-    pub fn all(&mut self) {
+    /// Takes all the words of the region, as the page is now.
+    pub fn all(&mut self, laid: &Laid) {
+        self.whole = find(laid, self.region).map(|region| snapshot(&flatten(laid, region)));
         let first = End {
             part: 0,
             row: 0,
@@ -883,11 +941,30 @@ impl Selection {
     }
 
     /// The page was built again: whether the selection stands, as it does while its region is
-    /// there and the words up to its end are what they were.
+    /// there and the words up to its end are what they were. A region is named by its box, and a
+    /// box with no name of its own by where it stands: where other elements put it elsewhere, it is
+    /// the one that has the words.
     pub fn keep(&mut self, laid: &Laid) -> bool {
-        let Some(region) = find(laid, self.region) else {
-            return false;
-        };
+        let named = find(laid, self.region);
+        let others = (0..laid.nodes.len()).filter(|&at| {
+            Some(at) != named
+                && laid.nodes.get(at).is_some_and(|node| {
+                    node.meta.selectable == Some(true) && !node.hidden && !node.exiting
+                })
+        });
+        for region in named.into_iter().chain(others) {
+            let mut kept = self.clone();
+            if kept.keep_in(laid, region) {
+                kept.region = name_of(laid, region);
+                *self = kept;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// [`Selection::keep`], as far as the region whose box is at `region` goes.
+    fn keep_in(&mut self, laid: &Laid, region: usize) -> bool {
         let flat = flatten(laid, region);
         if !self.follow(&flat) {
             return false;
@@ -896,6 +973,12 @@ impl Selection {
         let same = (from.part, from.row) == (to.part, to.row);
         if !stands(&flat, to, false) || (!same && !stands(&flat, from, true)) {
             return false;
+        }
+        if let Some(whole) = &self.whole {
+            if !stood(&flat, whole) {
+                return false;
+            }
+            self.whole = Some(snapshot(&flat));
         }
         for end in self.origin.iter_mut().chain(&mut self.head) {
             if end.seen.is_some()
@@ -1116,7 +1199,9 @@ impl Laid {
     pub fn misspoken_rows(&self) -> Vec<Misspoken> {
         let mut out = Vec::new();
         for (at, node) in self.nodes.iter().enumerate() {
-            let Some(id) = node.meta.id.filter(|_| node.meta.list && !node.hidden) else {
+            let listed = node.meta.id.filter(|_| node.meta.list && !node.hidden);
+            // A list whose words cannot be selected is never copied: its words are not looked at.
+            let Some(id) = listed.filter(|_| self.may_be_selected(at)) else {
                 continue;
             };
             let flat = flatten(self, at);
@@ -1145,6 +1230,16 @@ impl Laid {
             }
         }
         out
+    }
+
+    /// Whether the words in the box at `at` can be selected: the nearest box that says either way
+    /// says they can.
+    fn may_be_selected(&self, at: usize) -> bool {
+        std::iter::successors(self.nodes.get(at), |node| {
+            node.parent.and_then(|parent| self.nodes.get(parent))
+        })
+        .find_map(|node| node.meta.selectable)
+        .unwrap_or(false)
     }
 
     /// The part of the box named `id` that shows, points: what it has of itself within the boxes

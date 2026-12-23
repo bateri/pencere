@@ -431,7 +431,10 @@ The `options` of a draw are each optional:
 - `gap`, the points between blocks (12);
 - `size`, the size of the text the page sets, for what it works out before the layout (13);
 - `link`, `code`, `image` and `languages`, below;
+- `selectable` (true), whether its words can be selected and copied ([Selecting words](elements.md#selecting-words));
 - and `limit`, the most elements it makes (10 000), what is past it left out and an "…" in its place.
+
+The words of a document are selected as they read, marks of Markdown (`**`, a code's fence) left out: its blocks an empty line apart in a copy, the items of a tight list a line apart, a list's markers and numbers as they are drawn, a table's cells a tab apart, and nothing for a checkbox, a rule or an image the page draws. `markdown.words(document, options)` is all of them, as ⌘C copies them: what a page gives a long list of its own (`box:list`'s `words`) for a row that is a whole text. A `code` of the page's is taken to draw the code's text, and an `image` of the page's no words: mark what a `code` draws besides with `selectable(false)`, so that a copy of a block that is not on the page is what one on it is. A long list inside such an element need not say `key` and `words`: its rows that are not made are left out of a copy.
 
 An option it has no such name for, or one of the wrong kind, fails the page at the line of the page's call.
 
@@ -470,11 +473,13 @@ A draw colours at most 20 000 bytes of code and draws the rest plain.
   - `doc:work()` does a call's work at once.
   - Until it is done, `doc:tree()` is the document as far as it is read.
   - `doc:reread()` is how many lines and blocks the last change was read in, so far.
+- `doc:words(options)` is `markdown.words` of its tree.
 - `doc:render(options)` is `markdown.render`'s element of it:
   - a block that is as it was, drawn with the same options, is the element it was;
   - code left plain for want of what a draw colours is coloured in the draws after, and a frame is asked for each.
 - `doc:list(id, options)` is a box named `id` that scrolls and holds the blocks as a long list (`box:list`, [Layout and scrolling](layout.md)), which the page sizes with the builders after it (`doc:list("preview"):size_full()`).
-  - A block is a row named `<id>/block/<n>`, as tall as it is likely to be until the layout says.
+  - A block is a row named `<id>/block/<n>`, as tall as it is likely to be until the layout says. A block that grows or changes keeps its name, so what is selected in it stays while the words up to the selection's end are the same.
+  - It says its rows' `key` and `words` itself, so that a copy has the blocks that are not on the page.
   - `doc:settle()`, which the page's `settle` returns, reads how tall the rows made came out, and is true where one changed.
   - `doc:reveal(line)` scrolls the list to the block that holds line `line` of the text, and again as the layout says where that block stands.
   - A document's id is `markdown<n>` unless the options say otherwise.

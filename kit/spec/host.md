@@ -47,6 +47,8 @@ A host draws a run's `underline` and `strike` where its font puts those lines, i
 
 A host takes the pointer's shape a page asks for in answer to the pointer, and tells a press's `count` and a scroll across.
 
+The drive keeps what a person selects of a page's words ([Selecting words](elements.md#selecting-words)): the host gives it the pointer, the keys and the wakes as it does any other, draws what it hands back (the ground of what is selected is in the drawing), shows the pointer's shape and the menu it asks for, and puts on the pasteboard what it copies.
+
 ### Opening what the page asks for
 
 A host opens what a page asks for with `pencere.open` as the protocol says of a kit view ([Section 9.8](../../spec/draft/pencere.md#98-kit-views), Opening; [What a page asks](asks.md#opening-an-address-a-file-or-a-folder)). The drive hands it over (`Host::open`) with whether the person asked for it, and `pencere_host::session::Session::module_open` holds it to the rule:

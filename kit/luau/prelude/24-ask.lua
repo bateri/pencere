@@ -200,7 +200,9 @@ end
 -- in answer to what the person did; where nothing is selected, nothing is put on the pasteboard.
 function pencere.copy_selection()
 	local words = pencere.selection()
-	if words ~= nil then
+	-- Past what a page may copy at once, only cmd+c copies it: a selection is as long as the
+	-- person makes it, and it does not end the page.
+	if words ~= nil and #words <= 1024 * 1024 then
 		pencere.copy(words)
 	end
 end

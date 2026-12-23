@@ -137,7 +137,7 @@ export const PAGES = [
     holds: true,
     source: "kit/spec/elements.md",
     own: true,
-    sections: ["the-builders", "text-field", "tip", "overlay", "gradient"],
+    sections: ["the-builders", "selecting-words", "text-field", "tip", "overlay", "gradient"],
     opening: false,
     title: "Elements: the pencere kit",
     description:

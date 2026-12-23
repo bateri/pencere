@@ -26,6 +26,7 @@ The builders return the element:
 | Images                                  | `fit("contain" \| "cover")`, `tint(color)`, `page(n)`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Names and answers                       | `id`, `press(id)`, `focusable`, `focused`, `text_field(id, "line" \| "lines" \| "secret")`, `label(words)`, `tip(words, keys)`, `command(id, title, keys, enabled)`, `draggable(id)`, `drop_target(id)`, `carry({ text = \| path =, url = })`                                                                                                                                                                                                                                                                                                                                                                                       |
 | To a screen reader                      | `role(name, level)`, `checked(on)`, `selected(chosen)`, `expanded(open)`, `disabled(on)`, `value(words)`, `mixed()`, `level(n)`, `position(i, n)`, `table_size(r, c)`, `cell_at(r, c)`, `sorted(order)`, `role_description(words)`, `description(words)`, `layer(modal)`, `fallback_name(words)`                                                                                                                                                                                                                                                                                                                                    |
+| Words a person can select               | `selectable(on)`, `copy_between(words)` ([Selecting words](#selecting-words))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Motion                                  | `motion({...})`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Children                                | `child`, `children`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
@@ -46,7 +47,7 @@ These builders say a thing is so or not:
 
 - `wrap`, `hidden`, `no_shrink`, `absolute`, `overlay`, `clip` and `scroll`;
 - `italic`, `underline`, `strike` and `truncate`;
-- `focusable`, `focused`, `checked`, `selected`, `expanded` and `disabled`;
+- `focusable`, `focused`, `checked`, `selected`, `expanded`, `disabled` and `selectable`;
 - a part's `bold`, `italic`, `underline` and `strike`, and a path's `crisp`.
 
 Called with nothing, one turns it on. Otherwise it is what it is given: `false` and `nil` are off, so that `:selected(row.chosen)` with nothing in the field is not selected.
@@ -61,6 +62,8 @@ Called with nothing, one turns it on. Otherwise it is what it is given: `false` 
 - `:hidden():row()` is hidden;
 - `:weight(300):bold(false)` is 300.
 
+`selectable(false)` is not the same as never saying it: it leaves what is under it out of a selection ([Selecting words](#selecting-words)).
+
 `checked` and `expanded` called at all say that the element is a thing that is on or off, open or shut. Not called, they say that it is not.
 
 ## Text
@@ -74,6 +77,22 @@ A text that does not fit its one line runs past its box, or, with `truncate`, en
 ### A text in a field
 
 A text inside a `text_field` element is what the host's field says while it is empty, as in `div():text_field("filter"):child(text("Filter images"))`. The host draws it, in the font of the field ([the font of its words](#the-font-of-its-words)), the page does not.
+
+## Selecting words
+
+A page's words are not selected unless a box says they are: `:selectable()` on a box makes the words under it ones a person can select, and copy, as in a web page. (`@pencere/markdown` says it of the documents it draws.)
+
+- **The region** of a selection is the outermost box that says `selectable` with no box that says `selectable(false)` between it and where the person pressed. A selection does not leave its region.
+- **Not in it** are what `selectable(false)` covers, hidden boxes and overlays, and the text of a field, an editor or a browser (they select their own).
+- **The gestures** are the system's: a drag from a point over words (of 4 points and more; less is a press), two presses for a word, three for a line, and ⇧ with a press to take the words up to it. A press on what answers a press (`press`, `link`) is the page's, and a press beside the region takes the selection away. A drag held past an edge of a box that scrolls goes on scrolling it.
+- **The page** is told the pointer left when a drag becomes a selection, and not the release. A press it was told stays told.
+- **The keys** ⌘C and ⌘A copy and take the whole region while something is selected and no editor or field has the keyboard; a command of the page's on them is not run then. A field or an editor that takes the keyboard ends the selection.
+- **The menu:** a press on what is selected that the page answers with no menu gives one with Copy.
+- **What is copied** is the words as they read: those of a column a line apart, of a row a space apart, the cells of a grid's row a tab apart and its rows a line apart. `copy_between(words)` on a box says what stands between its children's words instead (`""`, or an empty line with `"\n\n"`).
+- **It stays** as the page is drawn again while the words up to its end are the same, and is taken away when they change.
+- A long list that can be selected gives `key` and `words` ([Making a list](layout.md#making-a-list)).
+
+`pencere.selection()` is what is selected, as ⌘C would copy it, or nil. `pencere.copy_selection()` copies it, and `pencere.clear_selection()` takes it away ([What a page asks](asks.md#selected-words)). The reading of a page says it as `selected:` ([The reading](reading.md)).
 
 ## Text field
 

@@ -650,9 +650,9 @@ impl Page {
             Tell::Input => state.event(told),
             Tell::InputThenLeave => {
                 state.event(told);
-                state.event(Event::Input(Input::Leave));
+                state.event(Event::PressTaken);
             }
-            Tell::Leave => state.event(Event::Input(Input::Leave)),
+            Tell::Leave => state.event(Event::PressTaken),
             Tell::Nothing => {}
         }
     }
@@ -702,8 +702,16 @@ impl Page {
         }
     }
 
-    /// The words of the page the person has selected, as they are copied; `None` where there are
-    /// none. A host's Copy of its own menu is on while there are.
+    /// Whether the person has words of the page selected, on the page as it shows or not: a
+    /// host's own Copy is on while they have, and does what the system's copy key does here.
+    #[must_use]
+    pub fn has_selection(&self) -> bool {
+        self.state.selecting.holds_words()
+    }
+
+    /// The words of what the person has selected that are on the page, as they are copied; `None`
+    /// where none of them are. The rows of a long list that are not on the page are not among
+    /// them: the copy key ([`Page::key`]) copies every one.
     #[must_use]
     pub fn selected_text(&self) -> Option<String> {
         let laid = self.state.laid.as_deref()?;

@@ -28,6 +28,7 @@ A reading says, in this order, `focus` always and the others only where they hav
 
 - `focus`: where the keyboard is, the page or a field, an editor or a browser by its name.
 - `rest`: what the page has still to do of what it was told, where it has something: it is still taking it in, a call to its program waits for an answer (what the program pushes, and a subscription, are not calls), images are loading, or it is still settling. `motion` says that something moves, which is not waited for: a page that always moves can be at rest, and one whose program makes a new page at every frame is not while it does.
+- `selected`: the words the person has selected of the page ([Selecting words](elements.md#selecting-words)), those on it.
 - `note`: what the reading leaves out, such as how many items of the page are behind a modal layer in front ([Layers](accessibility.md#layers)).
 - `items`: the elements, one a line, as a screen reader reads them ([What an element says to a screen reader](accessibility.md#what-an-element-says-to-a-screen-reader)): the name, the role, the words, and in brackets what more it says. An item in a group ([Groups](accessibility.md#groups)) is two spaces in under it.
 - `fields`: each field, its label, its text after `=`, and in brackets what it is for (`description`) where it has been said.

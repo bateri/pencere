@@ -986,7 +986,11 @@ function Ctx:handle(event)
 			end
 		end
 		local capture = self.capture
-		if capture and at then
+		-- The press became a selection of the page's words: its release will not come.
+		if capture and event.taken then
+			self.capture = nil
+			out.frame = either(out.frame, true)
+		elseif capture and at then
 			local mount = self.mounts[capture.mount]
 			if mount then
 				local frame, action = call(self, mount, "drag", capture.part, capture.key, {

@@ -1351,7 +1351,7 @@ fn the_options_of_markdown_are_checked_and_a_mistake_says_the_line_of_the_page()
         [
             "script.lua:9: markdown.parse takes the text of a document, not a number",
             "script.lua:10: markdown.render takes a document (markdown.parse), then options",
-            "script.lua:11: markdown has no option nope (id, headings, colors, gap, size, link, code, image, languages, limit)",
+            "script.lua:11: markdown has no option nope (id, headings, colors, gap, size, link, code, image, languages, limit, selectable)",
             "script.lua:12: markdown colours no sky (text, quiet, link, code, head, quote, rule)",
             "script.lua:13: the option link of markdown is a function, not a string",
             "script.lua:14: the headings of markdown are the sizes of its six levels, a list of numbers",

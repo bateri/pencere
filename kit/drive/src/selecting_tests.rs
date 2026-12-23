@@ -96,10 +96,20 @@ fn told(page: &Headless<Calls>, from: usize) -> Vec<&'static str> {
             Event::Input(Input::Press { .. }) => Some("press"),
             Event::Input(Input::Move { .. }) => Some("move"),
             Event::Input(Input::Release { .. }) => Some("release"),
-            Event::Input(Input::Leave) => Some("leave"),
+            Event::Input(Input::Leave) | Event::PressTaken => Some("leave"),
             _ => None,
         })
         .collect()
+}
+
+fn command_a() -> Press {
+    Press::new(
+        Key::Character('a'),
+        Mods {
+            command: true,
+            ..Mods::default()
+        },
+    )
 }
 
 fn command_c() -> Press {
@@ -539,22 +549,24 @@ return {
 #[test]
 #[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
 fn a_long_list_that_says_other_words_than_its_rows_draw_is_told_for_a_test() -> Result<(), Error> {
-    let page = |said: &str| {
+    let page_of = |said: &str, selectable: &str| {
         let source = r#"
 return {
     render = function()
         local function name(i) return "row " .. i end
         return pencere.div():col():size_full()
-            :child(pencere.div():id("list"):col():h(100):scroll():selectable()
+            :child(pencere.div():id("list"):col():h(100):scroll():selectable(SELECTABLE)
                 :list(pencere.Rows.even(10, 20),
                     function(i) return pencere.div():row():h(20):no_shrink():child(pencere.text("row")):child(pencere.text(tostring(i))) end,
                     { key = name, words = function(i) return SAID end }))
     end,
 }
 "#
-        .replace("SAID", said);
+        .replace("SAID", said)
+        .replace("SELECTABLE", selectable);
         Headless::script(source).size(400.0, 300.0).open()
     };
+    let page = |said: &str| page_of(said, "true");
     assert!(page("name(i)")?.check_words().is_empty());
     let wrong = page(r#""row" .. i"#)?;
     let found = wrong.check_words().first().expect("told");
@@ -562,5 +574,168 @@ return {
         (found.row, found.drawn.as_str(), found.said.as_str()),
         (0, "row 1", "row1")
     );
+    // A list none of whose words can be selected is never copied: they are not looked at.
+    assert_eq!(page_of(r#""row" .. i"#, "false")?.check_words(), []);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_press_that_became_a_selection_leaves_nothing_of_the_page_held() -> Result<(), Error> {
+    let source = r#"
+local ui = pencere.Ui.new()
+local button = "button"
+return {
+    render = function()
+        return pencere.div():col():size_full():selectable()
+            :child(pencere.div():press(button):child(pencere.text("push me")))
+            :child(pencere.text(ui.pressed ~= nil and "held" or "let go"))
+    end,
+    handle = function(event)
+        if event.type == "press" then
+            ui:press(pencere.layout, event)
+        elseif event.type == "release" then
+            ui:release(pencere.layout, event)
+        else
+            return false
+        end
+        return true
+    end,
+}
+"#;
+    let mut page = Headless::script(source).size(400.0, 300.0).open()?;
+    let from = page
+        .list()
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Paint::Text(run) if run.text == "push me" => Some(run.origin),
+            _ => None,
+        })
+        .expect("drawn");
+    page.drag_between(
+        Point::new(from.x + 1.0, from.y + 2.0),
+        Point::new(from.x + 40.0, from.y + 2.0),
+    )?;
+    assert!(page.selected_text().is_some());
+    assert!(page.says("let go"), "{:?}", page.words());
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_selection_taken_away_under_a_drag_leaves_the_release_nobodys() -> Result<(), Error> {
+    let source = r#"
+local said, released, clicked = "read the docs here", 0, 0
+return {
+    render = function()
+        return pencere.div():col():size_full():selectable()
+            :child(pencere.rich({ pencere.span(said):link("docs") }))
+            :child(pencere.text("released " .. released))
+    end,
+    handle = function(event)
+        if event.type == "leave" then
+            -- The words change under the drag, as an answer that is rewritten.
+            said = "something else entirely"
+        elseif event.type == "release" then
+            released += 1
+        else
+            return false
+        end
+        return true
+    end,
+}
+"#;
+    let mut page = Headless::script(source).size(400.0, 300.0).open()?;
+    let from = page
+        .list()
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Paint::Text(run) if run.text.starts_with("read") => Some(run.origin),
+            _ => None,
+        })
+        .expect("drawn");
+    page.drag_between(
+        Point::new(from.x + 1.0, from.y + 2.0),
+        Point::new(from.x + 60.0, from.y + 2.0),
+    )?;
+    assert_eq!(page.selected_text(), None);
+    assert!(page.says("released 0"), "{:?}", page.words());
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_selection_is_cleared_by_a_timer_of_the_pages() -> Result<(), Error> {
+    let source = r#"
+return {
+    render = function()
+        return pencere.div():col():size_full():selectable()
+            :child(pencere.text("some words to take"))
+    end,
+    handle = function(event)
+        if event.type == "key" and event.key == "t" then
+            pencere.time.after(1, function() pencere.clear_selection() end)
+        end
+        return false
+    end,
+}
+"#;
+    let mut page = Headless::script(source).size(400.0, 300.0).open()?;
+    let from = page
+        .list()
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Paint::Text(run) if run.text.starts_with("some") => Some(run.origin),
+            _ => None,
+        })
+        .expect("drawn");
+    page.drag_between(
+        Point::new(from.x + 1.0, from.y + 2.0),
+        Point::new(from.x + 60.0, from.y + 2.0),
+    )?;
+    key(&mut page, 't')?;
+    assert!(page.selected_text().is_some());
+    page.advance(2.0)?;
+    assert_eq!(page.selected_text(), None);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_copy_of_a_long_list_may_be_longer_than_a_page_may_copy_at_once() -> Result<(), Error> {
+    let source = r#"
+local function said(i) return string.rep("x", 400) .. i end
+return {
+    render = function()
+        return pencere.div():col():size_full()
+            :child(pencere.div():id("list"):col():h(200):scroll():selectable()
+                :list(pencere.Rows.even(5000, 20),
+                    function(i) return pencere.div():h(20):no_shrink():child(pencere.text(said(i))) end,
+                    { key = tostring, words = said }))
+    end,
+}
+"#;
+    let mut page = Headless::script(source).size(400.0, 300.0).open()?;
+    let from = page
+        .list()
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Paint::Text(run) => Some(run.origin),
+            _ => None,
+        })
+        .expect("drawn");
+    page.drag_between(
+        Point::new(from.x + 1.0, from.y + 2.0),
+        Point::new(from.x + 60.0, from.y + 2.0),
+    )?;
+    page.key(command_a())?;
+    page.key(command_c())?;
+    let copied = page.pasteboard().expect("copied");
+    assert!(copied.len() > 1 << 20, "{}", copied.len());
+    assert!(copied.ends_with("5000"));
     Ok(())
 }

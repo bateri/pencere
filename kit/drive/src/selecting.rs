@@ -90,11 +90,12 @@ impl Selecting {
         self.selected()
     }
 
-    /// Takes the selection away; whether words were selected.
+    /// Takes the selection away; whether words were selected. A drag that was selecting is still
+    /// not the page's: what is left of it, its release too, is nobody's.
     pub(crate) fn clear(&mut self) -> bool {
         let had = self.selected();
         self.selection = None;
-        self.held = None;
+        self.held = self.held.take().filter(|held| held.selecting);
         self.scroll_at = None;
         self.menu = None;
         had
@@ -291,7 +292,11 @@ impl Selecting {
     /// The boxes a drag held past an edge scrolls at the frame at `now`, on the page as `laid`; the
     /// next such time is [`Selecting::scroll_at`].
     pub(crate) fn scroll(&mut self, laid: &Laid, now: f64) -> Vec<ScrollTo> {
-        let Some(held) = self.held.as_ref().filter(|held| held.selecting) else {
+        let held = self
+            .held
+            .as_ref()
+            .filter(|held| held.selecting && self.selection.is_some());
+        let Some(held) = held else {
             self.scroll_at = None;
             return Vec::new();
         };
@@ -332,7 +337,7 @@ impl Selecting {
         match own(press, keyboard)? {
             Letter::C => self.copy(laid).map(Own::Copy),
             Letter::A => {
-                self.selection.as_mut()?.all();
+                self.selection.as_mut()?.all(laid);
                 Some(Own::All)
             }
         }

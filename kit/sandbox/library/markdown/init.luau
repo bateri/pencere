@@ -70,6 +70,7 @@ end
 --   languages  what finds the language of a block of code (`find(word)`, `load(description)`, as
 --              `@pencere/languages`): that module by default, where the kit has it
 --   limit      the most elements it makes: 10 000; what is past it is left out, and "…" says so
+--   selectable whether its words can be selected and copied (`:selectable()`): true
 function markdown.render(document, options)
 	if type(document) ~= "table" or document.type ~= "document" then
 		error("markdown.render takes a document (markdown.parse), then options", 2)
@@ -80,8 +81,19 @@ function markdown.render(document, options)
 	return render.document(document, render.draw(o, owner))
 end
 
+-- What the whole of a document says as words, as cmd+c copies all of its element: what a page
+-- gives a long list of its own (`box:list`'s `words`) for a row that is a whole text. `options` are
+-- `markdown.render`'s; an `image` draws no words, and what a `code` of the page draws is taken to
+-- be the code.
+function markdown.words(document, options)
+	if type(document) ~= "table" or document.type ~= "document" then
+		error("markdown.words takes a document (markdown.parse), then options", 2)
+	end
+	return render.document_words(document, render.options(options, 2))
+end
+
 -- A document kept for a text that changes: `doc:set(text)`, `doc:tree()`, `doc:render(options)`,
--- `doc:list(id, options)`, `doc:settle()`, `doc:reveal(line)`, `doc:busy()`, `doc:work()`,
+-- `doc:words(options)`, `doc:list(id, options)`, `doc:settle()`, `doc:reveal(line)`, `doc:busy()`, `doc:work()`,
 -- `doc:reread()`.
 function markdown.document()
 	return Document.new()

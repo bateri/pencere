@@ -1650,6 +1650,10 @@ end
 -- is the region a selection stays in.
 function Element:selectable(...)
 	self.meta.selectable = told(...)
+	-- A page that never says so has nothing of its own held against it (`lists.finish`).
+	if self.meta.selectable then
+		internal.selecting = true
+	end
 	return self
 end
 
