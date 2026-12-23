@@ -8,6 +8,7 @@ All notable changes to the `pencere-editor` crate are recorded here. The format 
 
 ### Added
 
+- **`Letters`** is where the words and the characters of a text a page draws part, for selecting them.
 - **`own_keys()`** lists the editor's own shortcuts, for a check of the keys a page binds.
 
 ### Changed

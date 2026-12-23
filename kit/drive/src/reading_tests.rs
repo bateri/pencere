@@ -406,6 +406,7 @@ fn a_reading_is_written_for_a_person_and_for_a_program_from_the_same_parts() {
             title: "Copy".to_owned(),
             enabled: true,
         }]),
+        selected: None,
         notes: vec!["no commands here".to_owned()],
         behind: 0,
     };
@@ -1393,7 +1394,9 @@ fn what_a_page_may_ask_the_kit_for_is_named_and_every_method_after_the_first_kit
     // The methods of an element the first kit had (the ones before 037). A method that is not in this list
     // and has no `pencere.has("element.<method>")` of its own fails: a page cannot ask a kit for what the
     // kit does not name, and a host too old for it would drop the page with a message nobody can act on.
-    const FIRST: &str = "absolute align anchor bg bg_gradient border browser carry checked child children clip col color command disabled draggable drop_target editor expanded family fit focusable focused gap gap_x gap_y grid grid_rows grow h h_full hidden id inset italic items_center items_end items_start items_stretch justify_between justify_center justify_end justify_start label list max_h max_w mb min_h min_w ml motion mr mt no_shrink opacity overlay p page pb peak pl pr press pt px py role rounded rounded_corners row scroll selected shadow size size_full span strike text_field text_size tint tip truncate underline value w w_full w_pct weight wrap zone zoom";
+    // `copy_between` and `selectable` are in it too: `lua` 0.2 was not published without them, so every
+    // kit of 0.2 has them.
+    const FIRST: &str = "absolute align anchor bg bg_gradient border browser carry checked child children clip col color command disabled draggable drop_target editor expanded family fit focusable focused gap gap_x gap_y grid grid_rows grow h h_full hidden id inset italic items_center items_end items_start items_stretch justify_between justify_center justify_end justify_start label list max_h max_w mb min_h min_w ml motion mr mt no_shrink opacity overlay p page pb peak pl pr press pt px py role rounded rounded_corners row scroll selected shadow size size_full span strike text_field text_size tint tip truncate underline value w w_full w_pct weight wrap zone zoom copy_between selectable";
     let source = format!(
         r#"
 local first = {{}}

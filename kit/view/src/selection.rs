@@ -13,7 +13,7 @@ use std::ops::Range;
 
 use crate::layout::{Content, Flow, Laid, Node, rich_boxes, text_origins};
 use crate::text::Stretch;
-use crate::{Color, Font, Id, Measure, Point, Rect, Role};
+use crate::{Color, Font, Id, Measure, Point, Rect, Role, ScrollTo};
 
 /// Where the characters and the words of a text begin: the host's to say, as the engine links to
 /// nothing that knows.
@@ -283,6 +283,12 @@ fn node_at(laid: &Laid, x: f32, y: f32) -> Option<usize> {
     let mut found = None;
     while let Some(index) = held {
         let node = laid.nodes.get(index)?;
+        // The room of a field, an editor or a browser is the host's: a press there is its own.
+        if node.meta.field.is_some()
+            || matches!(node.content, Content::Editor(_) | Content::Browser)
+        {
+            return None;
+        }
         match node.meta.selectable {
             Some(true) => found = Some(index),
             Some(false) => break,
@@ -300,6 +306,81 @@ fn node_at(laid: &Laid, x: f32, y: f32) -> Option<usize> {
 /// The name of the region at `at` (points), where there is one: a press there may select.
 pub fn region_at(laid: &Laid, at: Point) -> Option<u64> {
     node_at(laid, at.x * laid.scale, at.y * laid.scale).map(|index| name_of(laid, index))
+}
+
+/// The boxes that scroll around what is at `at` (points), innermost first: what a drag from there
+/// scrolls once it goes past their edges ([`scrolls_past`]).
+pub fn scrollers_at(laid: &Laid, at: Point) -> Vec<Id> {
+    let (x, y) = (at.x * laid.scale, at.y * laid.scale);
+    let mut held = laid
+        .nodes
+        .iter()
+        .rposition(|node| !node.hidden && !node.exiting && Laid::seen_at(node, x, y));
+    let mut out = Vec::new();
+    while let Some(node) = held.and_then(|index| laid.nodes.get(index)) {
+        if let Some(id) = node.meta.id.filter(|_| node.extent.is_some()) {
+            out.push(id);
+        }
+        held = node.parent;
+    }
+    out
+}
+
+/// Where the boxes of `scrollers` ([`scrollers_at`]) are to go for a drag held at `at` (points):
+/// down or up by the innermost of them that has further to go that way, by as far as the pointer is
+/// past its edge, and across the same way; none where the pointer is past none.
+pub fn scrolls_past(laid: &Laid, scrollers: &[Id], at: Point) -> Vec<ScrollTo> {
+    let found = |across: bool| {
+        scrollers.iter().find_map(|&id| {
+            let extent = laid.scroll_extent(id)?;
+            let shown = laid.showing(id)?;
+            let (point, from, to, offset, most) = if across {
+                (
+                    at.x,
+                    shown.x,
+                    shown.right(),
+                    extent.offset.x,
+                    extent.max_offset_x(),
+                )
+            } else {
+                (
+                    at.y,
+                    shown.y,
+                    shown.bottom(),
+                    extent.offset.y,
+                    extent.max_offset(),
+                )
+            };
+            let past = (point - from).min(0.0) + (point - to).max(0.0);
+            let next = (offset + past).clamp(0.0, most);
+            (past != 0.0 && (next - offset).abs() > f32::EPSILON).then_some((id, next))
+        })
+    };
+    let ask = |id| ScrollTo {
+        id,
+        x: None,
+        y: None,
+        animate: false,
+        zoom: None,
+        at: None,
+    };
+    let mut out: Vec<ScrollTo> = Vec::new();
+    if let Some((id, x)) = found(true) {
+        out.push(ScrollTo {
+            x: Some(x),
+            ..ask(id)
+        });
+    }
+    if let Some((id, y)) = found(false) {
+        match out.iter_mut().find(|asked| asked.id == id) {
+            Some(asked) => asked.y = Some(y),
+            None => out.push(ScrollTo {
+                y: Some(y),
+                ..ask(id)
+            }),
+        }
+    }
+    out
 }
 
 /// The walk of a region's tree that flattens its words.
@@ -958,6 +1039,20 @@ impl Laid {
         self.selected = selection.map_or_else(Vec::new, |selection| {
             selection.marks(self, Role::Selection.alpha(strength))
         });
+    }
+
+    /// The part of the box named `id` that shows, points: what it has of itself within the boxes
+    /// around it.
+    fn showing(&self, id: Id) -> Option<Rect> {
+        let node = self.nodes.iter().find(|node| node.meta.id == Some(id))?;
+        let shown = node.rect.intersect(node.clip.rect);
+        let s = self.scale;
+        Some(Rect::new(
+            shown.x / s,
+            shown.y / s,
+            shown.w / s,
+            shown.h / s,
+        ))
     }
 
     /// What of the node at `index` is drawn selected.

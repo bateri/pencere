@@ -20,6 +20,7 @@ All notable changes to the `pencere-view` crate are recorded here. The format fo
 
 ### Added
 
+- **Selecting a page's words**: `Element::selectable` and `copy_between` say which boxes' words the person can select, `Selection`, `region_at`, `Letters` and `Laid::highlight` work out and draw what is selected (`Meta` has new fields; add them or `..`).
 - **`Motion::set`** (a number the page says): a box whose set is another than at the last frame (a list that goes into another folder) has what is inside it placed at once, nothing coming in, going out, sliding or following a colour, and what was going from it is not drawn; a change inside one set moves as it does.
 - **`Element::truncate_fade_by(points)` and `Style::fade`**: a line of text that thins out where it does not fit is whole `points` in from the end of its box, in place of two of its letters' widths.
 - **A folder the person gave may have a `handle`** (`FileEntry::handle`, the page's `files` entry): the program lists the folder by it and opens the files in it (specification §8.14). A page that is given none does not offer the folder to its program.

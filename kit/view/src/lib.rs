@@ -101,7 +101,9 @@ pub use paint::{BrowserSlot, DrawList, EditorSlot, Figure, Paint, Picture, Quad,
 pub use rich::{Span, span};
 pub use rows::{Built, ContentWidth, List, Rows};
 pub use scrolls::{Bars, Phase, ScrollTo, Scrolls, Wheeled};
-pub use selection::{Copied, Letters, Selection, Taken, Unit, region_at};
+pub use selection::{
+    Copied, Letters, Selection, Taken, Unit, region_at, scrollers_at, scrolls_past,
+};
 pub use spring::spring_step;
 pub use style::{
     Anchor, Border, Direction, Display, Gradient, Items, Justify, Length, Overflow, Ring, Shadow,

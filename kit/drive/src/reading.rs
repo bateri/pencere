@@ -248,6 +248,8 @@ pub struct Reading {
     pub commands: Vec<CommandReading>,
     /// The menu held for the agent, where there is one.
     pub menu: Option<Vec<MenuLine>>,
+    /// The words of the page the person has selected, where there are any.
+    pub selected: Option<String>,
     /// What this reading cannot say of this page, each a sentence.
     pub notes: Vec<String>,
     /// How many items the page has behind a modal layer in front of it: not in `items`, which are
@@ -538,6 +540,12 @@ impl Reading {
         out.push_str(&format!("focus: {}\n", self.focus_words()));
         if let Some(says) = self.rest.says() {
             out.push_str(&format!("rest: {says}\n"));
+        }
+        if let Some(selected) = &self.selected {
+            out.push_str(&format!(
+                "selected: {}\n",
+                quoted(&clean(selected, WORDS_LIMIT))
+            ));
         }
         for note in &self.notes {
             out.push_str(&format!("note: {}\n", clean(note, WORDS_LIMIT)));
@@ -877,7 +885,7 @@ impl Reading {
                 json!({ "kind": "browser", "ref": reference(id), "id": full(id) })
             }
         };
-        let value = json!({
+        let mut value = json!({
             // The shape of the reading: 1 had no `format` and a flat list of items; 2 has `parent` (the
             // place in `items` of the group an item is in) and `behind`.
             "format": 2,
@@ -900,6 +908,11 @@ impl Reading {
             "commands": commands,
             "menu": menu,
         });
+        if let Some(selected) = &self.selected
+            && let Some(value) = value.as_object_mut()
+        {
+            value.insert("selected".to_owned(), json!(clean(selected, WORDS_LIMIT)));
+        }
         value.to_string()
     }
 }
@@ -1203,6 +1216,7 @@ pub(crate) fn read(page: &mut Page, input: &ReadingInput<'_>, rest: Rest) -> Rea
             })
             .collect(),
         menu: input.menu.clone(),
+        selected: page.selected_text(),
         notes: Vec::new(),
         behind: outline.behind,
     }

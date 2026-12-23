@@ -1645,6 +1645,24 @@ function Element:focused(...)
 	return self
 end
 
+-- The person can select and copy the words inside this box (`selectable()`), or cannot
+-- (`selectable(false)`: none of them, whatever the box around says). The outermost box that says so
+-- is the region a selection stays in.
+function Element:selectable(...)
+	self.meta.selectable = told(...)
+	return self
+end
+
+-- What stands between the words of this box's children when they are copied, in place of a line
+-- break (a column), a space (a row) or a tab (the cells of a grid's row).
+function Element:copy_between(words)
+	if type(words) ~= "string" then
+		refuse("copy_between takes the words between, not " .. type(words))
+	end
+	self.meta.copy_between = words
+	return self
+end
+
 -- Names the element and makes it something that can be picked up and moved (`Ui:dragging`).
 function Element:draggable(id)
 	self.meta.id = id

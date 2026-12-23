@@ -27,6 +27,7 @@ mod outline;
 mod page;
 pub mod reading;
 mod scrolling;
+mod selecting;
 #[cfg(feature = "shot")]
 pub mod shot;
 mod sounding;
@@ -78,6 +79,8 @@ mod luau_editor_tests;
 mod page_tests;
 #[cfg(test)]
 mod reading_tests;
+#[cfg(test)]
+mod selecting_tests;
 #[cfg(all(test, feature = "shot"))]
 mod shot_tests;
 #[cfg(all(test, feature = "shot"))]

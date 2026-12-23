@@ -2157,6 +2157,23 @@ impl Laid {
         })
     }
 
+    /// Whether what answers the pointer at `at` (points) is a link of a run of words.
+    #[must_use]
+    pub fn on_link(&self, at: Point) -> bool {
+        let Some(found) = self.hit(at) else {
+            return false;
+        };
+        let (x, y) = (at.x * self.scale, at.y * self.scale);
+        self.nodes.iter().any(|node| {
+            !node.hidden
+                && Self::seen_at(node, x, y)
+                && self
+                    .links_of(node)
+                    .iter()
+                    .any(|(rect, id)| *id == found && rect.contains(x, y))
+        })
+    }
+
     /// The element under `at` that can be picked up and moved ([`crate::Element::draggable`]):
     /// the topmost, when nothing that answers the pointer lies over it.
     pub fn drag_source(&self, at: Point) -> Option<Id> {

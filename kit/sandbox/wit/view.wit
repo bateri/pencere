@@ -1380,6 +1380,14 @@ interface types {
         /// it. The pointer's moves and its release are not told to the page while the system
         /// carries: it is told `carried`, with the id, when that is over.
         carry: option<carry>,
+        /// The person can select and copy the words inside the box (`true`), or cannot, whatever
+        /// a box around says (`false`); none for what the box around says. The outermost box that
+        /// says `true` with no `false` between is the region a selection stays in.
+        selectable: option<bool>,
+        /// What stands between the words of the box's children when they are copied, in place of
+        /// a line break after each child of a column, a space between those of a row and a tab
+        /// between the cells of a grid's row: a part of the frame's `text`.
+        copy-between: option<slice>,
         /// How many elements that follow are this one's children (not grandchildren).
         children: u32,
     }

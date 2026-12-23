@@ -8,6 +8,7 @@ All notable changes to the `pencere-drive` crate are recorded here. The format f
 
 ### Added
 
+- **The person selects and copies the words of a page** in a box that says `selectable`: drag (past an edge it scrolls), double and triple click, shift-click, ⌘C and ⌘A, and "Copy" on a right press where the page shows no menu. The page is told the pointer left when a drag begins. `Page::selected_text`, `Headless::selected_text`, and `selected` in a reading.
 - **`Headless::opened`** is what the page asked to open, in order, and whether the person asked for it.
 - **`Calls::title` and `status`, `InProcess::title` and `status`**: what a page and its program say for the terminal, for a test to read; `Calls` answers `pencere.title` and `pencere.status` itself and lists neither as a call.
 - **`Peer::give_folder` and `Headless::give_folder`**: the person gives the page a folder of the disk (a `files` entry with `folder` and a handle), and a program in this process (`InProcess`) lists it a page at a time and opens its files by handle, by the rules of a terminal that reads folders (specification §8.14: a path refused, never cleaned; a link listed and never followed; what cannot be read left out and said with the last page).

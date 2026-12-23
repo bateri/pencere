@@ -1987,6 +1987,15 @@ void flatten(lua_State* L, int element, Flat& flat, int depth) {
         }
         lua_pop(L, 1);
         nodes.ptr[at].drop_target = flag(L, meta, "drop_target");
+        nodes.ptr[at].selectable = optional_flag(L, meta, "selectable");
+        get(L, meta, "copy_between");
+        if (lua_type(L, -1) == LUA_TSTRING) {
+            size_t length = 0;
+            const char* bytes = lua_tolstring(L, -1, &length);
+            nodes.ptr[at].copy_between.is_some = true;
+            nodes.ptr[at].copy_between.val = add_words(flat.arenas, bytes, length);
+        }
+        lua_pop(L, 1);
     }
     lua_pop(L, 1);
 

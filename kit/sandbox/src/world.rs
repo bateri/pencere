@@ -2082,8 +2082,16 @@ fn node_out(node: &wit::Node, limits: &ModuleLimits, lists: &mut Lists<'_>) -> R
                 .as_ref()
                 .map(|carry| carry_out(carry, limits, lists))
                 .transpose()?,
-            selectable: None,
-            copy_between: None,
+            selectable: node.selectable,
+            copy_between: node
+                .copy_between
+                .as_ref()
+                .map(|part| {
+                    lists
+                        .words(part, limits.text, "a separator")
+                        .map(str::to_owned)
+                })
+                .transpose()?,
             list: false,
             row: None,
         },
@@ -3818,6 +3826,8 @@ mod tests {
             draggable: false,
             drop_target: false,
             carry: None,
+            selectable: None,
+            copy_between: None,
             children,
         }
     }

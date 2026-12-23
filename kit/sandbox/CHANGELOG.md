@@ -20,6 +20,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Added
 
+- **`:selectable()` and `:copy_between(words)`** on an element: the person can select and copy the words inside it, and says what stands between those of its children.
 - **`pencere.open(target, { outside })`** opens an address, a file (with a line and a column) or a folder in what the person chose for it in the terminal, or with `outside` in the system's own application. `pencere.has("open.file")` says whether the host opens files, and `Program::opens_files` is where a host says it.
 - **`pencere.title(title)` and `pencere.status(status)`**: a page names what its view shows and says what it is doing, for the program to tell its terminal (`pencere.has("title")`, `pencere.has("status")`).
 - **A list takes a `set`**: `motion = { set = "path" }` (a string or a number) says which set the rows are of, and where it is another than at the last frame the rows are placed at once, with none coming in, going out, sliding or following a colour (a row of the same name in both stays where it is now); a change within one set moves as before (`pencere.has("ui.list.motion_set")`). It stands on the element's `motion = { set = }`, a string or a number that does the same for what is inside any element with an id (`pencere.has("motion.set")`; the interface's `motion` has `set`).

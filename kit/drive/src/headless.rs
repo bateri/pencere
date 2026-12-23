@@ -549,12 +549,20 @@ impl Assets for WithBeside {
     }
 }
 
-/// The headless host's pasteboard, for an entry of a menu it performs itself.
-struct ReadPasteboard<'a>(Option<&'a str>);
+/// The headless host's pasteboard, for an entry of a menu it performs itself: what it reads there,
+/// and what the drive's own entry put on it.
+struct ReadPasteboard<'a> {
+    pasteboard: Option<&'a str>,
+    copied: Option<Copied>,
+}
 
 impl Host for ReadPasteboard<'_> {
     fn paste(&mut self) -> Option<String> {
-        self.0.map(str::to_owned)
+        self.pasteboard.map(str::to_owned)
+    }
+
+    fn copy(&mut self, text: String, by_person: bool) {
+        self.copied = Some(Copied { text, by_person });
     }
 }
 
@@ -2370,11 +2378,15 @@ impl<P: Peer> Headless<P> {
         }
         self.seen.menu = None;
         // The host's part of an entry it performs itself is its pasteboard, read here.
-        self.page.pick(
-            serial,
-            index,
-            &mut ReadPasteboard(self.seen.pasteboard.as_deref()),
-        );
+        let mut host = ReadPasteboard {
+            pasteboard: self.seen.pasteboard.as_deref(),
+            copied: None,
+        };
+        self.page.pick(serial, index, &mut host);
+        if let Some(copied) = host.copied {
+            self.seen.pasteboard = Some(copied.text.clone());
+            self.seen.copies.push(copied);
+        }
         self.settle()
     }
 
@@ -3110,6 +3122,12 @@ impl<P: Peer> Headless<P> {
     /// What is on the host's pasteboard: what the page or an editor copied, or the test pasted.
     pub fn pasteboard(&self) -> Option<&str> {
         self.seen.pasteboard.as_deref()
+    }
+
+    /// The words of the page the person has selected, as the system's copy takes them.
+    #[must_use]
+    pub fn selected_text(&self) -> Option<String> {
+        self.page.selected_text()
     }
 
     /// Every write to the host's pasteboard that the page or an editor's copy key made, oldest

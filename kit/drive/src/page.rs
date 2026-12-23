@@ -53,8 +53,8 @@ use pencere_view::edit::{EditCommand, EditorAsk, Range};
 use pencere_view::{
     BrowserState, Button, CarryFile, Carrying, Cursor, DRAG_START, DrawList, EditorMetrics,
     Element, Event, FileEntry, FileSource, Font, GesturePhase, Id, Input, Key, KeyConvention,
-    Keyboard, Laid, Measure, MenuEntry, Metrics, Mods, Motions, OpenTarget, Phase, Place, Point,
-    Press, Rect, Reply, Role, Saving, ScrollTo, Size, div, text,
+    Keyboard, Laid, Measure, Menu, MenuEntry, Metrics, Mods, Motions, OpenTarget, Phase, Place,
+    Point, Press, Rect, Reply, Role, Saving, ScrollTo, Shortcut, Size, div, text,
 };
 
 use crate::browsers::{self, Browser, Browsers};
@@ -64,6 +64,7 @@ use crate::inspect::{Inspection, Meter};
 use crate::outline::{Field, Outline, Placement, ZOOM_TEXT};
 use crate::reading::{Owed, Reading, ReadingInput, Rest};
 use crate::scrolling::{HostScrolls, Scrolling};
+use crate::selecting::{COPY_MENU, Own, Selecting, Tell};
 use crate::sounding::Desk;
 use crate::waking::Wakes;
 
@@ -275,6 +276,10 @@ struct State {
     owed: Owed,
     /// The page's editors.
     editing: Editing,
+    /// The words of the page the person has selected.
+    selecting: Selecting,
+    /// Whether the host's keyboard is in the page ([`Page::set_active`]).
+    active: bool,
     /// The page's browsers: whether the host shows them, and what each was last said to be.
     browsers: Browsers,
     /// The shape the editor says the pointer has where it last was, over an editor's room.
@@ -527,6 +532,8 @@ impl Page {
                 sent: Vec::new(),
                 owed: Owed::default(),
                 editing: Editing::new(),
+                selecting: Selecting::default(),
+                active: true,
                 browsers: Browsers::default(),
                 cursor_over: None,
                 cursor_told: None,
@@ -591,6 +598,14 @@ impl Page {
         }
         if let Input::Key { key, base, mods } = input {
             let press = Press { key, base, mods };
+            if let Some(route) = self.selection_key(press) {
+                if let Route::Copy(text) = route {
+                    let by_person = pencere_view::copy_key(key, mods);
+                    self.state.copied.push(Copied { text, by_person });
+                }
+                return;
+            }
+            let state = &mut self.state;
             if let Some(command) = state.laid.as_ref().and_then(|laid| laid.command_for(press)) {
                 state.event_by_key(Event::Command(command), key, mods);
                 return;
@@ -609,22 +624,86 @@ impl Page {
         if self.state.editing.editors.rest_due() != due {
             self.state.rewake = true;
         }
+        let tell = self.pointer_in_words(&input, under.is_some());
         let state = &mut self.state;
         state.cursor_over = match input {
-            Input::Move { at, .. } | Input::Press { at, .. } | Input::Release { at, .. } => state
-                .laid
-                .as_ref()
-                .and_then(|laid| state.editing.editors.cursor_at(laid, at)),
+            Input::Move { at, .. } | Input::Press { at, .. } | Input::Release { at, .. } => {
+                state.laid.as_ref().and_then(|laid| {
+                    state
+                        .editing
+                        .editors
+                        .cursor_at(laid, at)
+                        .or_else(|| state.selecting.cursor(laid, at))
+                })
+            }
             Input::Leave => None,
             _ => state.cursor_over,
         };
         if left {
             state.event(Event::Focus(None));
         }
-        state.event(match under {
+        let told = match under {
             Some(place) => Event::Pointer { input, place },
             None => Event::Input(input),
-        });
+        };
+        match tell {
+            Tell::Input => state.event(told),
+            Tell::InputThenLeave => {
+                state.event(told);
+                state.event(Event::Input(Input::Leave));
+            }
+            Tell::Leave => state.event(Event::Input(Input::Leave)),
+            Tell::Nothing => {}
+        }
+    }
+
+    /// The words' part in a pointer's input, after the editors had it (`editor`: it was over one):
+    /// what the page is told of it. What is drawn selected changing wants a frame, and a drag held
+    /// past an edge a time to scroll on at.
+    fn pointer_in_words(&mut self, input: &Input, editor: bool) -> Tell {
+        let state = &mut self.state;
+        let Some(laid) = state.laid.clone() else {
+            return Tell::Input;
+        };
+        let mut measured = Measured {
+            text: &mut *self.measure,
+            images: self.images.as_ref(),
+        };
+        let (tell, changed) = state.selecting.pointer(input, editor, &laid, &mut measured);
+        state.redraw |= changed;
+        // A drag held past an edge scrolls on at the next frame.
+        if matches!(input, Input::Move { .. }) {
+            let asks = state.selecting.scroll(&laid, state.clock.now());
+            state.redraw |= !asks.is_empty();
+            state.asks.extend(asks);
+        }
+        tell
+    }
+
+    /// The key `press` where it is the selection's: the system's copy and select-all, while words of
+    /// the page are selected and no editor has the keyboard. They come before the page's commands.
+    fn selection_key(&mut self, press: Press) -> Option<Route> {
+        let state = &mut self.state;
+        if state.editing.editors.focused().is_some() {
+            return None;
+        }
+        let keyboard = state.clock.program.keyboard();
+        let laid = state.laid.as_deref()?;
+        match state.selecting.key(press, keyboard, laid)? {
+            Own::Copy(text) => Some(Route::Copy(text)),
+            Own::All => {
+                state.redraw = true;
+                Some(Route::Done)
+            }
+        }
+    }
+
+    /// The words of the page the person has selected, as they are copied; `None` where there are
+    /// none. A host's Copy of its own menu is on while there are.
+    #[must_use]
+    pub fn selected_text(&self) -> Option<String> {
+        let laid = self.state.laid.as_deref()?;
+        self.state.selecting.text(laid)
     }
 
     /// The host starts the system's drag of what an element carries ([`Host::carry`], and it ends
@@ -779,24 +858,32 @@ impl Page {
         if state.editing.editors.rest_due() != due {
             state.rewake = true;
         }
-        let over = state
-            .laid
-            .as_ref()
-            .and_then(|laid| state.editing.editors.cursor_here(laid));
+        let over = state.laid.as_ref().and_then(|laid| {
+            state
+                .editing
+                .editors
+                .cursor_here(laid)
+                .or_else(|| state.selecting.cursor_here(laid))
+        });
         if over != state.cursor_over {
             state.cursor_over = over;
             state.cursor_told = over;
         }
     }
 
-    /// Whether the page binds the key pressed to a command. Such a key is told the page as that
-    /// command and not as a key ([`Page::input`]).
+    /// Whether the page binds the key pressed to a command, or the words selected on it do (the
+    /// system's copy and select-all). Such a key is told the page as that command and not as a key
+    /// ([`Page::input`]), or is the selection's ([`Page::key`]).
     #[must_use]
     pub fn binds(&self, press: Press) -> bool {
-        self.state
-            .laid
-            .as_ref()
-            .is_some_and(|laid| laid.command_for(press).is_some())
+        let state = &self.state;
+        let selected = state.editing.editors.focused().is_none()
+            && state.selecting.binds(press, state.clock.program.keyboard());
+        selected
+            || state
+                .laid
+                .as_ref()
+                .is_some_and(|laid| laid.command_for(press).is_some())
     }
 
     /// A key pressed, and where it went: to the editor with the keyboard first — the page's command
@@ -807,6 +894,9 @@ impl Page {
     /// pasteboard's text to [`PageEditors::paste`].
     pub fn key(&mut self, press: Press) -> Route {
         self.track_mods(press.mods);
+        if let Some(route) = self.selection_key(press) {
+            return route;
+        }
         let route = self.editors().key(press);
         if route == Route::NotEditor {
             self.input(Input::key(press));
@@ -964,6 +1054,7 @@ impl Page {
         if field.is_some() {
             state.editing.editors.set_focus(None);
             state.editing.person_moved_keyboard();
+            state.selecting.clear();
             state.redraw = true;
         }
         state.event(Event::Focus(field));
@@ -976,6 +1067,13 @@ impl Page {
     /// ([`Host::paste`]) and pasted in the editor as its paste key would, so that the page, which is
     /// told the pick as any, never reads it.
     pub fn pick(&mut self, serial: u64, index: usize, host: &mut dyn Host) {
+        // The drive's own menu: its one line copies what is selected, and the page is not told.
+        if serial == COPY_MENU {
+            if let Some(text) = self.selected_text() {
+                host.copy(text, true);
+            }
+            return;
+        }
         // The menu is picked from once: what it held is not asked of again.
         let at = self
             .state
@@ -1211,6 +1309,9 @@ impl Page {
         if state.editing.blink != was && state.editing.editors.focused().is_some() {
             state.redraw = true;
         }
+        // What is selected is drawn half while the keyboard is elsewhere.
+        state.redraw |= state.active != active && state.selecting.holds_words();
+        state.active = active;
     }
 
     /// Whether the host draws the caret itself, as a terminal host does with its cursor: the page
@@ -1396,6 +1497,7 @@ impl Page {
             state.scrolls.wake_at(state.clock.frame),
             state.blink_at,
             state.editing.editors.rest_due(),
+            state.selecting.scroll_at(),
         ]
         .into_iter()
         .flatten()
@@ -1418,7 +1520,13 @@ impl Page {
     /// [`crate::Host`]). Never waits.
     pub fn drain(&mut self) -> Drained {
         let state = &mut self.state;
+        // Asked before the module's answers are taken: with nothing left to do, what is taken holds
+        // the answer to every press it was told.
+        let answered = state.module.idle();
         state.sync(false, self.images.as_ref());
+        if answered {
+            state.offer_copy();
+        }
         // What was decoded since the host last looked comes before what the replies say now: an end
         // of every sound among them ends it too.
         self.sounding.take(&mut state.diagnostics);
@@ -1716,10 +1824,15 @@ impl Page {
                 count: 1,
             } if mac
                 && self.state.laid.as_ref().is_some_and(|laid| {
+                    let mut measured = Measured {
+                        text: &mut *self.measure,
+                        images: self.images.as_ref(),
+                    };
                     self.state
                         .editing
                         .editors
                         .control_click_opens_menu(laid, at, mods)
+                        || (mods.control && self.state.selecting.holds(laid, at, &mut measured))
                 }) =>
             {
                 self.state.control_menu = true;
@@ -1963,6 +2076,12 @@ impl State {
             {
                 answer.reply.cursor = over;
             }
+            if answer.reply.menu.is_some() {
+                self.selecting.page_has_menu();
+            }
+            if let Some(Keyboard::Field(_)) = answer.reply.keyboard {
+                self.redraw |= self.selecting.clear();
+            }
             if let Some(menu) = &answer.reply.menu {
                 // A menu pastes only into the editor the person had the keyboard in when the page
                 // asked for it (before its reply moved the keyboard), and only a line that is on:
@@ -2027,6 +2146,32 @@ impl State {
             self.ended = Some(fault);
             self.owed.clear();
         }
+    }
+
+    /// Shows the drive's own menu for a press on what is selected that the page answered with no
+    /// menu of its own.
+    fn offer_copy(&mut self) {
+        let Some(at) = self.selecting.take_menu() else {
+            return;
+        };
+        let menu = Menu {
+            at: self.place.point_to_host(at),
+            entries: vec![MenuEntry::Item {
+                title: "Copy".to_owned(),
+                keys: Shortcut::parse("cmd+c"),
+                enabled: true,
+            }],
+            serial: COPY_MENU,
+        };
+        self.replies.push(Answer {
+            reply: Reply {
+                menu: Some(menu),
+                ..Reply::default()
+            },
+            pointer: false,
+            person: false,
+            acted: true,
+        });
     }
 
     /// Tells the module where the boxes went that moved since it was last told: at once, not at the
@@ -2116,6 +2261,11 @@ impl State {
         if resized && self.module.wait_for_frame(size, RESIZE_WAIT) {
             self.sync(true, images);
         }
+        // A drag held past an edge scrolls on.
+        if let Some(laid) = &self.laid {
+            let asks = self.selecting.scroll(laid, at.now);
+            self.asks.extend(asks);
+        }
         let asks = std::mem::take(&mut self.asks);
         self.scrolls.ask(asks);
         // Only the scrolling changed: the boxes move on the page as it was laid out. Where what moves
@@ -2152,7 +2302,11 @@ impl State {
                 self.editing.settle(&laid, measure, at.now);
                 // What is under the pointer may not be what was (the text scrolled, grew or
                 // folded): its shape is found again.
-                let over = self.editing.editors.cursor_here(&laid);
+                let over = self
+                    .editing
+                    .editors
+                    .cursor_here(&laid)
+                    .or_else(|| self.selecting.cursor_here(&laid));
                 if over != self.cursor_over {
                     self.cursor_over = over;
                     // The shape changed with no move of the pointer: the host is told.
@@ -2180,6 +2334,10 @@ impl State {
             );
             caret = phase;
             self.blink_at = next;
+            // What is selected, held against this page and drawn behind its words.
+            let taken = self.editing.editors.focused().is_some();
+            self.selecting.settle(&laid, root_made, taken, measure);
+            self.selecting.highlight(&mut laid, self.active);
         }
         let laid = Arc::new(laid);
         let began = self.meter.began();

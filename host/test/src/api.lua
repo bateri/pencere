@@ -1035,6 +1035,9 @@ for _, name in ipairs({
 	-- page:right_click_at(x, y): the person clicks at `x`, `y`, the host's points, with the right
 	-- button, no modifiers held.
 	"right_click_at",
+	-- page:selection(): the words of the page the person has selected, as cmd+c copies them, or nil where
+	-- none are. `drag_between`, `double_click_at` and `click_holding("shift", ...)` select them.
+	"selection",
 	-- page:move_to(x, y): the pointer moves to `x`, `y`, the host's points, with the modifiers held.
 	"move_to",
 	-- page:leave(): the pointer leaves the page.

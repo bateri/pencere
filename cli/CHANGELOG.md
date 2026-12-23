@@ -8,6 +8,7 @@ All notable changes to the `pencere` command are recorded here. The format follo
 
 ### Added
 
+- **`page:selection()`** in a test is the words the person has selected on the page.
 - **`pencere.open`** opens an address, a file at a line or a folder in what the person chose for it in the terminal, or in the system's own application with `{ outside = true }`. A test plays a terminal that opens no file with `test.open({ opens_files = false })`.
 - **An app comes back after a restart** in a terminal that brings programs back (`OSC 7577`): the terminal is told the command line that started the app while its view is up. An app has no call of its own to name another or to decline.
 - **`pencere.title` and `pencere.status`**: the app names what its view shows and says what it is doing, and the terminal shows both while the person looks elsewhere. A test reads them with `page:title()` and `page:status(id)`.

@@ -1573,6 +1573,9 @@ impl UserData for Handle {
         methods.add_method("pasteboard", |_, this, ()| {
             this.look(|page| page.pasteboard().map(str::to_owned))
         });
+        methods.add_method("selection", |_, this, ()| {
+            this.look(|page| page.selected_text())
+        });
         methods.add_method("opened", |lua, this, ()| {
             let asked = this.look(|page| page.opened().to_vec())?;
             let list = lua.create_table()?;
