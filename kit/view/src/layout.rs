@@ -18,7 +18,7 @@ use crate::edit::EditorOptions;
 use crate::element::{Carry, FieldKind, Fit, Kind, Meta, Spark, State};
 use crate::paint::Quad;
 use crate::rich::{Look, RichLine, cut_line, lay_lines};
-use crate::selection::Marked;
+use crate::selection::{Copied, Marked, SelectedEnd};
 use crate::style::{
     Anchor, Border, Direction, Display, Gradient, Items, Justify, Length, Overflow, Ring, Shadow,
     Side, Style, TextStyle, Track, Truncate, Zoom,
@@ -310,6 +310,11 @@ pub struct Laid {
     pub(crate) stale: bool,
     /// What is drawn selected, in the order of the nodes ([`Laid::highlight`]).
     pub(crate) selected: Vec<Marked>,
+    /// What is selected of the page's words, as it is copied ([`Laid::highlight`]): what the
+    /// page's own module is told of it.
+    pub selection: Vec<Copied>,
+    /// The rows of long lists that are ends of what is selected ([`Laid::highlight`]).
+    pub selection_ends: Vec<SelectedEnd>,
 }
 
 /// What a Taffy leaf needs to be measured.
@@ -625,6 +630,8 @@ pub fn layout(mut root: Element, viewport: Size, scale: f32, measure: &mut dyn M
             anchored: Vec::new(),
             stale: false,
             selected: Vec::new(),
+            selection: Vec::new(),
+            selection_ends: Vec::new(),
         };
     }
 
@@ -834,6 +841,8 @@ pub fn layout(mut root: Element, viewport: Size, scale: f32, measure: &mut dyn M
         anchored,
         stale: false,
         selected: Vec::new(),
+        selection: Vec::new(),
+        selection_ends: Vec::new(),
     };
     laid.fade_scrollers();
     laid

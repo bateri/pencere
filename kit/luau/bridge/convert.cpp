@@ -1987,6 +1987,26 @@ void flatten(lua_State* L, int element, Flat& flat, int depth) {
         }
         lua_pop(L, 1);
         nodes.ptr[at].drop_target = flag(L, meta, "drop_target");
+        nodes.ptr[at].list = flag(L, meta, "list");
+        get(L, meta, "row");
+        if (lua_type(L, -1) == LUA_TTABLE) {
+            int row = lua_gettop(L);
+            auto& made = nodes.ptr[at].row;
+            made.is_some = true;
+            get(L, row, "index");
+            made.val.index = (uint32_t)lua_tonumber(L, -1);
+            lua_pop(L, 1);
+            made.val.key = words_at(L, row, "key", flat.arenas);
+            get(L, row, "words");
+            if (lua_type(L, -1) == LUA_TSTRING) {
+                size_t length = 0;
+                const char* bytes = lua_tolstring(L, -1, &length);
+                made.val.words.is_some = true;
+                made.val.words.val = add_words(flat.arenas, bytes, length);
+            }
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
         nodes.ptr[at].selectable = optional_flag(L, meta, "selectable");
         get(L, meta, "copy_between");
         if (lua_type(L, -1) == LUA_TSTRING) {
@@ -2140,6 +2160,46 @@ void push_id(lua_State* L, uint64_t id) {
 }
 
 void forget_ids() { names().clear(); }
+
+static void set_bytes(lua_State* L, const char* name, const view_string_t& bytes) {
+    lua_pushlstring(L, (const char*)bytes.ptr, bytes.len);
+    lua_setfield(L, -2, name);
+}
+
+static void set_mark(lua_State* L, const char* name, const pencere_view_types_option_row_mark_t& mark) {
+    if (!mark.is_some) return;
+    lua_createtable(L, 0, 2);
+    set_bytes(L, "key", mark.val.key);
+    lua_pushnumber(L, mark.val.at);
+    lua_setfield(L, -2, "at");
+    lua_setfield(L, -2, name);
+}
+
+void push_selected(lua_State* L, const pencere_view_types_selected_piece_t* pieces, size_t count) {
+    luaL_checkstack(L, 8, "out of memory");
+    lua_createtable(L, (int)count, 0);
+    for (size_t at = 0; at < count; at++) {
+        const auto& piece = pieces[at];
+        lua_createtable(L, 0, 3);
+        set_bytes(L, "between", piece.between);
+        if (piece.words.is_some) set_bytes(L, "words", piece.words.val);
+        if (piece.rows.is_some) {
+            const auto& rows = piece.rows.val;
+            push_id(L, rows.list);
+            lua_setfield(L, -2, "list");
+            lua_pushnumber(L, rows.first);
+            lua_setfield(L, -2, "first");
+            if (rows.last.is_some) {
+                lua_pushnumber(L, rows.last.val);
+                lua_setfield(L, -2, "last");
+            }
+            set_mark(L, "starts", rows.starts);
+            set_mark(L, "ends", rows.ends);
+            set_bytes(L, "joined", rows.between);
+        }
+        lua_rawseti(L, -2, (int)at + 1);
+    }
+}
 
 // --- The tree, the event, the reply -----------------------------------------------------------
 
@@ -2641,6 +2701,11 @@ void push_event(lua_State* L, const pencere_view_types_event_t& event) {
                 push_id(L, event.val.focus.val);
                 lua_setfield(L, -2, "field");
             }
+            break;
+        case PENCERE_VIEW_TYPES_EVENT_COPY_SELECTION:
+            set_word(L, "type", "copy_selection");
+            push_selected(L, event.val.copy_selection.ptr, event.val.copy_selection.len);
+            lua_setfield(L, -2, "pieces");
             break;
         case PENCERE_VIEW_TYPES_EVENT_MENU_PICK:
             set_word(L, "type", "menu");
@@ -4089,6 +4154,7 @@ int reply_call(lua_State* L) {
     if (kind != LUA_TTABLE) luaL_error(L, "a reply is nothing, true, false or a table");
     out.redraw = flag(L, 1, "redraw");
     out.close = flag(L, 1, "close");
+    out.clear_selection = flag(L, 1, "clear_selection");
     static const char* const cursors[] = {"arrow",           "pointer",     "text", "resize_horizontal",
                                           "resize_vertical", "not_allowed", "grab", "grabbing",
                                           "crosshair"};

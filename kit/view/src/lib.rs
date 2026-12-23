@@ -102,7 +102,8 @@ pub use rich::{Span, span};
 pub use rows::{Built, ContentWidth, List, Rows};
 pub use scrolls::{Bars, Phase, ScrollTo, Scrolls, Wheeled};
 pub use selection::{
-    Copied, Letters, Selection, Taken, Unit, region_at, scrollers_at, scrolls_past,
+    Copied, GONE, Letters, Misspoken, RowMark, SelectedEnd, Selection, Taken, Unit, region_at,
+    scrollers_at, scrolls_past,
 };
 pub use spring::spring_step;
 pub use style::{

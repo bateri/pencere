@@ -55,8 +55,8 @@ use pencere_view::wire::Kind;
 use pencere_view::{
     BrowserAsk, Button, Cursor, DrawList, Drawing, Element, Event, FieldKind, FileEntry,
     FileSource, Fill, Font, GesturePhase, Id, Input, Key, KeyConvention, Keyboard, Laid, Measure,
-    Menu, MenuEntry, Metrics, Mods, Open, OpenTarget, Paint, Panel, Phase, Point, Press, Rect,
-    Saving, Shortcut, Size, TerminalLook, WallTime,
+    Menu, MenuEntry, Metrics, Misspoken, Mods, Open, OpenTarget, Paint, Panel, Phase, Point, Press,
+    Rect, Saving, Shortcut, Size, TerminalLook, WallTime,
 };
 
 use field::{Done, Held};
@@ -459,6 +459,8 @@ struct Seen {
     deliveries: HashMap<(usize, usize), (String, PathBuf)>,
     menu: Option<Menu>,
     closed: bool,
+    /// The first rows of a long list found to say words other than the ones they draw.
+    misspoken: Vec<Misspoken>,
     /// Where the pointer last was: where a drag that is held ([`Headless::hold_drag`]) is let go.
     at: Option<Point>,
     /// The host's field that has the keyboard, where one has it.
@@ -1040,6 +1042,11 @@ impl<P: Peer> Headless<P> {
             } else if !posted && !waits && !self.page.sounds_waiting() {
                 // What the host was woken for is all taken.
                 while self.woken.try_recv().is_ok() {}
+                if self.seen.misspoken.is_empty()
+                    && let Some(laid) = self.page.laid()
+                {
+                    self.seen.misspoken = laid.misspoken_rows();
+                }
                 return Ok(());
             }
         }
@@ -1354,6 +1361,13 @@ impl<P: Peer> Headless<P> {
             .press_for(&shortcut)
             .ok_or_else(|| Error::NoKeyOn(keys.to_owned(), layout.title()))?;
         self.key(press)
+    }
+
+    /// The rows of the page's long lists whose words, as their lists say them (`words`), were not
+    /// the ones drawn: what a copy of rows that are not on the page would get wrong. Those of the
+    /// first time the page came to rest with any. Empty where it had none.
+    pub fn check_words(&self) -> &[Misspoken] {
+        &self.seen.misspoken
     }
 
     /// What is wrong with the keys the page binds on the layouts there are ([`keyboards::audit`]):

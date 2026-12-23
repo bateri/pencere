@@ -51,13 +51,46 @@ pub enum Taken {
     Words(String),
     /// Rows of the long list `list` that are not on the page: from the row `from` to the row `to`,
     /// that one too (to the last where `None`), with `between` between two of them. Their words are
-    /// the page's to say.
+    /// the page's to say. Where the first of them, or the last, is an end of the selection, `first`
+    /// or `last` says which row it is by its key (rows put in before it move it: it is found
+    /// where it is now) and where in its words the selection begins or ends.
     Rows {
         list: Id,
         from: u32,
         to: Option<u32>,
+        first: Option<RowMark>,
+        last: Option<RowMark>,
         between: String,
     },
+}
+
+/// A row of the long list `list` that is an end of a selection: which row it was, and its key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectedEnd {
+    pub list: Id,
+    pub row: u32,
+    pub key: String,
+}
+
+/// The index a list says for an end of a selection whose row it no longer has.
+pub const GONE: u32 = u32::MAX;
+
+/// A row of a long list whose words, as its list says them, are not the ones it draws.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Misspoken {
+    pub list: Id,
+    /// Which row, from 0.
+    pub row: u32,
+    pub drawn: String,
+    pub said: String,
+}
+
+/// A row that is an end of a selection: its key, and the byte of its words the selection begins or
+/// ends at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowMark {
+    pub key: String,
+    pub at: u32,
 }
 
 /// A place among the words of a region.
@@ -71,7 +104,7 @@ struct End {
     /// Bytes into the words of that row or run; past them for its end.
     at: usize,
     /// For a row: its list, and the key the row keeps.
-    key: Option<(Id, u64)>,
+    key: Option<(Id, String)>,
     /// The words of the row or run as they were last seen, where the place was taken from them.
     seen: Option<String>,
 }
@@ -107,7 +140,7 @@ pub struct Selection {
 struct Chunk {
     part: u32,
     row: u32,
-    key: Option<(Id, u64)>,
+    key: Option<(Id, String)>,
     words: String,
     /// The texts in it: each node, where its words start in these and how long they are.
     texts: Vec<(usize, usize, usize)>,
@@ -118,6 +151,8 @@ struct Flat {
     chunks: Vec<Chunk>,
     /// The long lists of the region, in order: each name and what goes between its rows.
     lists: Vec<(Id, String)>,
+    /// Where each row of them that the page says is: its part, list, key and index.
+    rows: Vec<(u32, Id, String, u32)>,
     /// What goes between words outside a list and a list's.
     between: String,
 }
@@ -392,7 +427,7 @@ struct Walk<'a> {
     flat: Flat,
     /// Which run of words the walk is in ([`End::part`]), and in which row of a list.
     part: u32,
-    row: Option<(u32, u64)>,
+    row: Option<(u32, String)>,
     /// Whether the chunk of where the walk is has been begun.
     open: bool,
     /// What goes before the next words of the chunk.
@@ -414,9 +449,15 @@ impl Walk<'_> {
         if let Some(row) = node
             .meta
             .row
+            .as_ref()
             .filter(|_| !self.part.is_multiple_of(2) && self.row.is_none())
         {
-            self.row = Some((row.index, row.key));
+            self.row = Some((row.index, row.key.clone()));
+            if let Some(&(list, _)) = self.flat.lists.last() {
+                self.flat
+                    .rows
+                    .push((self.part, list, row.key.clone(), row.index));
+            }
             self.open = false;
             let had = self.walk_children(index, node);
             self.row = None;
@@ -477,8 +518,8 @@ impl Walk<'_> {
             return false;
         }
         if !self.open {
-            let (row, key) = match (self.row, self.flat.lists.last()) {
-                (Some((row, key)), Some((list, _))) => (row, Some((*list, key))),
+            let (row, key) = match (&self.row, self.flat.lists.last()) {
+                (Some((row, key)), Some((list, _))) => (*row, Some((*list, key.clone()))),
                 _ => (0, None),
             };
             self.flat.chunks.push(Chunk {
@@ -551,6 +592,7 @@ fn flatten(laid: &Laid, region: usize) -> Flat {
         flat: Flat {
             chunks: Vec::new(),
             lists: Vec::new(),
+            rows: Vec::new(),
             between,
         },
         part: 0,
@@ -724,7 +766,7 @@ fn ends(chunk: &Chunk, at: usize, unit: Unit, letters: &dyn Letters) -> [End; 2]
         part: chunk.part,
         row: chunk.row,
         at,
-        key: chunk.key,
+        key: chunk.key.clone(),
         seen: Some(words.clone()),
     })
 }
@@ -733,9 +775,9 @@ fn ends(chunk: &Chunk, at: usize, unit: Unit, letters: &dyn Letters) -> [End; 2]
 /// were when it was last seen. A row that is not on the page says nothing.
 fn stands(flat: &Flat, end: &End, whole: bool) -> bool {
     let chunk = flat.chunk(end.part, end.row);
-    let chunk = match end.key {
+    let chunk = match &end.key {
         Some((list, _)) => {
-            if flat.lists.get((end.part / 2) as usize).map(|(id, _)| *id) != Some(list) {
+            if flat.lists.get((end.part / 2) as usize).map(|(id, _)| *id) != Some(*list) {
                 return false;
             }
             match chunk {
@@ -847,27 +889,8 @@ impl Selection {
             return false;
         };
         let flat = flatten(laid, region);
-        // Rows put in before the ones of the ends, or taken out, move them.
-        let moved: Vec<(u32, i64)> = self
-            .origin
-            .iter()
-            .chain(&self.head)
-            .filter_map(|end| {
-                let key = end.key?;
-                let chunk = flat
-                    .chunks
-                    .iter()
-                    .find(|chunk| chunk.part == end.part && chunk.key == Some(key))?;
-                (chunk.row != end.row)
-                    .then(|| (end.part, i64::from(chunk.row) - i64::from(end.row)))
-            })
-            .collect();
-        for end in self.origin.iter_mut().chain(&mut self.head) {
-            if end.key.is_some()
-                && let Some((_, by)) = moved.iter().find(|(part, _)| *part == end.part)
-            {
-                end.row = u32::try_from(i64::from(end.row) + by).unwrap_or(0);
-            }
+        if !self.follow(&flat) {
+            return false;
         }
         let (from, to) = self.range();
         let same = (from.part, from.row) == (to.part, to.row);
@@ -883,6 +906,46 @@ impl Selection {
             }
         }
         true
+    }
+
+    /// Rows put in before the ones of the ends, or taken out, move them: an end is found by its
+    /// key on the page, or where its list says its row is now ([`Laid::selection_ends`]); `false`
+    /// where the list says the row is gone.
+    fn follow(&mut self, flat: &Flat) -> bool {
+        for end in self.origin.iter_mut().chain(&mut self.head) {
+            let Some((list, key)) = &end.key else {
+                continue;
+            };
+            let found = flat
+                .rows
+                .iter()
+                .find(|(part, at, said, _)| *part == end.part && at == list && said == key);
+            match found {
+                Some(&(.., GONE)) => return false,
+                Some(&(.., row)) => end.row = row,
+                None => {}
+            }
+        }
+        true
+    }
+
+    /// The rows of long lists that are ends of the selection, for the lists to say where they are
+    /// once rows are put in or taken out.
+    fn row_ends(&self) -> Vec<SelectedEnd> {
+        let mut out: Vec<SelectedEnd> = Vec::new();
+        for end in self.origin.iter().chain(&self.head) {
+            if let Some((list, key)) = &end.key {
+                let end = SelectedEnd {
+                    list: *list,
+                    row: end.row,
+                    key: key.clone(),
+                };
+                if !out.contains(&end) {
+                    out.push(end);
+                }
+            }
+        }
+        out
     }
 
     /// What is selected, as it is copied: the words the page has, and the rows of its long lists
@@ -931,31 +994,35 @@ impl Selection {
             };
             let low = if part == from.part { from.row } else { 0 };
             let high = (part == to.part).then_some(to.row);
-            // The rows whose words are known: those on the page, and the two the ends were in.
-            let mut known: Vec<(u32, &str)> = flat
+            // The rows whose words are known: those on the page.
+            let mut built: Vec<(u32, &str)> = flat
                 .chunks
                 .iter()
                 .filter(|chunk| chunk.part == part)
                 .map(|chunk| (chunk.row, chunk.words.as_str()))
+                .filter(|(row, _)| *row >= low && high.is_none_or(|high| *row <= high))
                 .collect();
-            for end in [from, to] {
-                if end.part == part
-                    && let Some(seen) = &end.seen
-                    && known.iter().all(|(row, _)| *row != end.row)
-                {
-                    known.push((end.row, seen));
-                }
-            }
-            known.retain(|(row, _)| *row >= low && high.is_none_or(|high| *row <= high));
-            known.sort_by_key(|(row, _)| *row);
-            let mut next = low;
-            let unbuilt = |from: u32, to: Option<u32>| Taken::Rows {
+            built.sort_by_key(|(row, _)| *row);
+            let mark = |end: &End| {
+                end.key.as_ref().map(|(_, key)| RowMark {
+                    key: key.clone(),
+                    at: u32::try_from(end.at).unwrap_or(u32::MAX),
+                })
+            };
+            let unbuilt = |first_row: u32, last_row: Option<u32>| Taken::Rows {
                 list: *id,
-                from,
-                to,
+                from: first_row,
+                to: last_row,
+                first: (part == from.part && first_row == from.row)
+                    .then(|| mark(from))
+                    .flatten(),
+                last: (part == to.part && last_row == Some(to.row))
+                    .then(|| mark(to))
+                    .flatten(),
                 between: rows.clone(),
             };
-            for (row, words) in known {
+            let mut next = low;
+            for (row, words) in built {
                 if row > next {
                     push(unbuilt(next, Some(row - 1)));
                 }
@@ -1039,6 +1106,45 @@ impl Laid {
         self.selected = selection.map_or_else(Vec::new, |selection| {
             selection.marks(self, Role::Selection.alpha(strength))
         });
+        self.selection = selection.map_or_else(Vec::new, |selection| selection.copied(self));
+        self.selection_ends = selection.map_or_else(Vec::new, Selection::row_ends);
+    }
+
+    /// The rows of long lists on the page whose words, as their lists say them, are not the ones
+    /// they draw: what a copy would not have of a row not on the page.
+    #[must_use]
+    pub fn misspoken_rows(&self) -> Vec<Misspoken> {
+        let mut out = Vec::new();
+        for (at, node) in self.nodes.iter().enumerate() {
+            let Some(id) = node.meta.id.filter(|_| node.meta.list && !node.hidden) else {
+                continue;
+            };
+            let flat = flatten(self, at);
+            for row in self
+                .nodes
+                .iter()
+                .take(self.subtree_end(at))
+                .skip(at + 1)
+                .filter(|row| !row.hidden && !row.exiting)
+                .filter_map(|row| row.meta.row.as_ref())
+            {
+                let Some(said) = &row.words else {
+                    continue;
+                };
+                let drawn = flat
+                    .chunk(1, row.index)
+                    .map_or("", |chunk| chunk.words.as_str());
+                if drawn != said {
+                    out.push(Misspoken {
+                        list: id,
+                        row: row.index,
+                        drawn: drawn.to_owned(),
+                        said: said.clone(),
+                    });
+                }
+            }
+        }
+        out
     }
 
     /// The part of the box named `id` that shows, points: what it has of itself within the boxes

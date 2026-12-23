@@ -235,11 +235,15 @@ pub struct Meta {
     pub row: Option<ListRow>,
 }
 
-/// A row of a long list: which of its rows, and the key it keeps as rows are put before it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A row of a long list: which of its rows, from 0, and the key it keeps as rows are put before
+/// it, one of its own among the list's.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListRow {
     pub index: u32,
-    pub key: u64,
+    pub key: String,
+    /// The words the list says for the row, where it says them: what a test holds against the
+    /// words drawn.
+    pub words: Option<String>,
 }
 
 /// What is handed to the host's system drag, and is what the person drags out of the view
@@ -775,8 +779,12 @@ impl Element {
 
     /// Says which row of its long list the element is, and the key the row keeps.
     #[must_use]
-    pub fn row_of(mut self, index: u32, key: u64) -> Self {
-        self.meta.row = Some(ListRow { index, key });
+    pub fn row_of(mut self, index: u32, key: impl Into<String>) -> Self {
+        self.meta.row = Some(ListRow {
+            index,
+            key: key.into(),
+            words: None,
+        });
         self
     }
 

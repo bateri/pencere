@@ -64,7 +64,7 @@ use crate::inspect::{Inspection, Meter};
 use crate::outline::{Field, Outline, Placement, ZOOM_TEXT};
 use crate::reading::{Owed, Reading, ReadingInput, Rest};
 use crate::scrolling::{HostScrolls, Scrolling};
-use crate::selecting::{COPY_MENU, Own, Selecting, Tell};
+use crate::selecting::{COPY_MENU, Copying, Own, Selecting, Tell};
 use crate::sounding::Desk;
 use crate::waking::Wakes;
 
@@ -690,7 +690,11 @@ impl Page {
         let keyboard = state.clock.program.keyboard();
         let laid = state.laid.as_deref()?;
         match state.selecting.key(press, keyboard, laid)? {
-            Own::Copy(text) => Some(Route::Copy(text)),
+            Own::Copy(Copying::Words(text)) => Some(Route::Copy(text)),
+            Own::Copy(Copying::Ask(pieces)) => {
+                state.event(Event::CopySelection(pieces));
+                Some(Route::Done)
+            }
             Own::All => {
                 state.redraw = true;
                 Some(Route::Done)
@@ -1069,8 +1073,15 @@ impl Page {
     pub fn pick(&mut self, serial: u64, index: usize, host: &mut dyn Host) {
         // The drive's own menu: its one line copies what is selected, and the page is not told.
         if serial == COPY_MENU {
-            if let Some(text) = self.selected_text() {
-                host.copy(text, true);
+            let state = &mut self.state;
+            match state
+                .laid
+                .as_deref()
+                .and_then(|laid| state.selecting.copy(laid))
+            {
+                Some(Copying::Words(text)) => host.copy(text, true),
+                Some(Copying::Ask(pieces)) => state.event(Event::CopySelection(pieces)),
+                None => {}
             }
             return;
         }
@@ -2078,6 +2089,9 @@ impl State {
             }
             if answer.reply.menu.is_some() {
                 self.selecting.page_has_menu();
+            }
+            if answer.reply.clear_selection {
+                self.redraw |= self.selecting.clear();
             }
             if let Some(Keyboard::Field(_)) = answer.reply.keyboard {
                 self.redraw |= self.selecting.clear();

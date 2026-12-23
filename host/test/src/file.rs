@@ -530,7 +530,8 @@ fn finished(session: &Shared, ok: bool, message: Option<String>, trace: Option<S
         )
     };
     // A page that binds keys that are not keys on every keyboard fails the test that opened it.
-    let (ok, message) = match (ok, key_problems(&pages)) {
+    // So does one whose long list says other words than it draws.
+    let (ok, message) = match (ok, key_problems(&pages).or_else(|| word_problems(&pages))) {
         (true, Some(problems)) => (false, Some(problems)),
         _ => (ok, message),
     };
@@ -625,6 +626,37 @@ fn finished(session: &Shared, ok: bool, message: Option<String>, trace: Option<S
         "output": said.concat(),
         "deadline": u64::try_from(current.deadline.saturating_duration_since(current.began).as_millis()).unwrap_or(0),
     }));
+}
+
+/// The rows of the long lists the pages of a test built whose words, as their lists say them, are
+/// not the ones drawn. `None` where there are none.
+fn word_problems(pages: &[Rc<RefCell<Open>>]) -> Option<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for page in pages {
+        let Ok(open) = page.try_borrow() else {
+            continue;
+        };
+        let Some(headless) = open.page.as_ref() else {
+            continue;
+        };
+        for wrong in headless.check_words() {
+            let line = format!(
+                "  row {} draws {:?} and its list's `words` says {:?}",
+                wrong.row + 1,
+                wrong.drawn,
+                wrong.said
+            );
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+    }
+    (!lines.is_empty()).then(|| {
+        format!(
+            "a long list says other words than its rows draw, which a copy of rows that are not on the page would get wrong:\n{}",
+            lines.join("\n")
+        )
+    })
 }
 
 /// What is wrong with the keys the pages of a test bind on the keyboards `pencere test` holds them

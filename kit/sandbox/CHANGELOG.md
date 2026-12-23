@@ -20,6 +20,7 @@ All notable changes to the `pencere-sandbox` crate are recorded here. The format
 
 ### Added
 
+- **`pencere.selection()`, `pencere.copy_selection()` and `pencere.clear_selection()`**, and **a long list's `key` and `words`** (`box:list(rows, make, { key =, words = })`): a list whose words can be selected says both, so that rows that are not on the page are copied too.
 - **`:selectable()` and `:copy_between(words)`** on an element: the person can select and copy the words inside it, and says what stands between those of its children.
 - **`pencere.open(target, { outside })`** opens an address, a file (with a line and a column) or a folder in what the person chose for it in the terminal, or with `outside` in the system's own application. `pencere.has("open.file")` says whether the host opens files, and `Program::opens_files` is where a host says it.
 - **`pencere.title(title)` and `pencere.status(status)`**: a page names what its view shows and says what it is doing, for the program to tell its terminal (`pencere.has("title")`, `pencere.has("status")`).

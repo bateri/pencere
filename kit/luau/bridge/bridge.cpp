@@ -281,6 +281,34 @@ int l_path_of(lua_State* state) {
     return 1;
 }
 
+// What the person has selected of the page's words, as pieces in the order they are copied.
+int l_selection(lua_State* state) {
+    pencere_view_layout_list_selected_piece_t pieces = {nullptr, 0};
+    pencere_view_layout_selection(&pieces);
+    bridge::push_selected(state, pieces.ptr, pieces.len);
+    pencere_view_layout_list_selected_piece_free(&pieces);
+    return 1;
+}
+
+// The rows of long lists that are ends of the selection, as { list =, row =, key = }.
+int l_selection_ends(lua_State* state) {
+    pencere_view_layout_list_selected_end_t ends = {nullptr, 0};
+    pencere_view_layout_selection_ends(&ends);
+    lua_createtable(state, (int)ends.len, 0);
+    for (size_t at = 0; at < ends.len; at++) {
+        lua_createtable(state, 0, 3);
+        bridge::push_id(state, ends.ptr[at].list);
+        lua_setfield(state, -2, "list");
+        lua_pushnumber(state, ends.ptr[at].row);
+        lua_setfield(state, -2, "row");
+        lua_pushlstring(state, (const char*)ends.ptr[at].key.ptr, ends.ptr[at].key.len);
+        lua_setfield(state, -2, "key");
+        lua_rawseti(state, -2, (int)at + 1);
+    }
+    pencere_view_layout_list_selected_end_free(&ends);
+    return 1;
+}
+
 int l_drag_source(lua_State* state) {
     pencere_view_types_point_t at = {(float)coordinate(state, 1), (float)coordinate(state, 2)};
     uint64_t id = 0;
@@ -884,6 +912,8 @@ void host_functions(lua_State* state) {
         {"zoom_to", l_zoom_to},
         {"focus_order", l_focus_order},
         {"path_of", l_path_of},
+        {"selection", l_selection},
+        {"selection_ends", l_selection_ends},
         {"drag_source", l_drag_source},
         {"drop_target", l_drop_target},
         {"editor_version", l_editor_version},

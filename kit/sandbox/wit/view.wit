@@ -1238,6 +1238,50 @@ interface types {
     }
 
     /// The group a box that scrolls goes with, and the way it goes with it.
+    /// A row of a long list: which of its rows, from 0 (all of the bits of one that is gone); the key it keeps as rows are put before
+    /// it, one of its own among the list's; and the words the list says for it, for a test to hold
+    /// against what is drawn. Both are parts of the frame's `text`.
+    record list-row {
+        index: u32,
+        key: slice,
+        words: option<slice>,
+    }
+
+    /// A stretch of what the person has selected of the page's words, in the order they are
+    /// copied: words on the page, or rows of a long list that are not, whose words the list says.
+    record selected-piece {
+        /// What goes before it, where words were copied before it and it has words of its own.
+        between: string,
+        words: option<string>,
+        rows: option<selected-rows>,
+    }
+
+    /// Rows of the long list `list` from the row `first` to the row `last`, that one too (to the
+    /// last where none), with `between` between two of them. Where the first or the last is an
+    /// end of the selection, `starts` or `ends` says which row it is by its key and the byte of
+    /// its words the selection begins or ends at.
+    record selected-rows {
+        %list: id,
+        first: u32,
+        last: option<u32>,
+        starts: option<row-mark>,
+        ends: option<row-mark>,
+        between: string,
+    }
+
+    /// A row of the long list `list` that is an end of what is selected: which row it was, and
+    /// its key.
+    record selected-end {
+        %list: id,
+        row: u32,
+        key: string,
+    }
+
+    record row-mark {
+        key: string,
+        at: u32,
+    }
+
     record scroll-link {
         /// The name the boxes that go together share.
         name: id,
@@ -1388,6 +1432,11 @@ interface types {
         /// a line break after each child of a column, a space between those of a row and a tab
         /// between the cells of a grid's row: a part of the frame's `text`.
         copy-between: option<slice>,
+        /// The box is a long list's: the rows inside it say which they are (`row`), and the words
+        /// of those not on the page are asked for by this element's `id`.
+        %list: bool,
+        /// Which row of the long list around it the box is.
+        row: option<list-row>,
         /// How many elements that follow are this one's children (not grandchildren).
         children: u32,
     }
@@ -1934,6 +1983,9 @@ interface types {
         focus(option<id>),
         /// The person picked an entry of a menu the page asked for.
         menu-pick(menu-pick),
+        /// The person copies what they have selected, where words of it are of rows of a long list
+        /// that are not on the page. The page's author is not told of it.
+        copy-selection(list<selected-piece>),
         /// A key the page was told of went up.
         key-up(key-press),
         /// The modifiers held changed, with no other key.
@@ -2912,14 +2964,22 @@ interface types {
         /// reply to anything else (the pointer moving, a wake, a message of the program), it is
         /// passed over; and one panel is shown at a time.
         panel: option<panel>,
+        /// The page asks that nothing of its words be selected any more.
+        clear-selection: bool,
     }
 }
 
 /// What the module can ask of the page as the application last laid it out. The answers come
 /// from that layout, which may be a frame behind the tree the module has handed out since.
 interface layout {
-    use types.{id, point, rect, extent, word-range};
+    use types.{id, point, rect, extent, word-range, selected-piece, selected-end};
 
+    /// What the person has selected of the page's words, as it is copied, on the page as it was
+    /// last laid out; empty where nothing is.
+    selection: func() -> list<selected-piece>;
+    /// The rows of long lists that are ends of what is selected: a list says where they are now,
+    /// as rows are put in or taken out.
+    selection-ends: func() -> list<selected-end>;
     /// The element under `at` that answers the pointer: the topmost.
     hit: func(at: point) -> option<id>;
     /// The named elements whose visible part holds `at`, innermost first.

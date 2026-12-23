@@ -4,7 +4,7 @@
 
 use crate::{
     Align, Copied, DrawList, Family, Font, Id, Laid, Letters, Measure, Metrics, Paint, Point, Rect,
-    Role, Selection, Size, Taken, Unit, div, layout, region_at, rich, span, text,
+    Role, RowMark, Selection, Size, Taken, Unit, div, layout, region_at, rich, span, text,
 };
 
 struct Fixed;
@@ -71,16 +71,27 @@ fn drag(laid: &Laid, from: (f32, f32), to: (f32, f32)) -> Selection {
     selection
 }
 
-/// The words the page has of what is selected, and a `[from-to]` for the rows it has not.
+/// The words the page has of what is selected, and a `[from-to]` for the rows it has not, with
+/// `key@at` at an end that is one of the selection's.
 fn copied(selection: &Selection, laid: &Laid) -> String {
     let mut out = String::new();
     for Copied { between, taken } in selection.copied(laid) {
         out.push_str(&between);
         match taken {
             Taken::Words(words) => out.push_str(&words),
-            Taken::Rows { from, to, .. } => {
+            Taken::Rows {
+                from,
+                to,
+                first,
+                last,
+                ..
+            } => {
+                let marked = |mark: Option<RowMark>| {
+                    mark.map_or_else(String::new, |mark| format!(" {}@{}", mark.key, mark.at))
+                };
                 let to = to.map_or_else(|| "end".to_owned(), |to| to.to_string());
-                out.push_str(&format!("[{from}-{to}]"));
+                let (first, last) = (marked(first), marked(last));
+                out.push_str(&format!("[{from}{first}-{to}{last}]"));
             }
         }
     }
@@ -313,7 +324,7 @@ fn list(
             div()
                 .h(20.0)
                 .no_shrink()
-                .row_of(index, Id::named(&said).number())
+                .row_of(index, said.clone())
                 .child(words(&said)),
         );
     }
@@ -329,17 +340,18 @@ fn a_long_list_copies_the_rows_it_has_not_built_by_where_they_are() {
     let laid = lay(list(100, 0..8, numbered));
     let mut selection = drag(&laid, (20.0, 30.0), (20.0, 50.0));
     assert_eq!(copied(&selection, &laid), "1\nrow ");
-    // Scrolled far down: the rows of the ends are gone, and what they said is kept.
+    // Scrolled far down: the rows of the ends are gone, and the list is asked for them, by their
+    // keys and where in their words the selection begins and ends.
     let far = lay(list(100, 0..8, numbered).scrolled(0.0, 50.0 * 20.0));
     let far_rows = lay(list(100, 48..58, numbered).scrolled(0.0, 50.0 * 20.0));
     assert!(selection.keep(&far));
     assert!(selection.keep(&far_rows));
-    assert_eq!(copied(&selection, &far_rows), "1\nrow ");
+    assert_eq!(copied(&selection, &far_rows), "[1 row 1@4-2 row 2@4]");
     selection.extend(&far_rows, Point::new(25.0, 10.0), &mut Fixed, &Plain);
     assert!(selection.keep(&far_rows));
     assert_eq!(
         copied(&selection, &far_rows),
-        "1\n[2-47]\nrow 48\nrow 49\nrow 5"
+        "[1 row 1@4-47]\nrow 48\nrow 49\nrow 5"
     );
     selection.all();
     assert_eq!(

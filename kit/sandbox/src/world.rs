@@ -29,6 +29,7 @@ use pencere_view::{
     Rgba, Ring, Role, ScrollLink, ScrollTo, ScrollbarWidth, Segment, Shadow, Shift, Shortcut, Side,
     Size, Sort, Source, Span, State, Stop, Stroke, Tip, Track, Truncate, Zoom, profile_allowed,
 };
+use pencere_view::{Copied, ListRow, RowMark, Taken};
 use pencere_wire::bundle::{LUA_MEDIA_TYPE, is_path};
 use pencere_wire::json::unescaped_len;
 use pencere_wire::take::Take;
@@ -329,6 +330,25 @@ impl pencere::view::layout::Host for Host {
         })
     }
 
+    fn selection(&mut self) -> Vec<wit::SelectedPiece> {
+        self.laid().map_or_else(Vec::new, |laid| {
+            laid.selection.iter().map(piece_in).collect()
+        })
+    }
+
+    fn selection_ends(&mut self) -> Vec<wit::SelectedEnd> {
+        self.laid().map_or_else(Vec::new, |laid| {
+            laid.selection_ends
+                .iter()
+                .map(|end| wit::SelectedEnd {
+                    list: id_out(end.list),
+                    row: end.row,
+                    key: end.key.clone(),
+                })
+                .collect()
+        })
+    }
+
     fn drag_source(&mut self, at: wit::Point) -> Option<u64> {
         let laid = self.laid()?;
         laid.drag_source(Point::new(at.x, at.y)).map(id_out)
@@ -528,6 +548,39 @@ fn copy_files_out(copy: wit::CopyFiles) -> Result<CopyFiles, Fault> {
     })
 }
 
+fn piece_in(piece: &Copied) -> wit::SelectedPiece {
+    let mut said = wit::SelectedPiece {
+        between: piece.between.clone(),
+        words: None,
+        rows: None,
+    };
+    match &piece.taken {
+        Taken::Words(words) => said.words = Some(words.clone()),
+        Taken::Rows {
+            list,
+            from,
+            to,
+            first,
+            last,
+            between,
+        } => {
+            let mark = |mark: &RowMark| wit::RowMark {
+                key: mark.key.clone(),
+                at: mark.at,
+            };
+            said.rows = Some(wit::SelectedRows {
+                list: id_out(*list),
+                first: *from,
+                last: *to,
+                starts: first.as_ref().map(mark),
+                ends: last.as_ref().map(mark),
+                between: between.clone(),
+            });
+        }
+    }
+    said
+}
+
 fn event_in(event: Event) -> wit::Event {
     match event {
         Event::Input(Input::Move { at, mods }) => wit::Event::PointerMove(wit::PointerMove {
@@ -638,6 +691,9 @@ fn event_in(event: Event) -> wit::Event {
         }),
         Event::Input(Input::Mods(mods)) => wit::Event::Mods(mods_in(mods)),
         Event::Focus(field) => wit::Event::Focus(field.map(id_out)),
+        Event::CopySelection(pieces) => {
+            wit::Event::CopySelection(pieces.iter().map(piece_in).collect())
+        }
         Event::MenuPick { serial, index } => wit::Event::MenuPick(wit::MenuPick {
             serial,
             index: u32::try_from(index).unwrap_or(u32::MAX),
@@ -2092,8 +2148,28 @@ fn node_out(node: &wit::Node, limits: &ModuleLimits, lists: &mut Lists<'_>) -> R
                         .map(str::to_owned)
                 })
                 .transpose()?,
-            list: false,
-            row: None,
+            list: node.list,
+            row: node
+                .row
+                .as_ref()
+                .map(|row| -> Result<ListRow, Fault> {
+                    Ok(ListRow {
+                        index: row.index,
+                        key: lists
+                            .words(&row.key, limits.text, "a row's key")?
+                            .to_owned(),
+                        words: row
+                            .words
+                            .as_ref()
+                            .map(|part| {
+                                lists
+                                    .words(part, limits.text, "a row's words")
+                                    .map(str::to_owned)
+                            })
+                            .transpose()?,
+                    })
+                })
+                .transpose()?,
         },
         children: node.children,
     })
@@ -2403,6 +2479,7 @@ fn reply_out(reply: wit::Reply, limits: &ModuleLimits) -> Result<Reply, Fault> {
         wake: wake_out(reply.wake, "a reply")?,
         // A number of points more than the host's text: the host holds it within what it draws.
         text_size: reply.text_size,
+        clear_selection: reply.clear_selection,
         haptic,
         sound,
         diagnostics,
@@ -3828,6 +3905,8 @@ mod tests {
             carry: None,
             selectable: None,
             copy_between: None,
+            list: false,
+            row: None,
             children,
         }
     }
@@ -4923,6 +5002,7 @@ mod tests {
             open: None,
             wake: None,
             text_size: None,
+            clear_selection: false,
             haptic: None,
             sound: Vec::new(),
 
@@ -5061,6 +5141,7 @@ mod tests {
             open: None,
             wake: None,
             text_size: None,
+            clear_selection: false,
             haptic: None,
             sound: Vec::new(),
 
@@ -5167,6 +5248,7 @@ mod tests {
             open: None,
             wake: None,
             text_size: None,
+            clear_selection: false,
             haptic: None,
             sound: Vec::new(),
             panel,
@@ -5235,6 +5317,7 @@ mod tests {
             open,
             wake: None,
             text_size: None,
+            clear_selection: false,
             haptic: None,
             sound: Vec::new(),
 
@@ -5336,6 +5419,7 @@ mod tests {
             open: None,
             wake,
             text_size: None,
+            clear_selection: false,
             haptic: None,
             sound: Vec::new(),
 

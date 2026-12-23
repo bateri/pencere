@@ -544,6 +544,7 @@ impl Pair {
             | Event::EditorRefused { .. }
             | Event::Found { .. }
             | Event::Wake { .. }
+            | Event::CopySelection(_)
             | Event::TerminalLook => Reply::none(),
             Event::MenuPick { serial, index } => self.native.pick(serial, index),
             Event::Scrolled(boxes) => self.native.scrolled(&at_of(&boxes)),

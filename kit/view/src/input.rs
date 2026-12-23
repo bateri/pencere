@@ -7,6 +7,7 @@
 
 use crate::edit::{Edited, EditorAsk, Found, Refusal, Selection};
 use crate::haptic::Haptic;
+use crate::selection::Copied;
 use crate::sound::Ask as SoundAsk;
 use crate::{
     BrowserAsk, BrowserRefusal, BrowserState, CarryFile, Fill, Id, Phase, Point, Shortcut,
@@ -337,6 +338,10 @@ pub enum Event {
         serial: u64,
         index: usize,
     },
+    /// The person copies what they have selected, where words of it are of rows of a long list
+    /// that are not on the page: the page is asked for those words and puts the text on the
+    /// pasteboard. The page's author is not told of it.
+    CopySelection(Vec<Copied>),
     /// The person asked for the command named this, from the host's list of the page's commands
     /// or by its keys ([`crate::Command`]): the key is not told as well.
     Command(Id),
@@ -699,6 +704,7 @@ impl Panel {
         match event {
             Event::Input(Input::Press { .. } | Input::Release { .. } | Input::Key { .. })
             | Event::MenuPick { .. }
+            | Event::CopySelection(_)
             | Event::Command(_)
             | Event::CommandOn { .. } => true,
             // The press an editor takes is the person's as much as one the page takes: the pointer
@@ -811,6 +817,8 @@ pub struct Reply {
     /// did ([`Panel::follows`]: a press or its release, a key, a pick in a menu, a command); asked
     /// for in another, it is passed over. One is shown at a time.
     pub panel: Option<Panel>,
+    /// The page asks that nothing of its words be selected any more.
+    pub clear_selection: bool,
 }
 
 impl Reply {

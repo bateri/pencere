@@ -383,13 +383,33 @@ local function list_offset(id, rows, view)
 	return math.max(math.min(offset, rows:total() - view), 0)
 end
 
+-- Where the row of `list` keyed `key` is (from 0): where it was, `row`, then around it, as rows
+-- put in before it move it; nil where the list has it no more.
+local function row_keyed(list, key, row)
+	local count = list.rows:len()
+	for away = 0, count do
+		for _, at in ipairs({ row - away, row + away }) do
+			if at >= 0 and at < count and tostring(list.key(at + 1)) == key then
+				return at
+			end
+		end
+	end
+	return nil
+end
+
 -- Fills the box with a long list: `rows` (a `pencere.Rows`) is where its rows stand, and `make(i)`
 -- makes row i. Only the rows near what is in view are made, more of them the way the list goes
 -- (`pencere.Built`), and the rest of the list's length is a spacer above them and one below. The box
 -- has a name (`:id`, before `:list`), scrolls (`:scroll()`), is a column, and has no padding above
 -- and no gap between its children: room above the rows is `rows:padded(lead, trail)`.
 --
--- A third argument says how wide the content is: `{ content_width = "widest" }` makes it as wide as
+-- A third argument says what else the list is. `{ key = function(i) ... end, words = function(i) ...
+-- end }` is for a list whose words can be selected (`:selectable()`), which needs both: `key` gives
+-- row i a key of its own (a string or a number) that it keeps as rows are put before it, and `words`
+-- the words row i draws, as they are copied (`pencere test` holds them against what is drawn). A
+-- row that is not on the page is copied from `words`.
+--
+-- It also says how wide the content is: `{ content_width = "widest" }` makes it as wide as
 -- the widest row the list has made (and no narrower as rows come and go), so that a row is not cut
 -- and the box scrolls across to the end of it; the rows stand in a box of their own that is the
 -- list's only child. `"view"` (the default) is as wide as the box.
@@ -425,6 +445,16 @@ function pencere.Element:list(rows, make, options)
 	if width ~= "view" and width ~= "widest" then
 		refuse('the content_width of a long list is "view" or "widest", not ' .. tostring(width))
 	end
+	local key, words
+	if options ~= nil then
+		key, words = options.key, options.words
+	end
+	if (key ~= nil and type(key) ~= "function") or (words ~= nil and type(words) ~= "function") then
+		refuse("the key and words of a long list are functions of a row's number")
+	end
+	if (key == nil) ~= (words == nil) then
+		refuse("a long list takes key and words together: a row's key and the words it draws")
+	end
 	self.listed = true
 	local list = lists[id]
 	if list == nil then
@@ -441,6 +471,10 @@ function pencere.Element:list(rows, make, options)
 	local view = extent and extent.view or page_h
 	local first, last = list.built:span(rows, list_offset(id, rows, view), view)
 	list.rows, list.view, list.first, list.last, list.box, list.seen = rows, view, first, last, self, true
+	list.key, list.words = key, words
+	if words ~= nil then
+		self.meta.list = true
+	end
 	-- Where the page made it, for the mistakes found once the tree is made (`internal.lists.finish`).
 	list.place = where()
 	-- A spacer is as wide as the widest row was, so that the content is no narrower once the row is
@@ -461,8 +495,26 @@ function pencere.Element:list(rows, make, options)
 		self:items_start():child(into)
 	end
 	into:child(spacer(rows:top(first)))
+	-- Where the ends of the selection are, said for those not built: all bits of the index for one
+	-- that is gone.
+	if words ~= nil then
+		for _, stored in ipairs(internal.host.selection_ends()) do
+			if stored.list == id then
+				local at = row_keyed(list, stored.key, stored.row)
+				if at == nil or at + 1 < first or at + 1 > last then
+					local mark = pencere.div():h(0):no_shrink()
+					mark.meta.row = { index = at or 0xffffffff, key = stored.key }
+					into:child(mark)
+				end
+			end
+		end
+	end
 	for index = first, last do
-		into:child(make(index))
+		local made = make(index)
+		if words ~= nil and type(made) == "table" and made.meta ~= nil then
+			made.meta.row = { index = index - 1, key = tostring(key(index)), words = tostring(words(index)) }
+		end
+		into:child(made)
 	end
 	into:child(spacer(rows:total() - rows:top(last + 1)))
 	return self
@@ -480,6 +532,75 @@ function pencere.list_window(id)
 	return list.first, list.last, list.view
 end
 
+-- --- What is selected ----------------------------------------------------------------------------
+
+-- The words of the rows of the long list a piece of the selection is of, from its row `first` to
+-- its row `last` (from 0; the list's last where none), each cut where the selection begins or ends
+-- in it; nil where a row that is an end of the selection is not in the list any more.
+local function rows_of(piece)
+	local list = lists[piece.list]
+	if list == nil or list.words == nil then
+		return nil
+	end
+	local count = list.rows:len()
+	local first, last = piece.first, piece.last or count - 1
+	if piece.starts then
+		first = row_keyed(list, piece.starts.key, first)
+	end
+	if piece.ends then
+		last = row_keyed(list, piece.ends.key, last)
+	end
+	if first == nil or last == nil then
+		return nil
+	end
+	local words = {}
+	for row = first, math.min(last, count - 1) do
+		local said = tostring(list.words(row + 1))
+		local from, to = 1, #said
+		if piece.ends and row == last then
+			to = math.min(piece.ends.at, to)
+		end
+		if piece.starts and row == first then
+			from = piece.starts.at + 1
+		end
+		words[#words + 1] = string.sub(said, from, to)
+	end
+	return table.concat(words, piece.joined)
+end
+
+-- The words `pieces` of a selection come to, as cmd+c copies them; nil where there are none, or
+-- where a row that is an end of it is gone, and nothing is selected any more.
+function internal.selected(pieces)
+	local out = {}
+	for _, piece in ipairs(pieces) do
+		local words = piece.words
+		if piece.list ~= nil then
+			words = rows_of(piece)
+			if words == nil then
+				pencere.clear_selection()
+				return nil
+			end
+		end
+		if words ~= "" then
+			if #out > 0 then
+				out[#out + 1] = piece.between
+			end
+			out[#out + 1] = words
+		end
+	end
+	if #out == 0 then
+		return nil
+	end
+	return table.concat(out)
+end
+
+-- What the person has selected of the page's words (`:selectable()`), as cmd+c copies it, or nil
+-- where nothing is: the words on the page, and the rows of its long lists that are not, as the
+-- lists say them (`words`). A page that shows its own menu offers it here: cmd+c needs no call.
+function pencere.selection()
+	return internal.selected(internal.host.selection())
+end
+
 -- What the page's part of the prelude asks of the long lists (`40-page.lua`).
 internal.lists = {}
 local list_hooks = internal.lists
@@ -492,9 +613,46 @@ function list_hooks.begin(height)
 	end
 end
 
--- The render made its tree: a list it did not build is forgotten, and a box that cannot hold a
--- long list is said to be one.
-function list_hooks.finish()
+-- A long list whose words can be selected says its rows' keys and words: found under `element`,
+-- where `on` says whether the words of the box around can be selected.
+local function lacking_words(boxes, element, on)
+	if element.meta.selectable ~= nil then
+		on = element.meta.selectable
+	end
+	local id = boxes[element]
+	if id ~= nil and on then
+		return id
+	end
+	for _, child in ipairs(element.kids) do
+		local found = lacking_words(boxes, child, on)
+		if found ~= nil then
+			return found
+		end
+	end
+	return nil
+end
+
+-- The render made its tree, `root`: a list it did not build is forgotten, and a box that cannot
+-- hold a long list is said to be one.
+function list_hooks.finish(root)
+	local boxes, lacking = {}, false
+	for id, list in pairs(lists) do
+		if list.seen and list.words == nil then
+			boxes[list.box], lacking = id, true
+		end
+	end
+	if lacking and type(root) == "table" and root.kids ~= nil then
+		local id = lacking_words(boxes, root, false)
+		if id ~= nil then
+			error(
+				lists[id].place
+					.. "the long list "
+					.. tostring(id)
+					.. " can be selected: give it key and words (or selectable(false))",
+				0
+			)
+		end
+	end
 	for id, list in pairs(lists) do
 		if not list.seen then
 			lists[id] = nil

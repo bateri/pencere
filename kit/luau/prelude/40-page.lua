@@ -651,7 +651,7 @@ function entry.render(width, height, now, reduce_motion)
 	time.given(now)
 	lists.begin(height)
 	local root, animating, wake_at = page.render({ w = width, h = height }, now, reduce_motion)
-	lists.finish()
+	lists.finish(root)
 	-- What render handed back is wrong in these three: no line of the script is on the stack to
 	-- name (the application called, and the script's function has returned), so they say their
 	-- words as they are.
@@ -690,6 +690,15 @@ function entry.handle(event)
 	local reply = nil
 	local long = false
 	if event.type == "menu" and not picked(event) then
+		return finish(nil)
+	end
+	if event.type == "copy_selection" then
+		-- The person's own copy, where words of it are of rows that are not on the page: the
+		-- page is not told of it.
+		local words = internal.selected(event.pieces)
+		if words ~= nil then
+			pencere.copy(words)
+		end
 		return finish(nil)
 	end
 	if event.type == "wake" then

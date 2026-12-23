@@ -371,3 +371,196 @@ fn a_page_built_again_keeps_the_selection_while_the_words_up_to_its_end_are_the_
     assert_eq!(page.selected_text(), None);
     Ok(())
 }
+
+/// A long list of `count` rows in a box that can be selected, where a key puts rows in before the
+/// first, takes the first away or copies or clears the selection by the page's own words.
+const LIST: &str = r#"
+local count, before, gone = 10000, 0, 0
+local function name(i)
+    if i <= before then
+        return "new " .. i
+    end
+    return "row " .. (i - before + gone)
+end
+return {
+    render = function()
+        local rows = pencere.Rows.even(count, 20)
+        return pencere.div():col():size_full()
+            :child(pencere.div():id("list"):col():h(200):scroll():selectable()
+                :list(rows, function(i) return pencere.div():h(20):no_shrink():child(pencere.text(name(i))) end,
+                    { key = name, words = name }))
+    end,
+    handle = function(event)
+        if event.type == "key" and event.key == "p" then
+            before, count = before + 50, count + 50
+        elseif event.type == "key" and event.key == "d" then
+            gone, count = gone + 1, count - 1
+        elseif event.type == "key" and event.key == "y" then
+            pencere.copy(pencere.selection() or "nothing")
+            return false
+        elseif event.type == "key" and event.key == "u" then
+            pencere.copy_selection()
+            return false
+        elseif event.type == "key" and event.key == "x" then
+            pencere.clear_selection()
+            return false
+        else
+            return false
+        end
+        return true
+    end,
+}
+"#;
+
+/// Where the words `said` are drawn.
+fn drawn(page: &Headless<Calls>, said: &str) -> Point {
+    page.list()
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Paint::Text(run) if run.text == said => Some(run.origin),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{said:?} is not drawn: {:?}", page.words()))
+}
+
+/// A list with the rows "row `from`" to "row `to`" selected: dragged over at the top, then, the
+/// box scrolled far down, shift and a click past the end of the last.
+fn selected_rows(from: u32, to: u32) -> Result<Headless<Calls>, Error> {
+    let mut page = Headless::script(LIST).size(400.0, 300.0).open()?;
+    let first = drawn(&page, &format!("row {from}"));
+    let second = drawn(&page, &format!("row {}", from + 1));
+    page.drag_between(
+        Point::new(first.x, first.y + 2.0),
+        Point::new(second.x + 200.0, second.y + 2.0),
+    )?;
+    page.scroll_to("list", (to - 3) as f32 * 20.0)?;
+    let last = drawn(&page, &format!("row {to}"));
+    page.click_holding(
+        Point::new(last.x + 200.0, last.y + 2.0),
+        Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    )?;
+    Ok(page)
+}
+
+fn lines(from: u32, to: u32) -> String {
+    (from..=to)
+        .map(|row| format!("row {row}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn key(page: &mut Headless<Calls>, key: char) -> Result<(), Error> {
+    page.key(Press::new(Key::Character(key), Mods::default()))?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_copy_of_a_long_list_has_every_row_once_and_in_order_the_ones_never_built_too()
+-> Result<(), Error> {
+    let mut page = selected_rows(1, 9000)?;
+    page.key(command_c())?;
+    assert_eq!(page.pasteboard(), Some(lines(1, 9000).as_str()));
+    assert!(page.copies().last().is_some_and(|copy| copy.by_person));
+    // The page's own words for it, and its own copy of it, are the same.
+    key(&mut page, 'u')?;
+    assert_eq!(page.pasteboard(), Some(lines(1, 9000).as_str()));
+    key(&mut page, 'y')?;
+    assert_eq!(page.pasteboard(), Some(lines(1, 9000).as_str()));
+    key(&mut page, 'x')?;
+    assert_eq!(page.selected_text(), None);
+    key(&mut page, 'y')?;
+    assert_eq!(page.pasteboard(), Some("nothing"));
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn rows_put_in_before_the_selection_leave_it_on_the_same_words() -> Result<(), Error> {
+    // With the ends on the page.
+    let mut page = Headless::script(LIST).size(400.0, 300.0).open()?;
+    let first = drawn(&page, "row 2");
+    let second = drawn(&page, "row 4");
+    page.drag_between(
+        Point::new(first.x, first.y + 2.0),
+        Point::new(second.x + 200.0, second.y + 2.0),
+    )?;
+    key(&mut page, 'p')?;
+    // The rows are fifty further down now, and the selection went with them.
+    page.scroll_to("list", 50.0 * 20.0)?;
+    assert_eq!(page.selected_text().as_deref(), Some(lines(2, 4).as_str()));
+    page.key(command_c())?;
+    assert_eq!(page.pasteboard(), Some(lines(2, 4).as_str()));
+    // With an end far from the page.
+    let mut page = selected_rows(2, 500)?;
+    key(&mut page, 'p')?;
+    page.key(command_c())?;
+    assert_eq!(page.pasteboard(), Some(lines(2, 500).as_str()));
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_row_that_was_an_end_of_the_selection_and_is_gone_takes_it_away() -> Result<(), Error> {
+    let mut page = selected_rows(1, 500)?;
+    key(&mut page, 'd')?;
+    page.key(command_c())?;
+    assert_eq!(page.pasteboard(), None);
+    assert_eq!(page.selected_text(), None);
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_long_list_that_can_be_selected_is_refused_without_its_words() -> Result<(), Error> {
+    let source = r#"
+return {
+    render = function()
+        return pencere.div():col():size_full():selectable()
+            :child(pencere.div():id("list"):col():h(100):scroll()
+                :list(pencere.Rows.even(10, 20), function(i) return pencere.text("row " .. i) end))
+    end,
+}
+"#;
+    let Err(why) = Headless::script(source).size(400.0, 300.0).open() else {
+        panic!("it opened");
+    };
+    assert!(
+        format!("{why}").contains("the long list list can be selected"),
+        "{why}"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "heavy: compiles the interpreter and drives a page; make check-heavy"]
+fn a_long_list_that_says_other_words_than_its_rows_draw_is_told_for_a_test() -> Result<(), Error> {
+    let page = |said: &str| {
+        let source = r#"
+return {
+    render = function()
+        local function name(i) return "row " .. i end
+        return pencere.div():col():size_full()
+            :child(pencere.div():id("list"):col():h(100):scroll():selectable()
+                :list(pencere.Rows.even(10, 20),
+                    function(i) return pencere.div():row():h(20):no_shrink():child(pencere.text("row")):child(pencere.text(tostring(i))) end,
+                    { key = name, words = function(i) return SAID end }))
+    end,
+}
+"#
+        .replace("SAID", said);
+        Headless::script(source).size(400.0, 300.0).open()
+    };
+    assert!(page("name(i)")?.check_words().is_empty());
+    let wrong = page(r#""row" .. i"#)?;
+    let found = wrong.check_words().first().expect("told");
+    assert_eq!(
+        (found.row, found.drawn.as_str(), found.said.as_str()),
+        (0, "row 1", "row1")
+    );
+    Ok(())
+}

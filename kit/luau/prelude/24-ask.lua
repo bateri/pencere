@@ -196,6 +196,20 @@ function pencere.copy(what)
 	ask_for_person("copy", { copy = what })
 end
 
+-- Copies what the person has selected of the page's words (`pencere.selection`): as `pencere.copy`,
+-- in answer to what the person did; where nothing is selected, nothing is put on the pasteboard.
+function pencere.copy_selection()
+	local words = pencere.selection()
+	if words ~= nil then
+		pencere.copy(words)
+	end
+end
+
+-- Nothing of the page's words is selected any more.
+function pencere.clear_selection()
+	ask({ clear_selection = true })
+end
+
 -- A frame is worth drawing: for what changes the page and is not what returns to the kit (a toast shown from
 -- wherever something went wrong).
 function pencere.redraw()

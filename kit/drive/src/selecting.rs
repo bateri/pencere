@@ -9,8 +9,8 @@
 
 use pencere_editor::Letters;
 use pencere_view::{
-    Button, Cursor, DRAG_START, Input, Key, KeyConvention, Laid, Measure, Mods, Point, Press,
-    ScrollTo, Selection, Unit, region_at, scrollers_at, scrolls_past,
+    Button, Copied, Cursor, DRAG_START, Input, Key, KeyConvention, Laid, Measure, Mods, Point,
+    Press, ScrollTo, Selection, Taken, Unit, region_at, scrollers_at, scrolls_past,
 };
 
 /// How often a drag held past an edge scrolls on, seconds.
@@ -33,11 +33,19 @@ pub(crate) enum Tell {
     Nothing,
 }
 
+/// What a copy of the selection comes to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Copying {
+    Words(String),
+    /// The page is asked for the words of rows it has not ([`pencere_view::Event::CopySelection`]).
+    Ask(Vec<Copied>),
+}
+
 /// A key that is the selection's and not the page's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Own {
-    /// The system's copy, with the words.
-    Copy(String),
+    /// The system's copy.
+    Copy(Copying),
     /// The select-all of the region the selection is in.
     All,
 }
@@ -92,12 +100,11 @@ impl Selecting {
         had
     }
 
-    /// The words selected, as they are copied; none where nothing is.
+    /// The words selected that are on the page, as they are copied; none where nothing is.
     pub(crate) fn text(&self, laid: &Laid) -> Option<String> {
-        let selection = self.selection.as_ref()?;
         let mut out = String::new();
-        for copied in selection.copied(laid) {
-            if let pencere_view::Taken::Words(words) = copied.taken {
+        for copied in self.selection.as_ref()?.copied(laid) {
+            if let Taken::Words(words) = copied.taken {
                 if !out.is_empty() && !words.is_empty() {
                     out.push_str(&copied.between);
                 }
@@ -105,6 +112,19 @@ impl Selecting {
             }
         }
         (!out.is_empty()).then_some(out)
+    }
+
+    /// What a copy of the selection comes to: its words, or, where words of it are of rows of a
+    /// long list that are not on the page, the pieces the page is asked the words of.
+    pub(crate) fn copy(&self, laid: &Laid) -> Option<Copying> {
+        let pieces = self.selection.as_ref()?.copied(laid);
+        if pieces
+            .iter()
+            .any(|copied| matches!(copied.taken, Taken::Rows { .. }))
+        {
+            return Some(Copying::Ask(pieces));
+        }
+        self.text(laid).map(Copying::Words)
     }
 
     /// A pointer's input (the page's points) over the page as `laid`, after the page's editors had
@@ -310,7 +330,7 @@ impl Selecting {
             return None;
         }
         match own(press, keyboard)? {
-            Letter::C => self.text(laid).map(Own::Copy),
+            Letter::C => self.copy(laid).map(Own::Copy),
             Letter::A => {
                 self.selection.as_mut()?.all();
                 Some(Own::All)

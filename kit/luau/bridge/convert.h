@@ -46,6 +46,11 @@ struct FrameJob {
 };
 int frame_call(lua_State* L);  // (root element, FrameJob*) -> nothing
 
+// The pieces of what is selected as a list of tables on top of the stack: { between =, words = }
+// for words on the page, { between =, list =, first =, last =, starts = { key =, at = }, ends =,
+// joined = } for rows of a long list that are not (`joined` between two of them).
+void push_selected(lua_State* L, const pencere_view_types_selected_piece_t* pieces, size_t count);
+
 // The event as a table on top of the stack.
 void push_event(lua_State* L, const pencere_view_types_event_t& event);
 
